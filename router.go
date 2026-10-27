@@ -22,6 +22,18 @@ type chosenRoute struct {
 	Protocol     string
 	Endpoint     *Endpoint
 	Window       *Window
+
+	// 下面两个字段由 Director 在转发前填写，供调用统计使用。
+	upstreamPath string
+	model        string
+}
+
+// upstreamURL 返回本次请求实际发往的上游地址。
+func (rt *chosenRoute) upstreamURL() string {
+	if rt.Endpoint == nil || rt.Endpoint.base == nil {
+		return ""
+	}
+	return rt.Endpoint.base.Scheme + "://" + rt.Endpoint.base.Host + rt.upstreamPath
 }
 
 // SelectRoute 根据当前时刻选择上游。未命中任何时段时使用 default_provider。
@@ -46,8 +58,45 @@ func SelectRoute(cfg *Config, now time.Time) (string, *Provider, *Window) {
 	return cfg.DefaultProvider, cfg.Providers[cfg.DefaultProvider], nil
 }
 
+// ProxyOption 用于给 NewProxy 注入可选能力。
+type ProxyOption func(*proxyOptions)
+
+// proxyOptions 汇总 NewProxy 的可选项。
+type proxyOptions struct {
+	stats *StatsRecorder
+	dash  http.Handler
+}
+
+// WithStats 让代理把每次转发写成一条调用记录。
+func WithStats(rec *StatsRecorder) ProxyOption {
+	return func(o *proxyOptions) { o.stats = rec }
+}
+
+// WithDashboard 在代理上挂载统计面板。
+func WithDashboard(h http.Handler) ProxyOption {
+	return func(o *proxyOptions) { o.dash = h }
+}
+
+// windowLabel 返回时段的显示名，未命中任何时段时返回"空闲"。
+func windowLabel(w *Window) string {
+	if w == nil {
+		return "空闲"
+	}
+	if w.Name != "" {
+		return w.Name
+	}
+	return "时段"
+}
+
 // NewProxy 创建按时间与客户端协议路由的反向代理。
-func NewProxy(cfg *Config, lg *Logger) http.Handler {
+func NewProxy(cfg *Config, lg *Logger, opts ...ProxyOption) http.Handler {
+	var o proxyOptions
+	for _, opt := range opts {
+		if opt != nil {
+			opt(&o)
+		}
+	}
+
 	proxy := &httputil.ReverseProxy{
 		Director: func(req *http.Request) {
 			rt, ok := req.Context().Value(routeKey{}).(*chosenRoute)
@@ -62,6 +111,10 @@ func NewProxy(cfg *Config, lg *Logger) http.Handler {
 			ep := rt.Endpoint
 			origPath := req.URL.Path
 			upPath := upstreamPath(rt.Protocol, ep.base.Path, origPath)
+			rt.upstreamPath = upPath
+			if ep.override {
+				rt.model = ep.Model
+			}
 
 			req.URL.Scheme = ep.base.Scheme
 			req.URL.Host = ep.base.Host
@@ -77,15 +130,8 @@ func NewProxy(cfg *Config, lg *Logger) http.Handler {
 				}
 			}
 
-			label := "空闲"
-			if rt.Window != nil {
-				label = rt.Window.Name
-				if label == "" {
-					label = "时段"
-				}
-			}
 			lg.Printf("%s %s → %s [%s] [%s] %s%s",
-				req.Method, origPath, rt.ProviderName, label, rt.Protocol,
+				req.Method, origPath, rt.ProviderName, windowLabel(rt.Window), rt.Protocol,
 				ep.base.Scheme+"://"+ep.base.Host, upPath)
 		},
 		ErrorLog:      log.New(logWriter{lg}, "", 0),
@@ -101,21 +147,60 @@ func NewProxy(cfg *Config, lg *Logger) http.Handler {
 	}
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// 统计面板挂在固定前缀下，走独立 handler，不参与协议识别。
+		if o.dash != nil && isDashboardPath(r.URL.Path) {
+			o.dash.ServeHTTP(w, r)
+			return
+		}
+		// 浏览器自动请求的图标，不是模型调用，直接挡掉以免污染统计。
+		if r.URL.Path == "/favicon.ico" {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+
+		start := time.Now()
+		origPath := r.URL.Path
 		protocol := detectProtocol(r)
 		name, p, win := SelectRoute(cfg, time.Now())
+		sw := newStatusWriter(w)
+
+		// rt 由下面的 Director 补齐上游地址与模型，defer 里据此写调用记录。
+		var rt *chosenRoute
+		defer func() {
+			if o.stats == nil {
+				return
+			}
+			rec := CallRecord{
+				Timestamp: start,
+				Provider:  name,
+				Window:    windowLabel(win),
+				Protocol:  protocol,
+				Method:    r.Method,
+				Path:      origPath,
+				Status:    sw.Status(),
+				LatencyMS: time.Since(start).Milliseconds(),
+				Bytes:     sw.Bytes(),
+			}
+			if rt != nil {
+				rec.Model = rt.model
+				rec.Upstream = rt.upstreamURL()
+			}
+			o.stats.Record(rec)
+		}()
+
 		if p == nil {
-			writeProxyError(w, protocol, http.StatusBadGateway, "没有可用的 provider")
+			writeProxyError(sw, protocol, http.StatusBadGateway, "没有可用的 provider")
 			return
 		}
 		ep, ok := p.Endpoint(protocol)
 		if !ok {
 			msg := fmt.Sprintf("provider %q 未配置 %s 协议端点", name, protocol)
-			lg.Printf("%s %s → %s: %s", r.Method, r.URL.Path, name, msg)
-			writeProxyError(w, protocol, http.StatusBadGateway, msg)
+			lg.Printf("%s %s → %s: %s", r.Method, origPath, name, msg)
+			writeProxyError(sw, protocol, http.StatusBadGateway, msg)
 			return
 		}
 
-		rt := &chosenRoute{
+		rt = &chosenRoute{
 			ProviderName: name,
 			Provider:     p,
 			Protocol:     protocol,
@@ -123,7 +208,7 @@ func NewProxy(cfg *Config, lg *Logger) http.Handler {
 			Window:       win,
 		}
 		r = r.WithContext(context.WithValue(r.Context(), routeKey{}, rt))
-		proxy.ServeHTTP(w, r)
+		proxy.ServeHTTP(sw, r)
 	})
 }
 

@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ccproxy 调用统计</title>
+<style>
+:root {
+  --bg: #0f1115;
+  --panel: #171a21;
+  --panel-2: #1e222b;
+  --border: #2a2f3a;
+  --text: #e6e9ef;
+  --muted: #8b93a3;
+  --accent: #4f9cf9;
+  --ok: #3fb950;
+  --bad: #f85149;
+  --warn: #d29922;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.5 -apple-system, "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+}
+a { color: var(--accent); }
+header {
+  display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+  padding: 18px 24px; border-bottom: 1px solid var(--border);
+  position: sticky; top: 0; background: var(--bg); z-index: 10;
+}
+h1 { font-size: 18px; margin: 0; font-weight: 600; letter-spacing: .3px; }
+.spacer { flex: 1; }
+select, button {
+  background: var(--panel-2); color: var(--text);
+  border: 1px solid var(--border); border-radius: 6px;
+  padding: 6px 10px; font: inherit; font-size: 13px; cursor: pointer;
+}
+select:hover, button:hover { border-color: var(--accent); }
+label.switch { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; cursor: pointer; }
+main { padding: 20px 24px 48px; max-width: 1400px; margin: 0 auto; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 20px; }
+.card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
+.card .label { color: var(--muted); font-size: 12px; margin-bottom: 6px; }
+.card .value { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.card .value.ok { color: var(--ok); }
+.card .value.bad { color: var(--bad); }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 16px; margin-bottom: 16px; }
+section { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 16px 18px; }
+section h2 { font-size: 14px; margin: 0 0 14px; color: var(--muted); font-weight: 600; }
+.bar-row { display: grid; grid-template-columns: 160px 1fr 96px; align-items: center; gap: 10px; margin-bottom: 8px; }
+.bar-row .name { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.bar-track { background: var(--panel-2); border-radius: 4px; height: 16px; overflow: hidden; }
+.bar-fill { height: 100%; background: var(--accent); border-radius: 4px; min-width: 2px; }
+.bar-fill.bad { background: var(--bad); }
+.bar-row .num { text-align: right; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--border); }
+th { color: var(--muted); font-weight: 600; font-size: 12px; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+tbody tr:last-child td { border-bottom: none; }
+.empty { color: var(--muted); padding: 20px 0; text-align: center; }
+code { background: var(--panel-2); padding: 1px 5px; border-radius: 4px; font-size: 12px; }
+.err { color: var(--bad); }
+.footer { color: var(--muted); font-size: 12px; margin-top: 24px; text-align: center; }
+</style>
+</head>
+<body>
+<header>
+  <h1>ccproxy 调用统计</h1>
+  <select id="range">
+    <option value="">全部</option>
+    <option value="24h">近 24 小时</option>
+    <option value="7d">近 7 天</option>
+  </select>
+  <input type="date" id="day" style="display:none">
+  <label class="switch"><input type="checkbox" id="auto" checked> 自动刷新</label>
+  <button id="refresh">刷新</button>
+  <span class="spacer"></span>
+  <span class="footer" id="updated" style="margin:0"></span>
+</header>
+
+<main>
+  <div class="cards" id="cards"></div>
+
+  <div class="grid">
+    <section>
+      <h2>按小时分布</h2>
+      <div id="byHour"></div>
+    </section>
+    <section>
+      <h2>按 provider 分布</h2>
+      <div id="byProvider"></div>
+    </section>
+    <section>
+      <h2>按协议分布</h2>
+      <div id="byProtocol"></div>
+    </section>
+    <section>
+      <h2>按模型分布</h2>
+      <div id="byModel"></div>
+    </section>
+  </div>
+
+  <div class="grid">
+    <section>
+      <h2>按状态码分布</h2>
+      <div id="byStatus"></div>
+    </section>
+    <section>
+      <h2>按时段分布</h2>
+      <div id="byWindow"></div>
+    </section>
+  </div>
+
+  <section style="margin-bottom:16px">
+    <h2>最近调用</h2>
+    <div id="recent"></div>
+  </section>
+
+  <p class="footer" id="foot"></p>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+
+function fmtInt(n) {
+  return (n ?? 0).toLocaleString("zh-CN");
+}
+function fmtMs(n) {
+  n = n ?? 0;
+  if (n < 1000) return n + " ms";
+  if (n < 60000) return (n / 1000).toFixed(1) + " s";
+  return (n / 60000).toFixed(1) + " min";
+}
+function fmtBytes(n) {
+  n = n ?? 0;
+  if (n < 1024) return n + " B";
+  if (n < 1048576) return (n / 1024).toFixed(1) + " KB";
+  return (n / 1048576).toFixed(1) + " MB";
+}
+function fmtTime(iso) {
+  if (!iso) return "-";
+  const d = new Date(iso);
+  if (isNaN(d)) return "-";
+  const p = (x) => String(x).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+
+function card(label, value, cls) {
+  return `<div class="card"><div class="label">${label}</div><div class="value ${cls || ""}">${value}</div></div>`;
+}
+
+function renderCards(s) {
+  const rate = ((s.error_rate ?? 0) * 100).toFixed(1);
+  let html = "";
+  html += card("总调用", fmtInt(s.total));
+  html += card("成功", fmtInt(s.ok), "ok");
+  html += card("失败", fmtInt(s.failed), s.failed > 0 ? "bad" : "");
+  html += card("错误率", rate + "%", s.failed > 0 ? "bad" : "ok");
+  html += card("平均耗时", fmtMs(s.avg_latency_ms));
+  html += card("中位耗时", fmtMs(s.median_latency_ms));
+  html += card("最长耗时", fmtMs(s.max_latency_ms));
+  html += card("响应总量", fmtBytes(s.total_bytes));
+  $("cards").innerHTML = html;
+}
+
+function renderBars(el, buckets, unit) {
+  if (!buckets || !buckets.length) {
+    el.innerHTML = `<div class="empty">暂无数据</div>`;
+    return;
+  }
+  const max = Math.max(...buckets.map((b) => b.count), 1);
+  el.innerHTML = buckets.map((b) => {
+    const pct = (b.count / max) * 100;
+    const failed = b.failed > 0 ? " bad" : "";
+    const extra = unit === "ms" ? fmtMs(b.avg_latency_ms) : "";
+    const right = extra ? `${fmtInt(b.count)} 次 · ${extra}` : `${fmtInt(b.count)} 次`;
+    return `<div class="bar-row">
+      <div class="name" title="${escapeHtml(b.name)}">${escapeHtml(b.name)}</div>
+      <div class="bar-track"><div class="bar-fill${failed}" style="width:${pct.toFixed(1)}%"></div></div>
+      <div class="num">${right}</div>
+    </div>`;
+  }).join("");
+}
+
+function renderTable(el, headers, rows) {
+  if (!rows.length) {
+    el.innerHTML = `<div class="empty">暂无数据</div>`;
+    return;
+  }
+  let html = "<table><thead><tr>";
+  headers.forEach((h) => { html += `<th class="${h.num ? "num" : ""}">${h.label}</th>`; });
+  html += "</tr></thead><tbody>";
+  rows.forEach((r) => {
+    html += "<tr>";
+    r.forEach((c) => { html += `<td class="${c.num ? "num" : ""}">${c.html}</td>`; });
+    html += "</tr>";
+  });
+  html += "</tbody></table>";
+  el.innerHTML = html;
+}
+
+function escapeHtml(s) {
+  return String(s ?? "").replace(/[&<>"']/g, (c) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  })[c]);
+}
+
+async function load() {
+  const params = new URLSearchParams();
+  const range = $("range").value;
+  if (range) params.set("since", range);
+  try {
+    const res = await fetch("/_ccproxy/api/stats?" + params.toString(), { cache: "no-store" });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const s = await res.json();
+    if (s.error) throw new Error(s.error);
+
+    renderCards(s);
+    renderBars($("byHour"), s.by_hour, "ms");
+    renderBars($("byProvider"), s.by_provider, "ms");
+    renderBars($("byProtocol"), s.by_protocol, "ms");
+    renderBars($("byModel"), s.by_model, "ms");
+    renderBars($("byStatus"), s.by_status, "");
+    renderBars($("byWindow"), s.by_window, "ms");
+
+    renderTable($("recent"), [
+      { label: "时间" }, { label: "Provider" }, { label: "模型" }, { label: "协议" },
+      { label: "路径" }, { label: "状态", num: true }, { label: "耗时", num: true }, { label: "字节", num: true },
+    ], (s.recent || []).map((c) => [
+      { html: fmtTime(c.ts) },
+      { html: escapeHtml(c.provider) },
+      { html: escapeHtml(c.model || "透传") },
+      { html: escapeHtml(c.protocol) },
+      { html: `<code>${escapeHtml(c.method)} ${escapeHtml(c.path)}</code>` },
+      { html: `<span class="${c.status >= 200 && c.status < 400 ? "ok" : "err"}">${c.status}</span>`, num: true },
+      { html: fmtMs(c.latency_ms), num: true },
+      { html: fmtBytes(c.bytes), num: true },
+    ]));
+
+    const from = s.from ? fmtTime(s.from) : "-";
+    const to = s.to ? fmtTime(s.to) : "-";
+    $("foot").innerHTML = `时间范围 ${from} ~ ${to}`;
+    $("updated").textContent = "更新于 " + fmtTime(new Date().toISOString());
+  } catch (e) {
+    $("cards").innerHTML = `<div class="card"><div class="label">加载失败</div><div class="value err">${escapeHtml(e.message)}</div></div>`;
+  }
+}
+
+let timer = null;
+function schedule() {
+  if (timer) clearInterval(timer);
+  if ($("auto").checked) timer = setInterval(load, 5000);
+}
+
+$("refresh").addEventListener("click", load);
+$("auto").addEventListener("change", schedule);
+$("range").addEventListener("change", load);
+
+load();
+schedule();
+</script>
+</body>
+</html>

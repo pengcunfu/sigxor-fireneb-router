@@ -67,6 +67,7 @@ type Window struct {
 type Config struct {
 	Listen          string               `json:"listen"`
 	LogFile         string               `json:"log_file"`
+	StatsFile       string               `json:"stats_file"`
 	DefaultProvider string               `json:"default_provider"`
 	Providers       map[string]*Provider `json:"providers"`
 	Windows         []Window             `json:"windows"`
@@ -75,6 +76,7 @@ type Config struct {
 const configTemplate = `{
   "listen": "127.0.0.1:4169",
   "log_file": "ccproxy.log",
+  "stats_file": "ccproxy-calls.jsonl",
   "default_provider": "deepseek",
   "providers": {
     "deepseek": {
@@ -141,6 +143,12 @@ func LoadConfig(path string) (*Config, error) {
 	}
 	if !filepath.IsAbs(cfg.LogFile) {
 		cfg.LogFile = filepath.Join(filepath.Dir(path), cfg.LogFile)
+	}
+	if cfg.StatsFile == "" {
+		cfg.StatsFile = defaultStatsFileName
+	}
+	if !filepath.IsAbs(cfg.StatsFile) {
+		cfg.StatsFile = filepath.Join(filepath.Dir(path), cfg.StatsFile)
 	}
 	if err := cfg.validate(); err != nil {
 		return nil, err

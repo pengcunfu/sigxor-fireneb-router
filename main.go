@@ -13,7 +13,7 @@ import (
 var errPlatformUnsupported = errors.New("该命令仅支持 Windows")
 
 func main() {
-	cfgPath, cmd, err := parseArgs(os.Args[1:])
+	cfgPath, cmd, cmdArgs, err := parseArgs(os.Args[1:])
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "错误: %v\n\n", err)
 		printUsage()
@@ -27,6 +27,16 @@ func main() {
 	}
 
 	var runErr error
+	// 这些命令不接受额外参数
+	switch cmd {
+	case "run", "start", "stop", "status", "install", "uninstall", "gen-config":
+		if len(cmdArgs) > 0 {
+			fmt.Fprintf(os.Stderr, "错误: 命令 %s 不接受参数: %s\n\n", cmd, strings.Join(cmdArgs, " "))
+			printUsage()
+			os.Exit(2)
+		}
+	}
+
 	switch cmd {
 	case "run":
 		runErr = cmdRun(cfgPath)
@@ -42,6 +52,12 @@ func main() {
 		runErr = cmdUninstall(cfgPath)
 	case "gen-config":
 		runErr = cmdGenConfig(cfgPath)
+	case "stats":
+		runErr = cmdStats(cfgPath, cmdArgs)
+	case "config":
+		runErr = cmdConfig(cfgPath, cmdArgs)
+	case "web":
+		runErr = cmdWeb(cfgPath, cmdArgs)
 	case "help", "-h", "--help":
 		printUsage()
 		return
@@ -61,15 +77,22 @@ func main() {
 //
 //	ccproxy start -c D:\ccproxy\config.json
 //	ccproxy -c D:\ccproxy\config.json start
-func parseArgs(args []string) (cfgPath, cmd string, err error) {
+//
+// 第一个非选项参数是命令名，其余原样交给子命令解析。
+func parseArgs(args []string) (cfgPath, cmd string, cmdArgs []string, err error) {
 	cmd = "run"
 	var rest []string
 	for i := 0; i < len(args); i++ {
 		a := args[i]
+		if a == "--" {
+			// -- 之后的参数原样交给子命令
+			rest = append(rest, args[i+1:]...)
+			break
+		}
 		switch {
 		case a == "-c" || a == "--config":
 			if i+1 >= len(args) {
-				return "", "", fmt.Errorf("%s 需要一个参数", a)
+				return "", "", nil, fmt.Errorf("%s 需要一个参数", a)
 			}
 			cfgPath = args[i+1]
 			i++
@@ -81,13 +104,11 @@ func parseArgs(args []string) (cfgPath, cmd string, err error) {
 			rest = append(rest, a)
 		}
 	}
-	if len(rest) > 1 {
-		return "", "", fmt.Errorf("多余的参数: %v", rest[1:])
-	}
-	if len(rest) == 1 {
+	if len(rest) > 0 {
 		cmd = rest[0]
+		cmdArgs = rest[1:]
 	}
-	return cfgPath, cmd, nil
+	return cfgPath, cmd, cmdArgs, nil
 }
 
 func defaultConfigPath() string {
@@ -112,10 +133,16 @@ func printUsage() {
   install     注册开机自启任务（需管理员权限）
   uninstall   移除开机自启任务（需管理员权限）
   gen-config  生成配置模板 config.json（不覆盖已有文件）
+  stats       查看模型调用统计（--json 输出 JSON，--since 过滤，--clear 清空）
+  config      查看/修改 Claude Code 与 Codex 的全局配置
+  web         单独启动统计面板（默认 127.0.0.1:4168）
 
 选项:
   -c, --config <path>   配置文件路径（默认：可执行文件同目录的 config.json）
   -h, --help            显示本帮助
+
+统计面板:
+  代理运行时访问 http://127.0.0.1:4169/_ccproxy/
 `)
 }
 
@@ -127,6 +154,19 @@ func cmdRun(cfgPath string) error {
 	lg := NewLogger(cfg.LogFile)
 	defer lg.Close()
 
+	// 调用记录：每次转发写一条，供 stats 命令与统计面板读取。
+	rec, err := NewStatsRecorder(cfg.StatsFile)
+	if err != nil {
+		lg.Printf("警告: 打开调用记录文件失败: %v", err)
+	}
+	defer rec.Close()
+
+	// 统计面板挂在 /_ccproxy/ 下，与代理共用同一个监听地址。
+	dash, err := newDashboardHandler(cfg.StatsFile)
+	if err != nil {
+		lg.Printf("警告: 初始化统计面板失败: %v", err)
+	}
+
 	// 写 pid 文件，便于 start/stop/status 与开机自启（run 方式启动）统一管理。
 	pidFile := pidFilePath(cfgPath)
 	myPID := os.Getpid()
@@ -137,11 +177,12 @@ func cmdRun(cfgPath string) error {
 
 	srv := &http.Server{
 		Addr:              cfg.Listen,
-		Handler:           NewProxy(cfg, lg),
+		Handler:           NewProxy(cfg, lg, WithStats(rec), WithDashboard(dash)),
 		ReadHeaderTimeout: 15 * time.Second,
 	}
 
 	lg.Printf("ccproxy 启动 | 监听 %s | 配置 %s", cfg.Listen, cfgPath)
+	lg.Printf("调用记录 %s | 统计面板 http://%s/_ccproxy/", cfg.StatsFile, cfg.Listen)
 	for _, name := range cfg.ProviderNames() {
 		p := cfg.Providers[name]
 		for _, proto := range p.EndpointNames() {

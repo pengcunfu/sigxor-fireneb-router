@@ -36,6 +36,7 @@ go build -o ccproxy.exe .
 {
   "listen": "127.0.0.1:4169",
   "log_file": "ccproxy.log",
+  "stats_file": "ccproxy-calls.jsonl",
   "default_provider": "deepseek",
   "providers": {
     "deepseek": {
@@ -76,6 +77,7 @@ go build -o ccproxy.exe .
 | --- | --- |
 | `listen` | 监听地址，默认 `127.0.0.1:4169`。改端口只改这里 |
 | `log_file` | 日志文件；相对路径按配置文件所在目录解析 |
+| `stats_file` | 调用记录文件（JSONL），默认 `ccproxy-calls.jsonl`；相对路径按配置文件所在目录解析 |
 | `default_provider` | 未命中任何时段时使用的 provider |
 | `providers.<name>.api_key` | provider 默认 Key，各协议端点可单独覆盖 |
 | `providers.<name>.model` | provider 默认模型，各协议端点可单独覆盖 |
@@ -181,19 +183,123 @@ ccproxy.exe status    :: 状态 + 当前时段 + 当前 provider 的协议端点
 ccproxy.exe stop
 ccproxy.exe install   :: 管理员终端；注册开机自启
 ccproxy.exe uninstall
+ccproxy.exe stats     :: 调用统计
+ccproxy.exe config    :: Claude Code / Codex 的全局配置
+ccproxy.exe web       :: 独立统计面板
 ```
 
 `start` / `install` 等逻辑与之前一致；pid 文件按配置文件名区分（如 `config.json` → `ccproxy-config.pid`）。
+
+## 调用统计
+
+代理每次转发都会往 `stats_file` 追加一条 JSON 记录，写的是代理自己看到的信息，不解析历史日志：
+
+```json
+{"ts":"2026-10-27T11:04:21.497+08:00","provider":"minimax","window":"早高峰","protocol":"anthropic","model":"MiniMax-M3","method":"POST","path":"/v1/messages","upstream":"https://api.minimaxi.com/anthropic/v1/messages","status":200,"latency_ms":812,"bytes":12345}
+```
+
+| 字段 | 含义 |
+| --- | --- |
+| `ts` | 请求时间 |
+| `provider` | 命中的 provider |
+| `window` | 命中的时段名，未命中时是"空闲" |
+| `protocol` | `anthropic` / `responses` / `chat` |
+| `model` | 实际发往上游的模型名；透传客户端 model 时为空 |
+| `status` | 上游返回的状态码（转发失败记 502） |
+| `latency_ms` | 从收到请求到响应写完的耗时 |
+| `bytes` | 写给客户端的响应体字节数 |
+
+记录文件超过 16 MB 自动轮转（`calls.jsonl` → `calls.jsonl.1`，只留一份备份）。
+
+### Web 面板
+
+代理在跑的时候，浏览器打开：
+
+```
+http://127.0.0.1:4169/_ccproxy/
+```
+
+面板挂在代理自己的监听地址下，不需要额外进程，默认每 5 秒刷新一次。页面上有概览卡片（总调用、成功失败、错误率、耗时、响应总量）、按小时 / provider / 协议 / 模型 / 状态码 / 时段的分布图，以及最近调用明细表。右上角可以切时间范围（全部 / 近 24 小时 / 近 7 天）。
+
+代理没跑的时候，用独立命令起一个只读面板：
+
+```bat
+ccproxy web                      :: 默认 127.0.0.1:4168
+ccproxy web -addr 127.0.0.1:4170
+```
+
+### 终端统计
+
+```bat
+ccproxy stats                    :: 文本报告
+ccproxy stats --since 24h        ;; 只看近 24 小时
+ccproxy stats --json             ;; 输出 JSON，方便脚本处理
+ccproxy stats --top 5            ;; 每个维度只显示前 5 项
+ccproxy stats --clear            ;; 清空调用记录
+```
+
+`--since` 支持 `2006-01-02` 和 `24h` / `7d` 两种写法。终端与面板用的是同一套聚合逻辑，数字一致。
+
+## 配置管理
+
+`config` 子命令可以查看和修改 Claude Code 与 Codex 的全局配置：
+
+```bat
+ccproxy config claude show                             :: 打印 ~/.claude/settings.json
+ccproxy config claude get env.ANTHROPIC_BASE_URL
+ccproxy config claude set env.ANTHROPIC_MODEL deepseek-flash
+ccproxy config claude unset model
+ccproxy config claude path                              ;; 打印文件路径
+
+ccproxy config codex show                              :: 打印 ~/.codex/config.toml
+ccproxy config codex get model_providers.ccproxy.base_url
+ccproxy config codex set model_provider ccproxy
+ccproxy config codex set model_providers.ccproxy.base_url http://127.0.0.1:4169/v1
+ccproxy config codex unset model_providers.ark
+ccproxy config codex path
+```
+
+键路径用点号分隔：`env.ANTHROPIC_BASE_URL`、`permissions.defaultMode`、`model_providers.ccproxy.base_url`。
+
+值的写法：
+
+| 场景 | 写法 | 说明 |
+| --- | --- | --- |
+| Claude Code | 默认 | 值按 JSON 字符串写入并转义 |
+| Claude Code | `--json` | 值本身是 JSON 原文（数字、布尔、对象、数组） |
+| Claude Code | `--raw` | 值原样写入 |
+| Codex | 默认 | 值按 TOML 基本字符串写入并转义 |
+| Codex | `--int` / `--bool` | 指定数值类型 |
+| Codex | `--raw` | 值原样写入 |
+
+不指定类型时，Codex 会沿用该键原来的类型（整数键不会被写成字符串）。
+
+写入规则：
+
+- 改之前先备份成 `<文件>.bak-<时间戳>`，与手工备份的习惯一致
+- 写回用"临时文件 + rename"，不会写到一半损坏原文件
+- Claude Code 的 JSON 保持原有字段顺序，不会被重新排列
+- Codex 的 TOML 保持原有注释与行序，只改目标行
+- `unset` 时如果整条路径是一个已存在的段，就删掉整段（段上方的注释会保留）
+
+用 `--file <路径>` 可以操作别的文件，方便先在副本上试：
+
+```bat
+ccproxy config codex set --file D:\tmp\config.toml model_provider ccproxy
+```
 
 ## 使用限制
 
 - 不做协议翻译：Provider 必须有对应协议的端点。
 - Claude Code 的 `/v1/messages/count_tokens` 也会透传；如果上游不支持，会像直连时一样返回上游错误。
 - 本工具不校验客户端身份，默认只监听 `127.0.0.1`。
+- 统计只记录代理自己看到的信息，不含上游的 token 用量。
 
 ## 安全
 
 `config.json` 含多个 API Key，已被 `.gitignore` 忽略。不要提交或外发。
+
+`config claude` / `config codex` 会修改 `~/.claude/settings.json` 和 `~/.codex/config.toml`。改之前会自动备份成 `.bak-<时间戳>`，但仍建议先看一眼要写的值。
 
 ## 开发与测试
 
@@ -203,4 +309,7 @@ go test ./...
 go build -o ccproxy.exe .
 ```
 
-单元测试覆盖：时间窗口/跨天、三种协议的路径识别与映射、provider 级与端点级配置回退、鉴权头替换、model 覆盖、缺失协议端点的错误结构。
+单元测试覆盖：时间窗口/跨天、三种协议的路径识别与映射、provider 级与端点级配置回退、鉴权头替换、model 覆盖、缺失协议端点的错误结构、调用记录的读写与聚合、统计面板的页面与接口、保序 JSON 编辑、TOML 段的增删改。
+
+流式响应有专门的回归用例：统计用的 `ResponseWriter` 包装器必须实现 `Flush()`，否则 `ReverseProxy` 的 `FlushInterval: -1` 失效，SSE 会被缓冲到结束才吐出。
+

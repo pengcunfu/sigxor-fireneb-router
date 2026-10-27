@@ -28,6 +28,8 @@
 *.log
 # pid 文件：按配置文件名区分，如 ccproxy-config.pid
 *.pid
+# 调用记录：ccproxy-calls.jsonl 及其轮转备份
+*.jsonl
 
 # ===== Go 工具链 =====
 /go.work
