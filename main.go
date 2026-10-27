@@ -1,0 +1,191 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+var errPlatformUnsupported = errors.New("该命令仅支持 Windows")
+
+func main() {
+	cfgPath, cmd, err := parseArgs(os.Args[1:])
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "错误: %v\n\n", err)
+		printUsage()
+		os.Exit(2)
+	}
+	if cfgPath == "" {
+		cfgPath = defaultConfigPath()
+	}
+	if abs, err := filepath.Abs(cfgPath); err == nil {
+		cfgPath = abs
+	}
+
+	var runErr error
+	switch cmd {
+	case "run":
+		runErr = cmdRun(cfgPath)
+	case "start":
+		runErr = cmdStart(cfgPath)
+	case "stop":
+		runErr = cmdStop(cfgPath)
+	case "status":
+		runErr = cmdStatus(cfgPath)
+	case "install":
+		runErr = cmdInstall(cfgPath)
+	case "uninstall":
+		runErr = cmdUninstall(cfgPath)
+	case "gen-config":
+		runErr = cmdGenConfig(cfgPath)
+	case "help", "-h", "--help":
+		printUsage()
+		return
+	default:
+		fmt.Fprintf(os.Stderr, "未知命令: %q\n\n", cmd)
+		printUsage()
+		os.Exit(2)
+	}
+
+	if runErr != nil {
+		fmt.Fprintf(os.Stderr, "错误: %v\n", runErr)
+		os.Exit(1)
+	}
+}
+
+// parseArgs 支持 -c 出现在命令前后，例如：
+//
+//	ccproxy start -c D:\ccproxy\config.json
+//	ccproxy -c D:\ccproxy\config.json start
+func parseArgs(args []string) (cfgPath, cmd string, err error) {
+	cmd = "run"
+	var rest []string
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		switch {
+		case a == "-c" || a == "--config":
+			if i+1 >= len(args) {
+				return "", "", fmt.Errorf("%s 需要一个参数", a)
+			}
+			cfgPath = args[i+1]
+			i++
+		case strings.HasPrefix(a, "--config="):
+			cfgPath = strings.TrimPrefix(a, "--config=")
+		case strings.HasPrefix(a, "-c="):
+			cfgPath = strings.TrimPrefix(a, "-c=")
+		default:
+			rest = append(rest, a)
+		}
+	}
+	if len(rest) > 1 {
+		return "", "", fmt.Errorf("多余的参数: %v", rest[1:])
+	}
+	if len(rest) == 1 {
+		cmd = rest[0]
+	}
+	return cfgPath, cmd, nil
+}
+
+func defaultConfigPath() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return "config.json"
+	}
+	return filepath.Join(filepath.Dir(exe), "config.json")
+}
+
+func printUsage() {
+	fmt.Print(`ccproxy —— 按时段在 DeepSeek / MiniMax 之间自动切换的 OpenAI 兼容代理
+
+用法:
+  ccproxy [命令] [-c 配置文件]
+
+命令:
+  run         前台运行（默认命令）
+  start       后台启动
+  stop        停止后台进程
+  status      查看运行状态、当前时段与开机自启状态
+  install     注册开机自启任务（需管理员权限）
+  uninstall   移除开机自启任务（需管理员权限）
+  gen-config  生成配置模板 config.json（不覆盖已有文件）
+
+选项:
+  -c, --config <path>   配置文件路径（默认：可执行文件同目录的 config.json）
+  -h, --help            显示本帮助
+`)
+}
+
+func cmdRun(cfgPath string) error {
+	cfg, err := LoadConfig(cfgPath)
+	if err != nil {
+		return err
+	}
+	lg := NewLogger(cfg.LogFile)
+	defer lg.Close()
+
+	// 写 pid 文件，便于 start/stop/status 与开机自启（run 方式启动）统一管理。
+	pidFile := pidFilePath(cfgPath)
+	myPID := os.Getpid()
+	if err := writePIDFile(pidFile, myPID); err != nil {
+		lg.Printf("警告: 写入 pid 文件 %s 失败: %v", pidFile, err)
+	}
+	defer removePIDFileIfMatches(pidFile, myPID)
+
+	srv := &http.Server{
+		Addr:              cfg.Listen,
+		Handler:           NewProxy(cfg, lg),
+		ReadHeaderTimeout: 15 * time.Second,
+	}
+
+	lg.Printf("ccproxy 启动 | 监听 %s | 配置 %s", cfg.Listen, cfgPath)
+	for _, name := range cfg.ProviderNames() {
+		p := cfg.Providers[name]
+		for _, proto := range p.EndpointNames() {
+			ep, _ := p.Endpoint(proto)
+			model := ep.Model
+			if ep.override {
+				model = "强制=" + model
+			} else if model == "" {
+				model = "(透传客户端 model)"
+			} else {
+				model += " (不强制)"
+			}
+			lg.Printf("端点 %s [%s] %s%s model=%s", name, proto,
+				ep.base.Scheme+"://"+ep.base.Host, ep.base.Path, model)
+			if ep.APIKey == "" {
+				lg.Printf("警告: %s [%s] 未配置 api_key", name, proto)
+			}
+		}
+	}
+	for _, w := range cfg.Windows {
+		name := w.Name
+		if name == "" {
+			name = "(未命名)"
+		}
+		lg.Printf("时段 %s %s-%s → %s", name, w.Start, w.End, w.Provider)
+	}
+	lg.Printf("空闲时段（默认）→ %s", cfg.DefaultProvider)
+
+	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
+}
+
+func cmdGenConfig(path string) error {
+	if _, err := os.Stat(path); err == nil {
+		return fmt.Errorf("配置文件已存在: %s（如需重新生成请先删除）", path)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return fmt.Errorf("创建目录失败: %w", err)
+	}
+	if err := os.WriteFile(path, []byte(configTemplate), 0o644); err != nil {
+		return fmt.Errorf("写入配置失败: %w", err)
+	}
+	fmt.Printf("已生成配置模板: %s\n请填写 providers 中的 api_key，然后运行:\n  ccproxy run -c \"%s\"\n", path, path)
+	return nil
+}

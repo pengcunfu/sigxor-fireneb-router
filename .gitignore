@@ -1,0 +1,52 @@
+# ===== 构建产物 =====
+# go build -o ccproxy.exe . 产生的本项目二进制
+/ccproxy.exe
+/ccproxy
+# 交叉编译 / 打包输出目录
+/bin/
+/dist/
+# 根目录下的其他 Windows 可执行文件
+/*.exe
+*.dll
+*.so
+*.dylib
+
+# ===== 本地配置（含真实 API Key，禁止提交）=====
+# ccproxy gen-config 生成的配置，providers 里是真实 Key
+/config.json
+/config.*.json
+/config.local.json
+*.local.json
+# 备份文件
+*.bak
+*.orig
+*.tmp
+*~
+
+# ===== 运行产物 =====
+# 日志：ccproxy.log / ccproxy.stderr.log
+*.log
+# pid 文件：按配置文件名区分，如 ccproxy-config.pid
+*.pid
+
+# ===== Go 工具链 =====
+/go.work
+/go.work.sum
+*.test
+coverage.out
+coverage.*
+
+# ===== 本地联调临时目录 =====
+# 例如 .tmpe2e-capture/ 已被 /.tmpe2e*/ 覆盖
+/.tmpe2e*/
+
+# ===== IDE / 编辑器 =====
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# ===== 操作系统 =====
+.DS_Store
+Thumbs.db
+desktop.ini
