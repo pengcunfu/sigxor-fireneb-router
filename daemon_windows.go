@@ -159,6 +159,15 @@ func cmdStatus(cfgPath string) error {
 			fmt.Printf("当前时段: 空闲（默认）→ %s\n", name)
 		}
 		fmt.Printf("监听地址: %s\n", cfg.Listen)
+		fmt.Printf("自动路由模型名: %s\n", cfg.AutoModel)
+		for _, model := range cfg.ModelNames() {
+			route := cfg.Models[model]
+			target := route.Provider
+			if route.Model != "" {
+				target += "/" + route.Model
+			}
+			fmt.Printf("  直连 %-16s → %s\n", model, target)
+		}
 		if p != nil {
 			for _, proto := range p.EndpointNames() {
 				ep, _ := p.Endpoint(proto)

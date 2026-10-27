@@ -1,6 +1,6 @@
 # ccproxy
 
-按时段自动切换上游的本地代理：空闲时段走 DeepSeek，高峰时段走 MiniMax。
+按时段自动切换上游的本地代理：空闲时段走 DeepSeek，高峰时段走 MiniMax。客户端也可以在请求里直接指定模型（如 `deepseek-flash`），跳过时段路由直连对应 provider。
 
 同一个端口同时提供三种客户端协议，按请求路径自动识别：
 
@@ -38,6 +38,11 @@ go build -o ccproxy.exe .
   "log_file": "ccproxy.log",
   "stats_file": "ccproxy-calls.jsonl",
   "default_provider": "deepseek",
+  "auto_model": "auto",
+  "models": {
+    "deepseek-flash": { "provider": "deepseek" },
+    "minimax-m3": { "provider": "minimax" }
+  },
   "providers": {
     "deepseek": {
       "api_key": "sk-请替换为 DeepSeek 官方 Key",
@@ -79,6 +84,8 @@ go build -o ccproxy.exe .
 | `log_file` | 日志文件；相对路径按配置文件所在目录解析 |
 | `stats_file` | 调用记录文件（JSONL），默认 `ccproxy-calls.jsonl`；相对路径按配置文件所在目录解析 |
 | `default_provider` | 未命中任何时段时使用的 provider |
+| `auto_model` | 触发按时段自动路由的客户端模型名，默认 `auto` |
+| `models.<name>` | 客户端模型名到 provider 的直连映射；值可写 provider 字符串或 `{ "provider": "...", "model": "..." }` |
 | `providers.<name>.api_key` | provider 默认 Key，各协议端点可单独覆盖 |
 | `providers.<name>.model` | provider 默认模型，各协议端点可单独覆盖 |
 | `providers.<name>.override_model` | 是否用配置的模型覆盖客户端传来的 model |
@@ -86,13 +93,31 @@ go build -o ccproxy.exe .
 | `protocols.<proto>.base_url` | 该协议的上游地址，必填 |
 | `protocols.<proto>.api_key/model/override_model/auth_header` | 可选，覆盖 provider 级默认值 |
 
-### 模型与 `auto`
+### 模型选择与 `auto`
 
-- 客户端（Claude Code / Codex）的 model 写 `auto` 或任意值都可以，**实际使用的模型由 ccproxy 按当前时段的端点配置覆盖**。
-- `config.json` 里的 `model` 必须是上游真实模型名。
-- 如果某个端点不写 `model`，则默认透传客户端传来的 model。
-- 端点/Provider 都没写 `override_model` 时：配置了 `model` 就默认覆盖，没配置就透传；显式写 `false` 可关闭覆盖。
-- Claude Code 如果显式把 `ANTHROPIC_MODEL` 设成 `auto`，会打印一条 `[claude-code:unrecognized_model]` 警告，但请求仍会正常走代理；不想看到警告就沿用你现有的模型名（如 `deepseek-flash`），实际模型仍由 ccproxy 决定。
+客户端请求体里的 `model` 参与选路：
+
+| 客户端写的 model | 行为 |
+| --- | --- |
+| `auto`（或留空、或未在 `models` 中配置的名字） | 按时段自动路由：高峰走 `windows` 指定的 provider，空闲走 `default_provider` |
+| `models` 中的键，如 `deepseek-flash` / `minimax-m3` | 直接走映射的 provider，忽略时段 |
+
+`models` 的值可以简写成 provider 名，也可以写成对象：
+
+```json
+"models": {
+  "deepseek-flash": "deepseek",
+  "deepseek-pro": { "provider": "deepseek", "model": "deepseek-pro-0901" },
+  "minimax-m3": { "provider": "minimax" }
+}
+```
+
+- 模型名匹配不区分大小写，`MiniMax-M3` 能命中 `minimax-m3`。
+- 直连时上游模型名按 `models.<name>.model` → 该协议端点的 `model` → 客户端原始 model 依次解析。所以省略 `model` 时，同一 provider 在不同协议端点上配置的不同模型名（例如 DeepSeek 官方与火山 Ark）会各自生效。
+- 未在 `models` 中配置的模型名会回退到 `auto` 并在日志里提示，不会直接报错。
+- `auto` 始终是自动路由的保留名；`auto_model` 可以再指定一个别名，但它和 `auto` 都不能作为 `models` 的键。
+- 自动路由时仍沿用端点覆盖规则：端点/Provider 写了 `model` 就覆盖客户端 model，显式 `override_model: false` 则透传；`config.json` 里的 `model` 必须是上游真实模型名。
+- Claude Code 对 `auto` 或自定义模型名可能打印一条 `[claude-code:unrecognized_model]` 警告，请求仍会正常走代理。
 
 最少只需要改 3 个占位 Key：DeepSeek 官方 Key、火山 Ark Key、MiniMax 订阅 Key（见上面的模板）。不需要 Ark 的话，把 `deepseek.protocols.responses` 删掉即可。
 
@@ -151,9 +176,16 @@ claude --settings "D:\Fireneb\Projects\InternalProjects\ccproxy\claude-ccproxy.j
 }
 ```
 
-Claude Code 发来的 `Authorization`/`x-api-key` 会被 ccproxy 替换成当前 provider 的 Key。模型名统一写 `auto`，实际模型由 ccproxy 按时段覆盖。
+Claude Code 发来的 `Authorization`/`x-api-key` 会被 ccproxy 替换成当前 provider 的 Key。默认模型名写 `auto`，由 ccproxy 按时段路由。
 
-Claude Code 会打印一条 `[claude-code:unrecognized_model] {"model":"auto"}` 警告，这是它对未知模型名的正常提示，请求仍会成功。不想看到警告的话，删掉 `claude-ccproxy.json` 里四个模型 env，沿用你全局 settings 的模型名即可（实际模型仍由 ccproxy 决定）。
+想在某次会话里直连某个模型，用 `--model` 覆盖（模型名必须在 `config.json` 的 `models` 中配置）：
+
+```bat
+claude-ccproxy.cmd --model deepseek-flash
+claude-ccproxy.cmd --model minimax-m3
+```
+
+Claude Code 会对 `auto` 或自定义模型名打印一条 `[claude-code:unrecognized_model]` 警告，这是它对未知模型名的正常提示，请求仍会成功。不想看到警告的话，删掉 `claude-ccproxy.json` 里四个模型 env，沿用你全局 settings 的模型名即可（此时会回退到 `auto` 路由）。
 
 ## 接入 Codex
 
@@ -173,6 +205,21 @@ codex ^
 ```
 
 Codex 0.146+ 只支持 Responses 协议，ccproxy 会把 `/v1/responses` 原样转发到当前 provider 的 `responses` 端点，因此 Codex 的 `apply_patch` 等 custom 工具不受影响。
+
+Codex 的 model 同样参与选路，`auto` 走时段路由，`models` 里的名字直连：
+
+```bat
+codex-ccproxy.cmd -m auto
+codex-ccproxy.cmd -m deepseek-flash
+codex-ccproxy.cmd -m minimax-m3
+```
+
+也可以写进 `~/.codex/config.toml`：
+
+```bat
+ccproxy config codex set model deepseek-flash
+ccproxy config codex set model auto
+```
 
 ## 运行、后台与开机自启
 
@@ -202,7 +249,7 @@ ccproxy.exe web       :: 独立统计面板
 | --- | --- |
 | `ts` | 请求时间 |
 | `provider` | 命中的 provider |
-| `window` | 命中的时段名，未命中时是"空闲" |
+| `window` | 命中的时段名；未命中时是"空闲"，直连指定模型时是"指定模型" |
 | `protocol` | `anthropic` / `responses` / `chat` |
 | `model` | 实际发往上游的模型名；透传客户端 model 时为空 |
 | `status` | 上游返回的状态码（转发失败记 502） |
@@ -309,7 +356,7 @@ go test ./...
 go build -o ccproxy.exe .
 ```
 
-单元测试覆盖：时间窗口/跨天、三种协议的路径识别与映射、provider 级与端点级配置回退、鉴权头替换、model 覆盖、缺失协议端点的错误结构、调用记录的读写与聚合、统计面板的页面与接口、保序 JSON 编辑、TOML 段的增删改。
+单元测试覆盖：时间窗口/跨天、按模型名直连与 auto 回退、三种协议的路径识别与映射、provider 级与端点级配置回退、鉴权头替换、model 覆盖、缺失协议端点的错误结构、调用记录的读写与聚合、统计面板的页面与接口、保序 JSON 编辑、TOML 段的增删改。
 
 流式响应有专门的回归用例：统计用的 `ResponseWriter` 包装器必须实现 `Flush()`，否则 `ReverseProxy` 的 `FlushInterval: -1` 失效，SSE 会被缓冲到结束才吐出。
 

@@ -120,7 +120,7 @@ func defaultConfigPath() string {
 }
 
 func printUsage() {
-	fmt.Print(`ccproxy —— 按时段在 DeepSeek / MiniMax 之间自动切换的 OpenAI 兼容代理
+	fmt.Print(`ccproxy —— 按时段自动切换、也可按模型名直连的本地多协议代理
 
 用法:
   ccproxy [命令] [-c 配置文件]
@@ -210,6 +210,15 @@ func cmdRun(cfgPath string) error {
 		lg.Printf("时段 %s %s-%s → %s", name, w.Start, w.End, w.Provider)
 	}
 	lg.Printf("空闲时段（默认）→ %s", cfg.DefaultProvider)
+	lg.Printf("自动路由模型名 → %s", cfg.AutoModel)
+	for _, name := range cfg.ModelNames() {
+		route := cfg.Models[name]
+		target := route.Provider
+		if route.Model != "" {
+			target += " (" + route.Model + ")"
+		}
+		lg.Printf("直连模型 %s → %s", name, target)
+	}
 
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err

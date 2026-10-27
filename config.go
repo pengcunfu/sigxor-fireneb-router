@@ -20,6 +20,9 @@ const (
 	AuthBearer  = "bearer"
 	AuthXAPIKey = "x-api-key"
 	AuthBoth    = "both"
+
+	// DefaultAutoModel 是客户端选择"自动路由"时使用的模型名。
+	DefaultAutoModel = "auto"
 )
 
 // Endpoint 是某个 Provider 在一种客户端协议下的上游端点。
@@ -51,6 +54,38 @@ type Provider struct {
 	endpoints map[string]*Endpoint
 }
 
+// ModelRoute 把一个客户端可见的模型名映射到某个 provider。
+//
+// 客户端在 Claude Code / Codex 里写 "minimax-m3" 时，代理直接走
+// Provider 指定的 provider，不再按时间窗路由。
+//
+// Model 为空时按协议端点配置的 model 解析，这样同一个 provider
+// 在不同协议下使用不同上游模型名（例如 DeepSeek 官方 vs 火山 Ark）
+// 也能正确工作。JSON 里也可以直接写 provider 名字符串作为简写：
+//
+//	"minimax-m3": "minimax"
+//	"deepseek-flash": { "provider": "deepseek", "model": "deepseek-flash" }
+type ModelRoute struct {
+	Provider string `json:"provider"`
+	Model    string `json:"model,omitempty"`
+}
+
+// UnmarshalJSON 允许 models 的值写成 provider 字符串或对象。
+func (m *ModelRoute) UnmarshalJSON(data []byte) error {
+	var provider string
+	if err := json.Unmarshal(data, &provider); err == nil {
+		*m = ModelRoute{Provider: provider}
+		return nil
+	}
+	type plain ModelRoute
+	var p plain
+	if err := json.Unmarshal(data, &p); err != nil {
+		return err
+	}
+	*m = ModelRoute(p)
+	return nil
+}
+
 // Window 是一个时段，命中时把请求路由到指定 provider。
 // End 早于 Start 表示跨天（例如 22:00-06:00）。
 type Window struct {
@@ -65,12 +100,15 @@ type Window struct {
 
 // Config 是 ccproxy 的全部配置。
 type Config struct {
-	Listen          string               `json:"listen"`
-	LogFile         string               `json:"log_file"`
-	StatsFile       string               `json:"stats_file"`
-	DefaultProvider string               `json:"default_provider"`
-	Providers       map[string]*Provider `json:"providers"`
-	Windows         []Window             `json:"windows"`
+	Listen          string `json:"listen"`
+	LogFile         string `json:"log_file"`
+	StatsFile       string `json:"stats_file"`
+	DefaultProvider string `json:"default_provider"`
+	// AutoModel 是触发按时段自动路由的客户端模型名，默认 "auto"。
+	AutoModel string                 `json:"auto_model,omitempty"`
+	Models    map[string]*ModelRoute `json:"models,omitempty"`
+	Providers map[string]*Provider   `json:"providers"`
+	Windows   []Window               `json:"windows"`
 }
 
 const configTemplate = `{
@@ -78,6 +116,11 @@ const configTemplate = `{
   "log_file": "ccproxy.log",
   "stats_file": "ccproxy-calls.jsonl",
   "default_provider": "deepseek",
+  "auto_model": "auto",
+  "models": {
+    "deepseek-flash": { "provider": "deepseek" },
+    "minimax-m3": { "provider": "minimax" }
+  },
   "providers": {
     "deepseek": {
       "api_key": "sk-请替换为 DeepSeek 官方 Key",
@@ -163,6 +206,10 @@ func (c *Config) validate() error {
 	if c.DefaultProvider == "" {
 		return errors.New("配置错误: default_provider 不能为空")
 	}
+	c.AutoModel = strings.TrimSpace(c.AutoModel)
+	if c.AutoModel == "" {
+		c.AutoModel = DefaultAutoModel
+	}
 
 	for name, p := range c.Providers {
 		if p == nil {
@@ -175,6 +222,37 @@ func (c *Config) validate() error {
 
 	if _, ok := c.Providers[c.DefaultProvider]; !ok {
 		return fmt.Errorf("配置错误: default_provider %q 不在 providers 中", c.DefaultProvider)
+	}
+
+	// models 是客户端模型名到 provider 的直连映射，键名不区分大小写。
+	seenModels := make(map[string]string, len(c.Models))
+	for name, r := range c.Models {
+		key := strings.TrimSpace(name)
+		if key == "" {
+			return errors.New("配置错误: models 中存在空模型名")
+		}
+		if key != name {
+			return fmt.Errorf("配置错误: models 中的模型名 %q 首尾不能有空白", name)
+		}
+		if r == nil {
+			return fmt.Errorf("配置错误: models.%s 为空", key)
+		}
+		if strings.EqualFold(key, c.AutoModel) || strings.EqualFold(key, DefaultAutoModel) {
+			return fmt.Errorf("配置错误: models 中的 %q 与自动路由保留名冲突（auto / auto_model）", key)
+		}
+		r.Provider = strings.TrimSpace(r.Provider)
+		r.Model = strings.TrimSpace(r.Model)
+		if r.Provider == "" {
+			return fmt.Errorf("配置错误: models.%s 未指定 provider", key)
+		}
+		if _, ok := c.Providers[r.Provider]; !ok {
+			return fmt.Errorf("配置错误: models.%s 引用了不存在的 provider %q", key, r.Provider)
+		}
+		lower := strings.ToLower(key)
+		if prev, ok := seenModels[lower]; ok {
+			return fmt.Errorf("配置错误: models 中的 %q 与 %q 重名（模型名不区分大小写）", prev, key)
+		}
+		seenModels[lower] = key
 	}
 
 	for i := range c.Windows {
@@ -306,6 +384,42 @@ func (p *Provider) EndpointNames() []string {
 func (c *Config) ProviderNames() []string {
 	names := make([]string, 0, len(c.Providers))
 	for n := range c.Providers {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	return names
+}
+
+// LookupModel 按客户端模型名查找直连路由。名称不区分大小写。
+func (c *Config) LookupModel(name string) (*ModelRoute, string, bool) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return nil, "", false
+	}
+	if r, ok := c.Models[name]; ok {
+		return r, name, true
+	}
+	for k, r := range c.Models {
+		if strings.EqualFold(k, name) {
+			return r, k, true
+		}
+	}
+	return nil, "", false
+}
+
+// IsAutoModel 判断客户端模型名是否使用按时段自动路由。
+// 空模型名与内置的 "auto" 始终视为自动路由，auto_model 可以再加一个别名。
+func (c *Config) IsAutoModel(name string) bool {
+	name = strings.TrimSpace(name)
+	return name == "" ||
+		strings.EqualFold(name, DefaultAutoModel) ||
+		strings.EqualFold(name, c.AutoModel)
+}
+
+// ModelNames 返回 models 中配置的模型名（排序后）。
+func (c *Config) ModelNames() []string {
+	names := make([]string, 0, len(c.Models))
+	for n := range c.Models {
 		names = append(names, n)
 	}
 	sort.Strings(names)

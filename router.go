@@ -15,6 +15,9 @@ import (
 
 type routeKey struct{}
 
+// DirectWindowLabel 是直连指定模型时写入统计与日志的时段标签。
+const DirectWindowLabel = "指定模型"
+
 // chosenRoute 是单次请求选中的 provider 端点，通过 context 传给 ReverseProxy。
 type chosenRoute struct {
 	ProviderName string
@@ -22,6 +25,11 @@ type chosenRoute struct {
 	Protocol     string
 	Endpoint     *Endpoint
 	Window       *Window
+
+	// Direct 表示客户端显式指定了 models 中的模型，未走时间窗路由。
+	Direct bool
+	// ModelOverride 是最终发往上游的模型；空表示透传客户端 model。
+	ModelOverride string
 
 	// 下面两个字段由 Director 在转发前填写，供调用统计使用。
 	upstreamPath string
@@ -56,6 +64,43 @@ func SelectRoute(cfg *Config, now time.Time) (string, *Provider, *Window) {
 		}
 	}
 	return cfg.DefaultProvider, cfg.Providers[cfg.DefaultProvider], nil
+}
+
+// SelectRouteForModel 先按客户端模型名选路：命中 models 时直连对应 provider，
+// 否则（空、auto、未配置的模型名）回退到按时间窗自动路由。
+//
+// 返回的 route 非 nil 表示直连，调用方据此决定模型覆盖方式。
+func SelectRouteForModel(cfg *Config, now time.Time, clientModel string) (string, *Provider, *Window, *ModelRoute) {
+	if !cfg.IsAutoModel(clientModel) {
+		if route, _, ok := cfg.LookupModel(clientModel); ok {
+			if p, ok := cfg.Providers[route.Provider]; ok {
+				return route.Provider, p, nil, route
+			}
+		}
+	}
+	name, p, w := SelectRoute(cfg, now)
+	return name, p, w, nil
+}
+
+// resolveUpstreamModel 计算实际发往上游的模型名，返回空表示透传客户端 model。
+//
+// 直连指定模型时：models.<name>.model > 端点 model > 客户端模型名；
+// 自动路由时沿用原来的规则：端点开了 override_model 才覆盖。
+func resolveUpstreamModel(clientModel string, route *ModelRoute, ep *Endpoint) string {
+	if route != nil {
+		switch {
+		case strings.TrimSpace(route.Model) != "":
+			return strings.TrimSpace(route.Model)
+		case ep != nil && strings.TrimSpace(ep.Model) != "":
+			return strings.TrimSpace(ep.Model)
+		default:
+			return strings.TrimSpace(clientModel)
+		}
+	}
+	if ep != nil && ep.override {
+		return ep.Model
+	}
+	return ""
 }
 
 // ProxyOption 用于给 NewProxy 注入可选能力。
@@ -112,9 +157,7 @@ func NewProxy(cfg *Config, lg *Logger, opts ...ProxyOption) http.Handler {
 			origPath := req.URL.Path
 			upPath := upstreamPath(rt.Protocol, ep.base.Path, origPath)
 			rt.upstreamPath = upPath
-			if ep.override {
-				rt.model = ep.Model
-			}
+			rt.model = rt.ModelOverride
 
 			req.URL.Scheme = ep.base.Scheme
 			req.URL.Host = ep.base.Host
@@ -124,15 +167,23 @@ func NewProxy(cfg *Config, lg *Logger, opts ...ProxyOption) http.Handler {
 
 			applyAuth(req, ep)
 
-			if ep.override {
-				if err := rewriteModel(req, ep.Model); err != nil {
+			if rt.ModelOverride != "" {
+				if err := rewriteModel(req, rt.ModelOverride); err != nil {
 					lg.Printf("改写 model 失败 %s %s: %v", req.Method, origPath, err)
 				}
 			}
 
-			lg.Printf("%s %s → %s [%s] [%s] %s%s",
-				req.Method, origPath, rt.ProviderName, windowLabel(rt.Window), rt.Protocol,
-				ep.base.Scheme+"://"+ep.base.Host, upPath)
+			label := windowLabel(rt.Window)
+			if rt.Direct {
+				label = DirectWindowLabel
+			}
+			modelInfo := ""
+			if rt.ModelOverride != "" {
+				modelInfo = " model=" + rt.ModelOverride
+			}
+			lg.Printf("%s %s → %s [%s] [%s] %s%s%s",
+				req.Method, origPath, rt.ProviderName, label, rt.Protocol,
+				ep.base.Scheme+"://"+ep.base.Host, upPath, modelInfo)
 		},
 		ErrorLog:      log.New(logWriter{lg}, "", 0),
 		FlushInterval: -1, // 立即刷新，保证 SSE 流式响应不被缓冲
@@ -161,7 +212,20 @@ func NewProxy(cfg *Config, lg *Logger, opts ...ProxyOption) http.Handler {
 		start := time.Now()
 		origPath := r.URL.Path
 		protocol := detectProtocol(r)
-		name, p, win := SelectRoute(cfg, time.Now())
+
+		// 先读客户端 model 决定选路；读完把请求体原样放回，后续照常转发。
+		clientModel, err := readRequestModel(r)
+		if err != nil {
+			lg.Printf("读取请求 model 失败 %s %s: %v", r.Method, origPath, err)
+		}
+		name, p, win, modelRoute := SelectRouteForModel(cfg, time.Now(), clientModel)
+		if modelRoute == nil && !cfg.IsAutoModel(clientModel) {
+			lg.Printf("模型 %q 未在 models 中配置，按 auto 路由", clientModel)
+		}
+		windowName := windowLabel(win)
+		if modelRoute != nil {
+			windowName = DirectWindowLabel
+		}
 		sw := newStatusWriter(w)
 
 		// rt 由下面的 Director 补齐上游地址与模型，defer 里据此写调用记录。
@@ -173,7 +237,7 @@ func NewProxy(cfg *Config, lg *Logger, opts ...ProxyOption) http.Handler {
 			rec := CallRecord{
 				Timestamp: start,
 				Provider:  name,
-				Window:    windowLabel(win),
+				Window:    windowName,
 				Protocol:  protocol,
 				Method:    r.Method,
 				Path:      origPath,
@@ -201,11 +265,13 @@ func NewProxy(cfg *Config, lg *Logger, opts ...ProxyOption) http.Handler {
 		}
 
 		rt = &chosenRoute{
-			ProviderName: name,
-			Provider:     p,
-			Protocol:     protocol,
-			Endpoint:     ep,
-			Window:       win,
+			ProviderName:  name,
+			Provider:      p,
+			Protocol:      protocol,
+			Endpoint:      ep,
+			Window:        win,
+			Direct:        modelRoute != nil,
+			ModelOverride: resolveUpstreamModel(clientModel, modelRoute, ep),
 		}
 		r = r.WithContext(context.WithValue(r.Context(), routeKey{}, rt))
 		proxy.ServeHTTP(sw, r)
@@ -252,13 +318,50 @@ func writeProxyError(w http.ResponseWriter, protocol string, status int, msg str
 	})
 }
 
+// isJSONRequest 判断请求体是否按 JSON 处理。
+// Content-Type 缺省时也尝试解析，兼容不带该头的客户端。
+func isJSONRequest(req *http.Request) bool {
+	ct := strings.ToLower(strings.TrimSpace(req.Header.Get("Content-Type")))
+	return ct == "" || strings.Contains(ct, "application/json")
+}
+
+// setRequestBody 把读过的请求体放回，并同步 ContentLength / GetBody。
+func setRequestBody(req *http.Request, body []byte) {
+	req.Body = io.NopCloser(bytes.NewReader(body))
+	req.ContentLength = int64(len(body))
+	req.GetBody = func() (io.ReadCloser, error) {
+		return io.NopCloser(bytes.NewReader(body)), nil
+	}
+}
+
+// readRequestModel 读取请求体顶层的 model 字段，并把请求体复位供后续转发。
+// 非 JSON、无 model、解析失败都返回空字符串。
+func readRequestModel(req *http.Request) (string, error) {
+	if req.Body == nil || req.Body == http.NoBody || !isJSONRequest(req) {
+		return "", nil
+	}
+	body, err := io.ReadAll(req.Body)
+	_ = req.Body.Close()
+	setRequestBody(req, body)
+	if err != nil {
+		return "", err
+	}
+	var payload struct {
+		Model string `json:"model"`
+	}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		return "", nil
+	}
+	return strings.TrimSpace(payload.Model), nil
+}
+
 // rewriteModel 把请求体 JSON 里的 model 字段改写为指定模型。
-// 仅处理 Content-Type 为 application/json 且含 model 字段的请求，其余原样透传。
+// 仅处理 JSON 且含 model 字段的请求，其余原样透传。
 func rewriteModel(req *http.Request, model string) error {
-	if req.Body == nil || req.ContentLength == 0 {
+	if req.Body == nil || req.Body == http.NoBody || req.ContentLength == 0 {
 		return nil
 	}
-	if !strings.Contains(strings.ToLower(req.Header.Get("Content-Type")), "application/json") {
+	if !isJSONRequest(req) {
 		return nil
 	}
 
@@ -267,36 +370,25 @@ func rewriteModel(req *http.Request, model string) error {
 		return err
 	}
 	_ = req.Body.Close()
-
-	reset := func(b []byte) {
-		req.Body = io.NopCloser(bytes.NewReader(b))
-		req.ContentLength = int64(len(b))
-		req.GetBody = func() (io.ReadCloser, error) {
-			return io.NopCloser(bytes.NewReader(b)), nil
-		}
-	}
+	setRequestBody(req, body)
 
 	var m map[string]json.RawMessage
 	if err := json.Unmarshal(body, &m); err != nil {
 		// 不是 JSON 对象，原样透传
-		reset(body)
 		return nil
 	}
 	if _, ok := m["model"]; !ok {
-		reset(body)
 		return nil
 	}
 	quoted, err := json.Marshal(model)
 	if err != nil {
-		reset(body)
 		return err
 	}
 	m["model"] = quoted
 	out, err := json.Marshal(m)
 	if err != nil {
-		reset(body)
 		return err
 	}
-	reset(out)
+	setRequestBody(req, out)
 	return nil
 }

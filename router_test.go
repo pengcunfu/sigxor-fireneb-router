@@ -124,6 +124,87 @@ func TestSelectRoute(t *testing.T) {
 	}
 }
 
+func TestConfigModels(t *testing.T) {
+	cfg := loadTestConfig(t, `{
+	  "default_provider": "deepseek",
+	  "models": {
+	    "MiniMax-M3": "minimax",
+	    "deepseek-pro": { "provider": "deepseek", "model": "deepseek-pro-0901" }
+	  },
+	  "providers": {
+	    "deepseek": { "base_url": "https://api.deepseek.com", "model": "deepseek-flash" },
+	    "minimax":  { "base_url": "https://api.minimaxi.com/v1", "model": "MiniMax-M3" }
+	  },
+	  "windows": []
+	}`)
+
+	if cfg.AutoModel != DefaultAutoModel {
+		t.Errorf("auto_model 默认值 = %q, want %q", cfg.AutoModel, DefaultAutoModel)
+	}
+	if r, _, ok := cfg.LookupModel("minimax-m3"); !ok || r.Provider != "minimax" {
+		t.Errorf("大小写不敏感查找失败: %+v, ok=%v", r, ok)
+	}
+	if r, _, ok := cfg.LookupModel("DEEPSEEK-PRO"); !ok || r.Provider != "deepseek" || r.Model != "deepseek-pro-0901" {
+		t.Errorf("对象写法解析失败: %+v, ok=%v", r, ok)
+	}
+	if _, _, ok := cfg.LookupModel("nope"); ok {
+		t.Errorf("未配置的模型不应命中")
+	}
+	if got := cfg.ModelNames(); len(got) != 2 || got[0] != "MiniMax-M3" || got[1] != "deepseek-pro" {
+		t.Errorf("ModelNames = %v", got)
+	}
+}
+
+func TestSelectRouteForModel(t *testing.T) {
+	cfg := loadTestConfig(t, `{
+	  "default_provider": "deepseek",
+	  "auto_model": "router",
+	  "models": {
+	    "deepseek-flash": "deepseek",
+	    "minimax-m3": { "provider": "minimax" }
+	  },
+	  "providers": {
+	    "deepseek": { "base_url": "https://api.deepseek.com", "model": "deepseek-chat" },
+	    "minimax":  { "base_url": "https://api.minimaxi.com/v1", "model": "MiniMax-M3" }
+	  },
+	  "windows": [
+	    { "name": "高峰", "start": "09:00", "end": "12:00", "provider": "minimax" }
+	  ]
+	}`)
+	at := time.Date(2026, 10, 27, 10, 0, 0, 0, time.Local) // 落在高峰时段
+
+	cases := []struct {
+		model      string
+		wantName   string
+		wantDirect bool
+	}{
+		{"", "minimax", false},
+		{"auto", "minimax", false},
+		{"AUTO", "minimax", false},
+		{"router", "minimax", false},
+		{"ROUTER", "minimax", false},
+		{"deepseek-flash", "deepseek", true},
+		{"DeepSeek-Flash", "deepseek", true},
+		{"minimax-m3", "minimax", true},
+		{"gpt-unknown", "minimax", false},
+	}
+	for _, c := range cases {
+		name, p, w, route := SelectRouteForModel(cfg, at, c.model)
+		if name != c.wantName || p == nil {
+			t.Errorf("model=%q 路由到 %q, want %q", c.model, name, c.wantName)
+		}
+		if (route != nil) != c.wantDirect {
+			t.Errorf("model=%q direct=%v, want %v", c.model, route != nil, c.wantDirect)
+		}
+		if c.wantDirect && w != nil {
+			t.Errorf("model=%q 直连时不应带时段", c.model)
+		}
+		if !c.wantDirect && w == nil {
+			t.Errorf("model=%q 自动路由应带时段", c.model)
+		}
+	}
+}
+
 func TestConfigFlatCompat(t *testing.T) {
 	cfg := loadTestConfig(t, `{
 	  "default_provider": "deepseek",
@@ -254,6 +335,31 @@ func TestConfigErrors(t *testing.T) {
 			name: "default_provider 不存在",
 			json: `{"default_provider":"nope","providers":{"p":{"base_url":"https://x.example"}},"windows":[]}`,
 			want: "不在 providers 中",
+		},
+		{
+			name: "models 引用不存在的 provider",
+			json: `{"default_provider":"p","providers":{"p":{"base_url":"https://x.example"}},"models":{"m":{"provider":"nope"}},"windows":[]}`,
+			want: "不存在的 provider",
+		},
+		{
+			name: "models 为空对象",
+			json: `{"default_provider":"p","providers":{"p":{"base_url":"https://x.example"}},"models":{"m":null},"windows":[]}`,
+			want: "为空",
+		},
+		{
+			name: "models 未指定 provider",
+			json: `{"default_provider":"p","providers":{"p":{"base_url":"https://x.example"}},"models":{"m":{}},"windows":[]}`,
+			want: "未指定 provider",
+		},
+		{
+			name: "models 使用保留名 auto",
+			json: `{"default_provider":"p","providers":{"p":{"base_url":"https://x.example"}},"models":{"AUTO":{"provider":"p"}},"windows":[]}`,
+			want: "保留名冲突",
+		},
+		{
+			name: "models 大小写重名",
+			json: `{"default_provider":"p","providers":{"p":{"base_url":"https://x.example"}},"models":{"M":{"provider":"p"},"m":{"provider":"p"}},"windows":[]}`,
+			want: "重名",
 		},
 	}
 	for _, c := range cases {
@@ -417,6 +523,138 @@ func TestProxyRoutesByProtocol(t *testing.T) {
 				t.Errorf("上游 model = %v, want %s", got["model"], c.wantModel)
 			}
 		})
+	}
+}
+
+func TestProxyRoutesBySelectedModel(t *testing.T) {
+	newUpstream := func(name string) *httptest.Server {
+		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			body, _ := io.ReadAll(r.Body)
+			var m map[string]any
+			_ = json.Unmarshal(body, &m)
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"server": name,
+				"model":  m["model"],
+				"marker": m["marker"],
+				"path":   r.URL.Path,
+			})
+		}))
+	}
+	ds := newUpstream("deepseek")
+	defer ds.Close()
+	mm := newUpstream("minimax")
+	defer mm.Close()
+
+	cfg := loadTestConfig(t, fmt.Sprintf(`{
+	  "default_provider": "deepseek",
+	  "auto_model": "auto",
+	  "models": {
+	    "deepseek-flash": "deepseek",
+	    "minimax-m3": { "provider": "minimax" },
+	    "deepseek-pro": { "provider": "deepseek", "model": "deepseek-pro-0901" }
+	  },
+	  "providers": {
+	    "deepseek": {
+	      "protocols": {
+	        "anthropic": { "base_url": "%[1]s/anthropic", "api_key": "ds-key", "model": "deepseek-flash" },
+	        "responses": { "base_url": "%[1]s/ark",       "api_key": "ark-key", "model": "deepseek-ark" }
+	      }
+	    },
+	    "minimax": {
+	      "protocols": {
+	        "anthropic": { "base_url": "%[2]s/anthropic", "api_key": "mm-key", "model": "MiniMax-M3" }
+	      }
+	    }
+	  },
+	  "windows": [
+	    { "name": "全天高峰", "start": "00:00", "end": "24:00", "provider": "minimax" }
+	  ]
+	}`, ds.URL, mm.URL))
+	h := NewProxy(cfg, &Logger{out: io.Discard})
+
+	anthropicHeaders := map[string]string{
+		"Content-Type":      "application/json",
+		"anthropic-version": "2023-06-01",
+	}
+	cases := []struct {
+		name       string
+		model      string
+		path       string
+		headers    map[string]string
+		wantServer string
+		wantModel  string
+		wantPath   string
+	}{
+		{"auto 按时间窗走 minimax", "auto", "/v1/messages", anthropicHeaders,
+			"minimax", "MiniMax-M3", "/anthropic/v1/messages"},
+		{"直接选 deepseek-flash", "deepseek-flash", "/v1/messages", anthropicHeaders,
+			"deepseek", "deepseek-flash", "/anthropic/v1/messages"},
+		{"模型名大小写不敏感", "MINIMAX-M3", "/v1/messages", anthropicHeaders,
+			"minimax", "MiniMax-M3", "/anthropic/v1/messages"},
+		{"models 指定上游模型", "deepseek-pro", "/v1/messages", anthropicHeaders,
+			"deepseek", "deepseek-pro-0901", "/anthropic/v1/messages"},
+		{"未知模型回退 auto", "gpt-unknown", "/v1/messages", anthropicHeaders,
+			"minimax", "MiniMax-M3", "/anthropic/v1/messages"},
+		{"responses 直连用端点模型", "deepseek-flash", "/v1/responses",
+			map[string]string{"Content-Type": "application/json"},
+			"deepseek", "deepseek-ark", "/ark/responses"},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			body := fmt.Sprintf(`{"model":%q,"marker":"keep","max_tokens":8}`, c.model)
+			req := httptest.NewRequest("POST", c.path, strings.NewReader(body))
+			for k, v := range c.headers {
+				req.Header.Set(k, v)
+			}
+			rr := httptest.NewRecorder()
+			h.ServeHTTP(rr, req)
+
+			if rr.Code != http.StatusOK {
+				t.Fatalf("status = %d, body = %s", rr.Code, rr.Body.String())
+			}
+			var got map[string]any
+			if err := json.Unmarshal(rr.Body.Bytes(), &got); err != nil {
+				t.Fatalf("响应不是 JSON: %v (%s)", err, rr.Body.String())
+			}
+			if got["server"] != c.wantServer {
+				t.Errorf("上游 = %v, want %s", got["server"], c.wantServer)
+			}
+			if got["model"] != c.wantModel {
+				t.Errorf("上游 model = %v, want %s", got["model"], c.wantModel)
+			}
+			if got["path"] != c.wantPath {
+				t.Errorf("上游 path = %v, want %s", got["path"], c.wantPath)
+			}
+			if got["marker"] != "keep" {
+				t.Errorf("请求体其他字段丢失: %v", got)
+			}
+		})
+	}
+}
+
+func TestReadRequestModelRestoresBody(t *testing.T) {
+	body := `{"model":" deepseek-flash ","messages":[{"role":"user","content":"hi"}]}`
+	req := httptest.NewRequest("POST", "/v1/messages", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+
+	got, err := readRequestModel(req)
+	if err != nil {
+		t.Fatalf("readRequestModel: %v", err)
+	}
+	if got != "deepseek-flash" {
+		t.Errorf("model = %q, want deepseek-flash", got)
+	}
+	after, err := io.ReadAll(req.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(after) != body {
+		t.Errorf("请求体被改变: %q", after)
+	}
+	if req.ContentLength != int64(len(body)) {
+		t.Errorf("ContentLength = %d, want %d", req.ContentLength, len(body))
 	}
 }
 
