@@ -29,7 +29,7 @@ func main() {
 	var runErr error
 	// 这些命令不接受额外参数
 	switch cmd {
-	case "run", "start", "stop", "status", "install", "uninstall", "gen-config":
+	case "run", "start", "stop", "status", "install", "uninstall", "gen-config", "version", "-v", "--version":
 		if len(cmdArgs) > 0 {
 			fmt.Fprintf(os.Stderr, "错误: 命令 %s 不接受参数: %s\n\n", cmd, strings.Join(cmdArgs, " "))
 			printUsage()
@@ -58,6 +58,9 @@ func main() {
 		runErr = cmdConfig(cfgPath, cmdArgs)
 	case "web":
 		runErr = cmdWeb(cfgPath, cmdArgs)
+	case "version", "-v", "--version":
+		fmt.Println(versionString())
+		return
 	case "help", "-h", "--help":
 		printUsage()
 		return
@@ -120,9 +123,8 @@ func defaultConfigPath() string {
 }
 
 func printUsage() {
-	fmt.Print(`ccproxy —— 按时段自动切换、也可按模型名直连的本地多协议代理
-
-用法:
+	fmt.Printf("ccproxy %s —— 按时段自动切换、也可按模型名直连的本地多协议代理\n\n", versionString())
+	fmt.Print(`用法:
   ccproxy [命令] [-c 配置文件]
 
 命令:
@@ -136,6 +138,7 @@ func printUsage() {
   stats       查看模型调用统计（--json 输出 JSON，--since 过滤，--clear 清空）
   config      查看/修改 Claude Code 与 Codex 的全局配置
   web         单独启动统计面板（默认 127.0.0.1:4168）
+  version     显示版本号
 
 选项:
   -c, --config <path>   配置文件路径（默认：可执行文件同目录的 config.json）

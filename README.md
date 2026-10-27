@@ -25,12 +25,31 @@
 需要 Go 1.24+：
 
 ```bat
-go build -o ccproxy.exe .
+build.cmd
 ```
+
+版本号默认取 `git describe --tags --always --dirty`，也可以显式指定：
+
+```bat
+build.cmd v0.1.0
+```
+
+产物统一放在 `dist\`，整个目录拷走即可运行：
+
+| 文件 | 说明 |
+| --- | --- |
+| `ccproxy.exe` | 主程序，统计面板页面已内嵌，不需要额外的静态文件 |
+| `config.json` | 配置文件，本地已有则自动复制；没有时先运行 `dist\ccproxy.exe gen-config` 生成 |
+| `claude-ccproxy.cmd`、`claude-ccproxy.json` | Claude Code 启动器与 settings |
+| `codex-ccproxy.cmd` | Codex 启动器 |
+
+首次运行会在 `config.json` 同目录生成 `ccproxy.log`、`ccproxy-calls.jsonl`、`ccproxy-config.pid`，无需提前准备。
+
+`dist\config.json` 是从根目录原样复制的，里面有真实 API Key，只留作本地运行，不要把这个目录外发或提交。
 
 ## 配置
 
-首次运行 `ccproxy.exe gen-config` 会生成 `config.json`（已生成，直接填 key 即可）：
+首次运行 `dist\ccproxy.exe gen-config` 会生成 `config.json`（已生成，直接填 key 即可）：
 
 ```json
 {
@@ -146,7 +165,7 @@ go build -o ccproxy.exe .
 先把 ccproxy 跑起来：
 
 ```bat
-ccproxy.exe start
+dist\ccproxy.exe start
 ```
 
 然后用项目里的启动脚本（非侵入式，只对本次启动生效）：
@@ -158,7 +177,7 @@ claude-ccproxy.cmd
 它等价于：
 
 ```bat
-claude --settings "D:\Fireneb\Projects\InternalProjects\ccproxy\claude-ccproxy.json"
+claude --settings "dist\claude-ccproxy.json"
 ```
 
 `claude-ccproxy.json`：
@@ -224,15 +243,16 @@ ccproxy config codex set model auto
 ## 运行、后台与开机自启
 
 ```bat
-ccproxy.exe run       :: 前台
-ccproxy.exe start     :: 后台
-ccproxy.exe status    :: 状态 + 当前时段 + 当前 provider 的协议端点
-ccproxy.exe stop
-ccproxy.exe install   :: 管理员终端；注册开机自启
-ccproxy.exe uninstall
-ccproxy.exe stats     :: 调用统计
-ccproxy.exe config    :: Claude Code / Codex 的全局配置
-ccproxy.exe web       :: 独立统计面板
+dist\ccproxy.exe run       :: 前台
+dist\ccproxy.exe start     :: 后台
+dist\ccproxy.exe status    :: 状态 + 当前时段 + 当前 provider 的协议端点
+dist\ccproxy.exe stop
+dist\ccproxy.exe install   :: 管理员终端；注册开机自启
+dist\ccproxy.exe uninstall
+dist\ccproxy.exe stats     :: 调用统计
+dist\ccproxy.exe config    :: Claude Code / Codex 的全局配置
+dist\ccproxy.exe web       :: 独立统计面板
+dist\ccproxy.exe version   :: 版本号
 ```
 
 `start` / `install` 等逻辑与之前一致；pid 文件按配置文件名区分（如 `config.json` → `ccproxy-config.pid`）。
@@ -348,12 +368,33 @@ ccproxy config codex set --file D:\tmp\config.toml model_provider ccproxy
 
 `config claude` / `config codex` 会修改 `~/.claude/settings.json` 和 `~/.codex/config.toml`。改之前会自动备份成 `.bak-<时间戳>`，但仍建议先看一眼要写的值。
 
+## 版本与发布
+
+版本号遵循 `vX.Y.Z`，由 git tag 驱动，构建时通过 `-ldflags -X main.version` 注入，`ccproxy version` 可查看当前版本。
+
+发布步骤：
+
+1. 更新 `CHANGELOG.md` 并提交改动
+2. 打 tag 并推送：
+
+```bat
+git tag -a v0.1.0 -m "发布 v0.1.0"
+git push origin main
+git push origin v0.1.0
+```
+
+3. GitHub Actions 自动执行：
+   - `ci.yml`：推送到 main 或提交 PR 时，在 Linux 与 Windows 上执行 `go vet` 和测试
+   - `release.yml`：推送 `v*` tag 后执行测试，编译 windows/amd64、linux/amd64、darwin/amd64、darwin/arm64，创建 Release 并上传 `SHA256SUMS.txt`
+
+发布包不含 `config.json`。Windows 包内附带 `claude-ccproxy.cmd`、`claude-ccproxy.json`、`codex-ccproxy.cmd`，首次运行用 `ccproxy gen-config` 生成配置。
+
 ## 开发与测试
 
 ```bat
 go vet ./...
 go test ./...
-go build -o ccproxy.exe .
+build.cmd
 ```
 
 单元测试覆盖：时间窗口/跨天、按模型名直连与 auto 回退、三种协议的路径识别与映射、provider 级与端点级配置回退、鉴权头替换、model 覆盖、缺失协议端点的错误结构、调用记录的读写与聚合、统计面板的页面与接口、保序 JSON 编辑、TOML 段的增删改。

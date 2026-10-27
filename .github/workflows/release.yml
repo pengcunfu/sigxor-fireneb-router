@@ -1,0 +1,112 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: go test
+        run: go test ./...
+
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - goos: windows
+            goarch: amd64
+            asset: ccproxy-windows-amd64.zip
+          - goos: linux
+            goarch: amd64
+            asset: ccproxy-linux-amd64.tar.gz
+          - goos: darwin
+            goarch: amd64
+            asset: ccproxy-darwin-amd64.tar.gz
+          - goos: darwin
+            goarch: arm64
+            asset: ccproxy-darwin-arm64.tar.gz
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: build
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          ASSET: ${{ matrix.asset }}
+          VERSION: ${{ github.ref_name }}
+          COMMIT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          commit="${COMMIT:0:7}"
+          bin=ccproxy
+          [ "$GOOS" = windows ] && bin=ccproxy.exe
+          mkdir -p out
+          CGO_ENABLED=0 go build -trimpath \
+            -ldflags "-s -w -X main.version=$VERSION -X main.commit=$commit" \
+            -o "out/$bin" .
+          if [ "$GOOS" = windows ]; then
+            cp claude-ccproxy.cmd claude-ccproxy.json codex-ccproxy.cmd out/
+            (cd out && zip -q -r "../$ASSET" .)
+          else
+            tar -C out -czf "$ASSET" "$bin"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: ${{ matrix.asset }}
+          if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: checksums
+        run: |
+          cd dist
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" dist/* \
+              --title "ccproxy $GITHUB_REF_NAME" \
+              --generate-notes
+          fi
