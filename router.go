@@ -18,6 +18,23 @@ type routeKey struct{}
 // DirectWindowLabel 是直连指定模型时写入统计与日志的时段标签。
 const DirectWindowLabel = "指定模型"
 
+// DefaultModelLabel 是命中 config.default_model 时写入统计与日志的时段标签。
+const DefaultModelLabel = "默认模型"
+
+// routeSelection 是一次请求的选路结果。
+type routeSelection struct {
+	ProviderName string
+	Provider     *Provider
+	Window       *Window
+
+	// ModelRoute 非 nil 表示这次请求直连某个模型（客户端指定或配置里的默认模型）。
+	ModelRoute *ModelRoute
+	// ModelName 是实际生效的模型名（models 中的键）；按时段自动路由时为空。
+	ModelName string
+	// ViaDefault 为真表示路由来自 config.default_model，而不是客户端指定的模型。
+	ViaDefault bool
+}
+
 // chosenRoute 是单次请求选中的 provider 端点，通过 context 传给 ReverseProxy。
 type chosenRoute struct {
 	ProviderName string
@@ -26,8 +43,8 @@ type chosenRoute struct {
 	Endpoint     *Endpoint
 	Window       *Window
 
-	// Direct 表示客户端显式指定了 models 中的模型，未走时间窗路由。
-	Direct bool
+	// Label 是写入统计与日志的时段标签。
+	Label string
 	// ModelOverride 是最终发往上游的模型；空表示透传客户端 model。
 	ModelOverride string
 
@@ -66,20 +83,40 @@ func SelectRoute(cfg *Config, now time.Time) (string, *Provider, *Window) {
 	return cfg.DefaultProvider, cfg.Providers[cfg.DefaultProvider], nil
 }
 
-// SelectRouteForModel 先按客户端模型名选路：命中 models 时直连对应 provider，
-// 否则（空、auto、未配置的模型名）回退到按时间窗自动路由。
+// SelectRouteForModel 按客户端模型名选路：
 //
-// 返回的 route 非 nil 表示直连，调用方据此决定模型覆盖方式。
-func SelectRouteForModel(cfg *Config, now time.Time, clientModel string) (string, *Provider, *Window, *ModelRoute) {
+//  1. 客户端写的模型名命中 models 时，直连对应 provider；
+//  2. 没命中但配置了 default_model 时，直连 default_model；
+//  3. 其余情况（空、auto、未配置的模型名）按时段自动路由。
+func SelectRouteForModel(cfg *Config, now time.Time, clientModel string) routeSelection {
 	if !cfg.IsAutoModel(clientModel) {
-		if route, _, ok := cfg.LookupModel(clientModel); ok {
+		if route, key, ok := cfg.LookupModel(clientModel); ok {
 			if p, ok := cfg.Providers[route.Provider]; ok {
-				return route.Provider, p, nil, route
+				return routeSelection{
+					ProviderName: route.Provider,
+					Provider:     p,
+					ModelRoute:   route,
+					ModelName:    key,
+				}
+			}
+		}
+	}
+	// 客户端没指定可识别的模型：优先用配置里的默认模型，再按时段路由。
+	if def := cfg.DefaultModel; def != "" {
+		if route, key, ok := cfg.LookupModel(def); ok {
+			if p, ok := cfg.Providers[route.Provider]; ok {
+				return routeSelection{
+					ProviderName: route.Provider,
+					Provider:     p,
+					ModelRoute:   route,
+					ModelName:    key,
+					ViaDefault:   true,
+				}
 			}
 		}
 	}
 	name, p, w := SelectRoute(cfg, now)
-	return name, p, w, nil
+	return routeSelection{ProviderName: name, Provider: p, Window: w}
 }
 
 // resolveUpstreamModel 计算实际发往上游的模型名，返回空表示透传客户端 model。
@@ -108,8 +145,9 @@ type ProxyOption func(*proxyOptions)
 
 // proxyOptions 汇总 NewProxy 的可选项。
 type proxyOptions struct {
-	stats *StatsRecorder
-	dash  http.Handler
+	stats  *StatsRecorder
+	dash   http.Handler
+	holder *configHolder
 }
 
 // WithStats 让代理把每次转发写成一条调用记录。
@@ -120,6 +158,23 @@ func WithStats(rec *StatsRecorder) ProxyOption {
 // WithDashboard 在代理上挂载统计面板。
 func WithDashboard(h http.Handler) ProxyOption {
 	return func(o *proxyOptions) { o.dash = h }
+}
+
+// WithConfigHolder 让代理在运行中读取最新配置。
+// 面板切换默认模型后立刻生效，不用重启代理。
+func WithConfigHolder(h *configHolder) ProxyOption {
+	return func(o *proxyOptions) { o.holder = h }
+}
+
+// currentConfig 返回当前生效的配置。
+// 配了 holder 就以 holder 里的为准，否则用启动时那份。
+func (o *proxyOptions) currentConfig(fallback *Config) *Config {
+	if o.holder != nil {
+		if cfg := o.holder.Get(); cfg != nil {
+			return cfg
+		}
+	}
+	return fallback
 }
 
 // windowLabel 返回时段的显示名，未命中任何时段时返回"空闲"。
@@ -134,7 +189,7 @@ func windowLabel(w *Window) string {
 }
 
 // NewProxy 创建按时间与客户端协议路由的反向代理。
-func NewProxy(cfg *Config, lg *Logger, opts ...ProxyOption) http.Handler {
+func NewProxy(baseCfg *Config, lg *Logger, opts ...ProxyOption) http.Handler {
 	var o proxyOptions
 	for _, opt := range opts {
 		if opt != nil {
@@ -173,9 +228,9 @@ func NewProxy(cfg *Config, lg *Logger, opts ...ProxyOption) http.Handler {
 				}
 			}
 
-			label := windowLabel(rt.Window)
-			if rt.Direct {
-				label = DirectWindowLabel
+			label := rt.Label
+			if label == "" {
+				label = windowLabel(rt.Window)
 			}
 			modelInfo := ""
 			if rt.ModelOverride != "" {
@@ -213,18 +268,31 @@ func NewProxy(cfg *Config, lg *Logger, opts ...ProxyOption) http.Handler {
 		origPath := r.URL.Path
 		protocol := detectProtocol(r)
 
+		// 面板可能刚改过配置，每次请求都取当前生效的那份。
+		cfg := o.currentConfig(baseCfg)
+
 		// 先读客户端 model 决定选路；读完把请求体原样放回，后续照常转发。
 		clientModel, err := readRequestModel(r)
 		if err != nil {
 			lg.Printf("读取请求 model 失败 %s %s: %v", r.Method, origPath, err)
 		}
-		name, p, win, modelRoute := SelectRouteForModel(cfg, time.Now(), clientModel)
+		sel := SelectRouteForModel(cfg, time.Now(), clientModel)
+		name, p, win, modelRoute := sel.ProviderName, sel.Provider, sel.Window, sel.ModelRoute
 		if modelRoute == nil && !cfg.IsAutoModel(clientModel) {
 			lg.Printf("模型 %q 未在 models 中配置，按 auto 路由", clientModel)
 		}
 		windowName := windowLabel(win)
-		if modelRoute != nil {
+		switch {
+		case sel.ViaDefault:
+			windowName = DefaultModelLabel
+		case modelRoute != nil:
 			windowName = DirectWindowLabel
+		}
+		// 走默认模型时，上游模型名按配置里的模型名解析，
+		// 不能把客户端的 "auto" 透传给上游。
+		effectiveModel := clientModel
+		if sel.ViaDefault {
+			effectiveModel = sel.ModelName
 		}
 		sw := newStatusWriter(w)
 
@@ -244,6 +312,12 @@ func NewProxy(cfg *Config, lg *Logger, opts ...ProxyOption) http.Handler {
 				Status:    sw.Status(),
 				LatencyMS: time.Since(start).Milliseconds(),
 				Bytes:     sw.Bytes(),
+			}
+			if u := sw.Usage(); u != (TokenUsage{}) {
+				rec.InputTokens = u.Input
+				rec.OutputTokens = u.Output
+				rec.CacheReadTokens = u.CacheRead
+				rec.CacheWriteTokens = u.CacheWrite
 			}
 			if rt != nil {
 				rec.Model = rt.model
@@ -270,8 +344,8 @@ func NewProxy(cfg *Config, lg *Logger, opts ...ProxyOption) http.Handler {
 			Protocol:      protocol,
 			Endpoint:      ep,
 			Window:        win,
-			Direct:        modelRoute != nil,
-			ModelOverride: resolveUpstreamModel(clientModel, modelRoute, ep),
+			Label:         windowName,
+			ModelOverride: resolveUpstreamModel(effectiveModel, modelRoute, ep),
 		}
 		r = r.WithContext(context.WithValue(r.Context(), routeKey{}, rt))
 		proxy.ServeHTTP(sw, r)

@@ -38,8 +38,16 @@ select, button {
   padding: 6px 10px; font: inherit; font-size: 13px; cursor: pointer;
 }
 select:hover, button:hover { border-color: var(--accent); }
+select:disabled { opacity: .5; cursor: not-allowed; }
 label.switch { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; cursor: pointer; }
+label.model-pick { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
+label.model-pick select { min-width: 220px; }
 main { padding: 20px 24px 48px; max-width: 1400px; margin: 0 auto; }
+.route-info {
+  margin: 0 0 16px; padding: 10px 14px; font-size: 13px; color: var(--muted);
+  background: var(--panel); border: 1px solid var(--border); border-radius: 8px;
+}
+.route-info b { color: var(--text); font-weight: 600; }
 .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 20px; }
 .card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
 .card .label { color: var(--muted); font-size: 12px; margin-bottom: 6px; }
@@ -49,7 +57,7 @@ main { padding: 20px 24px 48px; max-width: 1400px; margin: 0 auto; }
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 16px; margin-bottom: 16px; }
 section { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 16px 18px; }
 section h2 { font-size: 14px; margin: 0 0 14px; color: var(--muted); font-weight: 600; }
-.bar-row { display: grid; grid-template-columns: 160px 1fr 96px; align-items: center; gap: 10px; margin-bottom: 8px; }
+.bar-row { display: grid; grid-template-columns: 160px 1fr 170px; align-items: center; gap: 10px; margin-bottom: 8px; }
 .bar-row .name { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
 .bar-track { background: var(--panel-2); border-radius: 4px; height: 16px; overflow: hidden; }
 .bar-fill { height: 100%; background: var(--accent); border-radius: 4px; min-width: 2px; }
@@ -64,11 +72,24 @@ tbody tr:last-child td { border-bottom: none; }
 code { background: var(--panel-2); padding: 1px 5px; border-radius: 4px; font-size: 12px; }
 .err { color: var(--bad); }
 .footer { color: var(--muted); font-size: 12px; margin-top: 24px; text-align: center; }
+.toast {
+  position: fixed; right: 20px; top: 72px; z-index: 20; max-width: 460px;
+  background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px;
+  padding: 10px 14px; font-size: 13px;
+  opacity: 0; transform: translateY(-6px); transition: opacity .2s, transform .2s;
+  pointer-events: none;
+}
+.toast.show { opacity: 1; transform: none; }
+.toast.err { border-color: var(--bad); color: var(--bad); }
 </style>
 </head>
 <body>
 <header>
   <h1>ccproxy 调用统计</h1>
+  <label class="model-pick">
+    <span>模型</span>
+    <select id="modelSel" title="切换后写进 config.json，auto 请求立即改走该模型"><option value="">加载中…</option></select>
+  </label>
   <select id="range">
     <option value="">全部</option>
     <option value="24h">近 24 小时</option>
@@ -82,6 +103,8 @@ code { background: var(--panel-2); padding: 1px 5px; border-radius: 4px; font-si
 </header>
 
 <main>
+  <p class="route-info" id="routeInfo">路由状态加载中…</p>
+
   <div class="cards" id="cards"></div>
 
   <div class="grid">
@@ -122,11 +145,19 @@ code { background: var(--panel-2); padding: 1px 5px; border-radius: 4px; font-si
   <p class="footer" id="foot"></p>
 </main>
 
+<div class="toast" id="toast"></div>
+
 <script>
 const $ = (id) => document.getElementById(id);
 
 function fmtInt(n) {
   return (n ?? 0).toLocaleString("zh-CN");
+}
+function fmtTokens(n) {
+  n = n ?? 0;
+  if (n >= 1e6) return (n / 1e6).toFixed(2) + "M";
+  if (n >= 1e4) return (n / 1e3).toFixed(1) + "k";
+  return fmtInt(n);
 }
 function fmtMs(n) {
   n = n ?? 0;
@@ -154,6 +185,7 @@ function card(label, value, cls) {
 
 function renderCards(s) {
   const rate = ((s.error_rate ?? 0) * 100).toFixed(1);
+  const cache = (s.cache_read_tokens ?? 0) + (s.cache_write_tokens ?? 0);
   let html = "";
   html += card("总调用", fmtInt(s.total));
   html += card("成功", fmtInt(s.ok), "ok");
@@ -163,6 +195,10 @@ function renderCards(s) {
   html += card("中位耗时", fmtMs(s.median_latency_ms));
   html += card("最长耗时", fmtMs(s.max_latency_ms));
   html += card("响应总量", fmtBytes(s.total_bytes));
+  html += card("输入 token", fmtInt(s.input_tokens));
+  html += card("输出 token", fmtInt(s.output_tokens));
+  html += card("总 token", fmtInt(s.total_tokens));
+  html += card("缓存 token", fmtInt(cache), cache > 0 ? "ok" : "");
   $("cards").innerHTML = html;
 }
 
@@ -176,8 +212,13 @@ function renderBars(el, buckets, unit) {
     const pct = (b.count / max) * 100;
     const failed = b.failed > 0 ? " bad" : "";
     const extra = unit === "ms" ? fmtMs(b.avg_latency_ms) : "";
-    const right = extra ? `${fmtInt(b.count)} 次 · ${extra}` : `${fmtInt(b.count)} 次`;
-    return `<div class="bar-row">
+    const tok = (b.input_tokens ?? 0) + (b.output_tokens ?? 0);
+    const parts = [fmtInt(b.count) + " 次"];
+    if (extra) parts.push(extra);
+    if (tok > 0) parts.push(fmtTokens(tok) + " tok");
+    const right = parts.join(" · ");
+    const title = `输入 ${fmtInt(b.input_tokens)} / 输出 ${fmtInt(b.output_tokens)} token`;
+    return `<div class="bar-row" title="${escapeHtml(title)}">
       <div class="name" title="${escapeHtml(b.name)}">${escapeHtml(b.name)}</div>
       <div class="bar-track"><div class="bar-fill${failed}" style="width:${pct.toFixed(1)}%"></div></div>
       <div class="num">${right}</div>
@@ -208,6 +249,71 @@ function escapeHtml(s) {
   })[c]);
 }
 
+function toast(msg, isErr) {
+  const el = $("toast");
+  el.textContent = msg;
+  el.className = "toast show" + (isErr ? " err" : "");
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => { el.className = "toast" + (isErr ? " err" : ""); }, 4000);
+}
+
+// renderModels 把模型下拉框和当前路由状态画出来。
+function renderModels(s) {
+  const sel = $("modelSel");
+  const cur = s.current || "";
+  let html = `<option value="">按时段自动路由</option>`;
+  (s.models || []).forEach((m) => {
+    const label = m.upstream_model ? `${m.name} → ${m.upstream_model}` : m.name;
+    html += `<option value="${escapeHtml(m.name)}">${escapeHtml(label)}（${escapeHtml(m.provider)}）</option>`;
+  });
+  sel.innerHTML = html;
+  sel.value = cur;
+  sel.disabled = false;
+
+  const win = s.window || {};
+  if (cur) {
+    $("routeInfo").innerHTML = `当前路由：<b>默认模型 ${escapeHtml(cur)}</b> —— auto 请求直连该模型，客户端显式写死的模型名不受影响。切换会写进 config.json。`;
+  } else {
+    $("routeInfo").innerHTML = `当前路由：<b>按时段自动路由</b> → ${escapeHtml(win.name || "空闲")}（${escapeHtml(win.provider || "-")}）。可在上面选择模型，改写 config.json 后 auto 请求立即直连。`;
+  }
+}
+
+async function loadModels() {
+  const sel = $("modelSel");
+  try {
+    const res = await fetch("/_ccproxy/api/models", { cache: "no-store" });
+    const s = await res.json();
+    if (s.error) throw new Error(s.error);
+    renderModels(s);
+  } catch (e) {
+    sel.disabled = true;
+    sel.innerHTML = `<option value="">模型列表不可用</option>`;
+    $("routeInfo").textContent = "模型列表不可用：" + e.message;
+  }
+}
+
+async function switchModel(name) {
+  const sel = $("modelSel");
+  sel.disabled = true;
+  try {
+    const res = await fetch("/_ccproxy/api/model", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ model: name }),
+    });
+    const s = await res.json();
+    if (!res.ok || s.error) throw new Error(s.error || ("HTTP " + res.status));
+    renderModels(s);
+    toast(name ? `已切换到 ${name}，已写入 config.json` : "已恢复按时段自动路由");
+    load();
+  } catch (e) {
+    toast("切换失败：" + e.message, true);
+    loadModels();
+  } finally {
+    sel.disabled = false;
+  }
+}
+
 async function load() {
   const params = new URLSearchParams();
   const range = $("range").value;
@@ -228,7 +334,8 @@ async function load() {
 
     renderTable($("recent"), [
       { label: "时间" }, { label: "Provider" }, { label: "模型" }, { label: "协议" },
-      { label: "路径" }, { label: "状态", num: true }, { label: "耗时", num: true }, { label: "字节", num: true },
+      { label: "路径" }, { label: "状态", num: true }, { label: "耗时", num: true },
+      { label: "输入", num: true }, { label: "输出", num: true }, { label: "字节", num: true },
     ], (s.recent || []).map((c) => [
       { html: fmtTime(c.ts) },
       { html: escapeHtml(c.provider) },
@@ -237,6 +344,8 @@ async function load() {
       { html: `<code>${escapeHtml(c.method)} ${escapeHtml(c.path)}</code>` },
       { html: `<span class="${c.status >= 200 && c.status < 400 ? "ok" : "err"}">${c.status}</span>`, num: true },
       { html: fmtMs(c.latency_ms), num: true },
+      { html: fmtInt(c.input_tokens), num: true },
+      { html: fmtInt(c.output_tokens), num: true },
       { html: fmtBytes(c.bytes), num: true },
     ]));
 
@@ -258,7 +367,9 @@ function schedule() {
 $("refresh").addEventListener("click", load);
 $("auto").addEventListener("change", schedule);
 $("range").addEventListener("change", load);
+$("modelSel").addEventListener("change", (e) => switchModel(e.target.value));
 
+loadModels();
 load();
 schedule();
 </script>

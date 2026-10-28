@@ -19,6 +19,12 @@ type statusWriter struct {
 	status  int
 	bytes   int64
 	written bool
+
+	// usage 从转发出去的响应体里收集 token 用量。
+	usage usageScanner
+	// contentType / contentEncoding 在写响应头时记下来，用于解析用量。
+	contentType     string
+	contentEncoding string
 }
 
 // newStatusWriter 包装一个 http.ResponseWriter。
@@ -33,6 +39,9 @@ func (w *statusWriter) WriteHeader(code int) {
 	}
 	w.status = code
 	w.written = true
+	w.contentType = w.Header().Get("Content-Type")
+	w.contentEncoding = w.Header().Get("Content-Encoding")
+	w.usage.begin(w.contentType, w.contentEncoding)
 	w.ResponseWriter.WriteHeader(code)
 }
 
@@ -41,7 +50,11 @@ func (w *statusWriter) Write(b []byte) (int, error) {
 	if !w.written {
 		w.status = http.StatusOK
 		w.written = true
+		w.contentType = w.Header().Get("Content-Type")
+		w.contentEncoding = w.Header().Get("Content-Encoding")
+		w.usage.begin(w.contentType, w.contentEncoding)
 	}
+	w.usage.feed(b)
 	n, err := w.ResponseWriter.Write(b)
 	w.bytes += int64(n)
 	return n, err
@@ -78,4 +91,10 @@ func (w *statusWriter) Status() int {
 // Bytes 返回写给客户端的响应体字节数。
 func (w *statusWriter) Bytes() int64 {
 	return w.bytes
+}
+
+// Usage 返回本次响应统计到的 token 用量。
+// 响应体写完后调用，重复调用返回同一结果。
+func (w *statusWriter) Usage() TokenUsage {
+	return w.usage.finish()
 }

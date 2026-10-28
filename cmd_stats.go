@@ -104,6 +104,12 @@ func printStatsText(path string, st Stats) {
 		formatDuration(st.MedianLatencyMS),
 		formatDuration(st.MaxLatencyMS))
 	fmt.Printf("响应总量 %s\n", formatBytes(st.TotalBytes))
+	fmt.Printf("token 用量  输入 %s  输出 %s  合计 %s\n",
+		formatTokens(st.InputTokens), formatTokens(st.OutputTokens), formatTokens(st.TotalTokens))
+	if st.CacheReadTokens > 0 || st.CacheWriteTokens > 0 {
+		fmt.Printf("缓存 token  读 %s  写 %s\n",
+			formatTokens(st.CacheReadTokens), formatTokens(st.CacheWriteTokens))
+	}
 
 	printBuckets("按 provider", st.ByProvider)
 	printBuckets("按协议", st.ByProtocol)
@@ -120,8 +126,20 @@ func printBuckets(title string, buckets []StatsBucket) {
 	}
 	fmt.Printf("\n%s:\n", title)
 	for _, b := range buckets {
-		fmt.Printf("  %-28s %6d 次  失败 %-4d  平均 %s\n",
-			b.Name, b.Count, b.Failed, formatDuration(b.AvgLatencyMS))
+		fmt.Printf("  %-28s %6d 次  失败 %-4d  平均 %s  token %s\n",
+			b.Name, b.Count, b.Failed, formatDuration(b.AvgLatencyMS), formatTokens(b.TotalTokens()))
+	}
+}
+
+// formatTokens 把 token 数格式化成便于阅读的写法。
+func formatTokens(n int64) string {
+	switch {
+	case n >= 1000000:
+		return fmt.Sprintf("%.2fM", float64(n)/1000000)
+	case n >= 10000:
+		return fmt.Sprintf("%.1fk", float64(n)/1000)
+	default:
+		return fmt.Sprintf("%d", n)
 	}
 }
 

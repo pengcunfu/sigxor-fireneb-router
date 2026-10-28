@@ -189,7 +189,8 @@ func TestSelectRouteForModel(t *testing.T) {
 		{"gpt-unknown", "minimax", false},
 	}
 	for _, c := range cases {
-		name, p, w, route := SelectRouteForModel(cfg, at, c.model)
+		sel := SelectRouteForModel(cfg, at, c.model)
+		name, p, w, route := sel.ProviderName, sel.Provider, sel.Window, sel.ModelRoute
 		if name != c.wantName || p == nil {
 			t.Errorf("model=%q 路由到 %q, want %q", c.model, name, c.wantName)
 		}
@@ -201,6 +202,92 @@ func TestSelectRouteForModel(t *testing.T) {
 		}
 		if !c.wantDirect && w == nil {
 			t.Errorf("model=%q 自动路由应带时段", c.model)
+		}
+	}
+}
+
+// 配置了 default_model 时，auto 请求应该走默认模型，
+// 客户端自己写的模型名仍然优先。
+func TestSelectRouteForDefaultModel(t *testing.T) {
+	cfg := loadTestConfig(t, `{
+	  "default_provider": "deepseek",
+	  "default_model": "minimax-m3",
+	  "models": {
+	    "deepseek-flash": "deepseek",
+	    "minimax-m3": "minimax"
+	  },
+	  "providers": {
+	    "deepseek": { "base_url": "https://api.deepseek.com", "model": "deepseek-chat" },
+	    "minimax":  { "base_url": "https://api.minimaxi.com/v1", "model": "MiniMax-M3" }
+	  },
+	  "windows": [
+	    { "name": "高峰", "start": "09:00", "end": "12:00", "provider": "minimax" }
+	  ]
+	}`)
+	at := time.Date(2026, 10, 27, 10, 0, 0, 0, time.Local) // 落在高峰时段
+
+	// auto 请求忽略时段，改走默认模型。
+	sel := SelectRouteForModel(cfg, at, "auto")
+	if sel.ProviderName != "minimax" || sel.ModelRoute == nil || !sel.ViaDefault {
+		t.Errorf("auto 路由 = %+v, want minimax + ViaDefault", sel)
+	}
+	if sel.ModelName != "minimax-m3" {
+		t.Errorf("默认模型名 = %q, want minimax-m3", sel.ModelName)
+	}
+	if sel.Window != nil {
+		t.Errorf("默认模型路由不应带时段")
+	}
+
+	// 客户端显式指定的模型优先于默认模型。
+	sel = SelectRouteForModel(cfg, at, "deepseek-flash")
+	if sel.ProviderName != "deepseek" || sel.ViaDefault {
+		t.Errorf("显式模型路由 = %+v, want deepseek", sel)
+	}
+
+	// 未配置的模型名等同于 auto，也走默认模型。
+	sel = SelectRouteForModel(cfg, at, "gpt-unknown")
+	if sel.ProviderName != "minimax" || !sel.ViaDefault {
+		t.Errorf("未配置模型名路由 = %+v, want minimax + ViaDefault", sel)
+	}
+}
+
+// default_model 必须指向 models 里已有的模型，也不能占用自动路由的保留名。
+func TestConfigDefaultModelErrors(t *testing.T) {
+	cases := []struct {
+		name string
+		cfg  string
+		want string
+	}{
+		{
+			name: "模型不存在",
+			cfg: `{
+			  "default_provider": "deepseek",
+			  "default_model": "nope",
+			  "models": { "deepseek-flash": "deepseek" },
+			  "providers": { "deepseek": { "base_url": "https://api.deepseek.com" } },
+			  "windows": []
+			}`,
+			want: "不在 models 中",
+		},
+		{
+			name: "占用保留名",
+			cfg: `{
+			  "default_provider": "deepseek",
+			  "default_model": "auto",
+			  "models": { "deepseek-flash": "deepseek" },
+			  "providers": { "deepseek": { "base_url": "https://api.deepseek.com" } },
+			  "windows": []
+			}`,
+			want: "保留名",
+		},
+	}
+	for _, c := range cases {
+		path := filepath.Join(t.TempDir(), "config.json")
+		if err := os.WriteFile(path, []byte(c.cfg), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := LoadConfig(path); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: 错误 = %v, want 包含 %q", c.name, err, c.want)
 		}
 	}
 }

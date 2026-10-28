@@ -160,6 +160,11 @@ func cmdStatus(cfgPath string) error {
 		}
 		fmt.Printf("监听地址: %s\n", cfg.Listen)
 		fmt.Printf("自动路由模型名: %s\n", cfg.AutoModel)
+		if cfg.DefaultModel != "" {
+			fmt.Printf("默认模型: %s（覆盖时段路由，可在面板切换）\n", cfg.DefaultModel)
+		} else {
+			fmt.Printf("默认模型: 无（按时段自动路由）\n")
+		}
 		for _, model := range cfg.ModelNames() {
 			route := cfg.Models[model]
 			target := route.Provider

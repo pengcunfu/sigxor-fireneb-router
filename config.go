@@ -104,6 +104,10 @@ type Config struct {
 	LogFile         string `json:"log_file"`
 	StatsFile       string `json:"stats_file"`
 	DefaultProvider string `json:"default_provider"`
+	// DefaultModel 是全局默认模型：客户端没指定可识别的模型
+	// （auto、空、或未在 models 中配置的名字）时统一直连这个模型。
+	// 留空表示按时段自动路由。
+	DefaultModel string `json:"default_model,omitempty"`
 	// AutoModel 是触发按时段自动路由的客户端模型名，默认 "auto"。
 	AutoModel string                 `json:"auto_model,omitempty"`
 	Models    map[string]*ModelRoute `json:"models,omitempty"`
@@ -255,6 +259,20 @@ func (c *Config) validate() error {
 		seenModels[lower] = key
 	}
 
+	// default_model 必须指向 models 里已配置的模型，且不能占用自动路由的保留名。
+	c.DefaultModel = strings.TrimSpace(c.DefaultModel)
+	if c.DefaultModel != "" {
+		if strings.EqualFold(c.DefaultModel, DefaultAutoModel) || strings.EqualFold(c.DefaultModel, c.AutoModel) {
+			return fmt.Errorf("配置错误: default_model %q 与自动路由保留名冲突（auto / auto_model）", c.DefaultModel)
+		}
+		key, ok := c.lookupModelKey(c.DefaultModel)
+		if !ok {
+			return fmt.Errorf("配置错误: default_model %q 不在 models 中", c.DefaultModel)
+		}
+		// 统一成 models 里的原始写法，后面查找不用再比大小写。
+		c.DefaultModel = key
+	}
+
 	for i := range c.Windows {
 		w := &c.Windows[i]
 		label := w.Name
@@ -392,19 +410,29 @@ func (c *Config) ProviderNames() []string {
 
 // LookupModel 按客户端模型名查找直连路由。名称不区分大小写。
 func (c *Config) LookupModel(name string) (*ModelRoute, string, bool) {
-	name = strings.TrimSpace(name)
-	if name == "" {
+	key, ok := c.lookupModelKey(name)
+	if !ok {
 		return nil, "", false
 	}
-	if r, ok := c.Models[name]; ok {
-		return r, name, true
+	return c.Models[key], key, true
+}
+
+// lookupModelKey 在 models 里按名称查键，名称不区分大小写。
+// 返回的是配置里的原始写法，调用方可以拿它当显示名。
+func (c *Config) lookupModelKey(name string) (string, bool) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return "", false
 	}
-	for k, r := range c.Models {
+	if _, ok := c.Models[name]; ok {
+		return name, true
+	}
+	for k := range c.Models {
 		if strings.EqualFold(k, name) {
-			return r, k, true
+			return k, true
 		}
 	}
-	return nil, "", false
+	return "", false
 }
 
 // IsAutoModel 判断客户端模型名是否使用按时段自动路由。

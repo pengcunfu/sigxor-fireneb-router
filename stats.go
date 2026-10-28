@@ -34,6 +34,12 @@ type CallRecord struct {
 	Status    int       `json:"status"`
 	LatencyMS int64     `json:"latency_ms"`
 	Bytes     int64     `json:"bytes"`
+
+	// token 用量来自上游返回的 usage 字段，取不到时为 0。
+	InputTokens      int64 `json:"input_tokens,omitempty"`
+	OutputTokens     int64 `json:"output_tokens,omitempty"`
+	CacheReadTokens  int64 `json:"cache_read_tokens,omitempty"`
+	CacheWriteTokens int64 `json:"cache_write_tokens,omitempty"`
 }
 
 // StatsRecorder 把调用记录追加写入 JSONL 文件。
@@ -183,28 +189,40 @@ type StatsBucket struct {
 	Failed       int    `json:"failed"`
 	AvgLatencyMS int64  `json:"avg_latency_ms"`
 	TotalBytes   int64  `json:"total_bytes"`
+	InputTokens  int64  `json:"input_tokens"`
+	OutputTokens int64  `json:"output_tokens"`
+}
+
+// TotalTokens 返回该维度下的输入加输出 token。
+func (b StatsBucket) TotalTokens() int64 {
+	return b.InputTokens + b.OutputTokens
 }
 
 // Stats 是一次聚合的结果，终端命令与 Web 接口共用同一份结构。
 type Stats struct {
-	Total          int           `json:"total"`
-	OK             int           `json:"ok"`
-	Failed         int           `json:"failed"`
-	ErrorRate      float64       `json:"error_rate"`
-	AvgLatencyMS   int64         `json:"avg_latency_ms"`
-	MedianLatencyMS int64        `json:"median_latency_ms"`
-	MaxLatencyMS   int64         `json:"max_latency_ms"`
-	MinLatencyMS   int64         `json:"min_latency_ms"`
-	TotalBytes     int64         `json:"total_bytes"`
-	From           time.Time     `json:"from,omitzero"`
-	To             time.Time     `json:"to,omitzero"`
-	ByProvider     []StatsBucket `json:"by_provider"`
-	ByProtocol     []StatsBucket `json:"by_protocol"`
-	ByModel        []StatsBucket `json:"by_model"`
-	ByStatus       []StatsBucket `json:"by_status"`
-	ByWindow       []StatsBucket `json:"by_window"`
-	ByHour         []StatsBucket `json:"by_hour"`
-	Recent         []CallRecord  `json:"recent"`
+	Total            int           `json:"total"`
+	OK               int           `json:"ok"`
+	Failed           int           `json:"failed"`
+	ErrorRate        float64       `json:"error_rate"`
+	AvgLatencyMS     int64         `json:"avg_latency_ms"`
+	MedianLatencyMS  int64         `json:"median_latency_ms"`
+	MaxLatencyMS     int64         `json:"max_latency_ms"`
+	MinLatencyMS     int64         `json:"min_latency_ms"`
+	TotalBytes       int64         `json:"total_bytes"`
+	InputTokens      int64         `json:"input_tokens"`
+	OutputTokens     int64         `json:"output_tokens"`
+	CacheReadTokens  int64         `json:"cache_read_tokens"`
+	CacheWriteTokens int64         `json:"cache_write_tokens"`
+	TotalTokens      int64         `json:"total_tokens"`
+	From             time.Time     `json:"from,omitzero"`
+	To               time.Time     `json:"to,omitzero"`
+	ByProvider       []StatsBucket `json:"by_provider"`
+	ByProtocol       []StatsBucket `json:"by_protocol"`
+	ByModel          []StatsBucket `json:"by_model"`
+	ByStatus         []StatsBucket `json:"by_status"`
+	ByWindow         []StatsBucket `json:"by_window"`
+	ByHour           []StatsBucket `json:"by_hour"`
+	Recent           []CallRecord  `json:"recent"`
 }
 
 // aggregateStats 把调用记录聚合成统计结果。records 为空时返回零值结果。
@@ -234,6 +252,10 @@ func aggregateStats(records []CallRecord, recentLimit int) Stats {
 		latencies = append(latencies, r.LatencyMS)
 		sumLatency += r.LatencyMS
 		st.TotalBytes += r.Bytes
+		st.InputTokens += r.InputTokens
+		st.OutputTokens += r.OutputTokens
+		st.CacheReadTokens += r.CacheReadTokens
+		st.CacheWriteTokens += r.CacheWriteTokens
 
 		if st.From.IsZero() || r.Timestamp.Before(st.From) {
 			st.From = r.Timestamp
@@ -242,15 +264,16 @@ func aggregateStats(records []CallRecord, recentLimit int) Stats {
 			st.To = r.Timestamp
 		}
 
-		addBucket(providers, r.Provider, ok, r.LatencyMS, r.Bytes)
-		addBucket(protocols, r.Protocol, ok, r.LatencyMS, r.Bytes)
-		addBucket(models, modelLabel(r.Model), ok, r.LatencyMS, r.Bytes)
-		addBucket(statuses, strconv.Itoa(r.Status), ok, r.LatencyMS, r.Bytes)
-		addBucket(windows, r.Window, ok, r.LatencyMS, r.Bytes)
-		addBucket(hours, r.Timestamp.Local().Format("2006-01-02 15:00"), ok, r.LatencyMS, r.Bytes)
+		addBucket(providers, r.Provider, ok, r)
+		addBucket(protocols, r.Protocol, ok, r)
+		addBucket(models, modelLabel(r.Model), ok, r)
+		addBucket(statuses, strconv.Itoa(r.Status), ok, r)
+		addBucket(windows, r.Window, ok, r)
+		addBucket(hours, r.Timestamp.Local().Format("2006-01-02 15:00"), ok, r)
 	}
 
 	st.ErrorRate = float64(st.Failed) / float64(st.Total)
+	st.TotalTokens = st.InputTokens + st.OutputTokens
 	st.AvgLatencyMS = sumLatency / int64(st.Total)
 	st.MaxLatencyMS = latencies[0]
 	st.MinLatencyMS = latencies[0]
@@ -290,7 +313,7 @@ func modelLabel(model string) string {
 }
 
 // addBucket 往某个维度的计数表里累加一次调用。
-func addBucket(m map[string]*StatsBucket, name string, ok bool, latency, size int64) {
+func addBucket(m map[string]*StatsBucket, name string, ok bool, r *CallRecord) {
 	if name == "" {
 		name = "(未知)"
 	}
@@ -305,8 +328,10 @@ func addBucket(m map[string]*StatsBucket, name string, ok bool, latency, size in
 	} else {
 		b.Failed++
 	}
-	b.TotalBytes += size
-	b.AvgLatencyMS += latency
+	b.TotalBytes += r.Bytes
+	b.AvgLatencyMS += r.LatencyMS
+	b.InputTokens += r.InputTokens
+	b.OutputTokens += r.OutputTokens
 }
 
 // sortedBuckets 把计数表转成切片。byCount 为真时按次数倒序，否则按名字升序。

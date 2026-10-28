@@ -28,7 +28,14 @@ func cmdWeb(cfgPath string, args []string) error {
 		statsPath = statsFilePath(cfgPath)
 	}
 
-	handler, err := newDashboardHandler(statsPath)
+	// 配置读得到才能在面板里切换默认模型，读不到就只做只读统计。
+	cfg, err := LoadConfig(cfgPath)
+	if err != nil {
+		fmt.Printf("警告: 读取配置失败，模型切换不可用: %v\n", err)
+	}
+	holder := newConfigHolder(cfgPath, cfg)
+
+	handler, err := newDashboardHandler(statsPath, WithDashConfig(holder))
 	if err != nil {
 		return err
 	}

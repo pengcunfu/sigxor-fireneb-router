@@ -104,6 +104,7 @@ build.cmd v0.1.0
 | `stats_file` | 调用记录文件（JSONL），默认 `ccproxy-calls.jsonl`；相对路径按配置文件所在目录解析 |
 | `default_provider` | 未命中任何时段时使用的 provider |
 | `auto_model` | 触发按时段自动路由的客户端模型名，默认 `auto` |
+| `default_model` | 全局默认模型。客户端没指定可识别的模型时直连它；留空表示按时段自动路由。可在 Web 面板里切换，改动会写回本文件 |
 | `models.<name>` | 客户端模型名到 provider 的直连映射；值可写 provider 字符串或 `{ "provider": "...", "model": "..." }` |
 | `providers.<name>.api_key` | provider 默认 Key，各协议端点可单独覆盖 |
 | `providers.<name>.model` | provider 默认模型，各协议端点可单独覆盖 |
@@ -137,6 +138,25 @@ build.cmd v0.1.0
 - `auto` 始终是自动路由的保留名；`auto_model` 可以再指定一个别名，但它和 `auto` 都不能作为 `models` 的键。
 - 自动路由时仍沿用端点覆盖规则：端点/Provider 写了 `model` 就覆盖客户端 model，显式 `override_model: false` 则透传；`config.json` 里的 `model` 必须是上游真实模型名。
 - Claude Code 对 `auto` 或自定义模型名可能打印一条 `[claude-code:unrecognized_model]` 警告，请求仍会正常走代理。
+
+### 全局默认模型（`default_model`）
+
+`default_model` 是一个"手动挡"：配了它，客户端没指定可识别的模型（`auto`、空、或未在 `models` 中配置的名字）就统一直连这个模型，不再按时段切换。
+
+```json
+"default_model": "minimax-m3"
+```
+
+| 客户端写的 model | 有 default_model 时 | 没有 default_model 时 |
+| --- | --- | --- |
+| `auto` / 空 / 未配置的名字 | 直连 `default_model` 指定的模型 | 按时段自动路由 |
+| `models` 里的名字（如 `deepseek-flash`） | 直连该名字对应的 provider，不受影响 | 同左 |
+
+- `default_model` 必须是 `models` 里已有的名字，否则启动时报配置错误。
+- `default_model` 不能取 `auto` / `auto_model` 这两个保留名。
+- 统计里，走默认模型的调用，时段一栏记为"默认模型"；客户端自己指定的记为"指定模型"；按时段路由的记实际时段名。
+
+在 Web 面板顶部可以直接切换：改完立刻写回 `config.json` 的 `default_model`，代理不用重启就生效（`config.json.bak` 是滚动备份，只留上一份）。
 
 最少只需要改 3 个占位 Key：DeepSeek 官方 Key、火山 Ark Key、MiniMax 订阅 Key（见上面的模板）。不需要 Ark 的话，把 `deepseek.protocols.responses` 删掉即可。
 
@@ -262,19 +282,27 @@ dist\ccproxy.exe version   :: 版本号
 代理每次转发都会往 `stats_file` 追加一条 JSON 记录，写的是代理自己看到的信息，不解析历史日志：
 
 ```json
-{"ts":"2026-10-27T11:04:21.497+08:00","provider":"minimax","window":"早高峰","protocol":"anthropic","model":"MiniMax-M3","method":"POST","path":"/v1/messages","upstream":"https://api.minimaxi.com/anthropic/v1/messages","status":200,"latency_ms":812,"bytes":12345}
+{"ts":"2026-10-27T11:04:21.497+08:00","provider":"minimax","window":"早高峰","protocol":"anthropic","model":"MiniMax-M3","method":"POST","path":"/v1/messages","upstream":"https://api.minimaxi.com/anthropic/v1/messages","status":200,"latency_ms":812,"bytes":12345,"input_tokens":1523,"output_tokens":218}
 ```
 
 | 字段 | 含义 |
 | --- | --- |
 | `ts` | 请求时间 |
 | `provider` | 命中的 provider |
-| `window` | 命中的时段名；未命中时是"空闲"，直连指定模型时是"指定模型" |
+| `window` | 命中的时段名；未命中时是"空闲"，直连指定模型时是"指定模型"，走默认模型时是"默认模型" |
 | `protocol` | `anthropic` / `responses` / `chat` |
 | `model` | 实际发往上游的模型名；透传客户端 model 时为空 |
 | `status` | 上游返回的状态码（转发失败记 502） |
 | `latency_ms` | 从收到请求到响应写完的耗时 |
 | `bytes` | 写给客户端的响应体字节数 |
+| `input_tokens` | 上游返回的输入 token 数 |
+| `output_tokens` | 上游返回的输出 token 数 |
+| `cache_read_tokens` | 缓存命中 token 数（Anthropic 的 `cache_read_input_tokens`、OpenAI 的 `cached_tokens`） |
+| `cache_write_tokens` | 缓存写入 token 数（Anthropic 的 `cache_creation_input_tokens`） |
+
+token 用量来自上游响应里的 `usage` 字段：流式响应按 SSE 的 `data` 逐条解析，非流式响应解析整个响应体。上游没返回 `usage` 时这几个字段就是 0。
+
+各家口径不同，统计时不做换算：Anthropic 的 `input_tokens` 不含缓存部分，缓存单独记在 `cache_read_tokens` / `cache_write_tokens`；OpenAI 的 `prompt_tokens` 已经包含缓存命中的部分。
 
 记录文件超过 16 MB 自动轮转（`calls.jsonl` → `calls.jsonl.1`，只留一份备份）。
 
@@ -286,7 +314,9 @@ dist\ccproxy.exe version   :: 版本号
 http://127.0.0.1:4169/_ccproxy/
 ```
 
-面板挂在代理自己的监听地址下，不需要额外进程，默认每 5 秒刷新一次。页面上有概览卡片（总调用、成功失败、错误率、耗时、响应总量）、按小时 / provider / 协议 / 模型 / 状态码 / 时段的分布图，以及最近调用明细表。右上角可以切时间范围（全部 / 近 24 小时 / 近 7 天）。
+面板挂在代理自己的监听地址下，不需要额外进程，默认每 5 秒刷新一次。页面上有概览卡片（总调用、成功失败、错误率、耗时、响应总量、输入 / 输出 / 总 token）、按小时 / provider / 协议 / 模型 / 状态码 / 时段的分布图，以及最近调用明细表。右上角可以切时间范围（全部 / 近 24 小时 / 近 7 天）。
+
+面板顶部还有一个**模型下拉框**：选中的模型会写进 `config.json` 的 `default_model`，`auto` 请求立刻改走该模型（客户端自己写死了模型名的请求不受影响）。改动前会留一份 `config.json.bak`。切换接口只接受本机发起的请求。
 
 代理没跑的时候，用独立命令起一个只读面板：
 
@@ -294,6 +324,8 @@ http://127.0.0.1:4169/_ccproxy/
 ccproxy web                      :: 默认 127.0.0.1:4168
 ccproxy web -addr 127.0.0.1:4170
 ```
+
+独立面板同样能切换模型（写的是同一个 `config.json`），但代理没在跑时改配置不会立刻影响已经启动的代理进程。
 
 ### 终端统计
 
@@ -360,13 +392,16 @@ ccproxy config codex set --file D:\tmp\config.toml model_provider ccproxy
 - 不做协议翻译：Provider 必须有对应协议的端点。
 - Claude Code 的 `/v1/messages/count_tokens` 也会透传；如果上游不支持，会像直连时一样返回上游错误。
 - 本工具不校验客户端身份，默认只监听 `127.0.0.1`。
-- 统计只记录代理自己看到的信息，不含上游的 token 用量。
+- token 用量取自上游返回的 `usage` 字段。上游不返回 `usage`、或者返回结构不在识别范围内时，这部分统计为 0；统计也不含上游的计费信息。
+- 运行中改 `config.json`（含 `default_model`、API Key 等）会热生效，但 `log_file` / `stats_file` 改的是路径，改完要重启代理才生效。
 
 ## 安全
 
 `config.json` 含多个 API Key，已被 `.gitignore` 忽略。不要提交或外发。
 
 `config claude` / `config codex` 会修改 `~/.claude/settings.json` 和 `~/.codex/config.toml`。改之前会自动备份成 `.bak-<时间戳>`，但仍建议先看一眼要写的值。
+
+面板的"切换模型"接口会改写 `config.json`，所以只接受本机发起的请求（来源地址不是回环地址会返回 403）。
 
 ## 版本与发布
 
@@ -397,7 +432,7 @@ go test ./...
 build.cmd
 ```
 
-单元测试覆盖：时间窗口/跨天、按模型名直连与 auto 回退、三种协议的路径识别与映射、provider 级与端点级配置回退、鉴权头替换、model 覆盖、缺失协议端点的错误结构、调用记录的读写与聚合、统计面板的页面与接口、保序 JSON 编辑、TOML 段的增删改。
+单元测试覆盖：时间窗口/跨天、按模型名直连与 auto 回退、全局默认模型的选路与配置校验、三种协议的路径识别与映射、provider 级与端点级配置回退、鉴权头替换、model 覆盖、缺失协议端点的错误结构、token 用量的解析（流式与非流式）与聚合、调用记录的读写与聚合、统计面板的页面与接口、面板的模型列表与切换接口、配置热加载、保序 JSON 编辑、TOML 段的增删改。
 
 流式响应有专门的回归用例：统计用的 `ResponseWriter` 包装器必须实现 `Flush()`，否则 `ReverseProxy` 的 `FlushInterval: -1` 失效，SSE 会被缓冲到结束才吐出。
 

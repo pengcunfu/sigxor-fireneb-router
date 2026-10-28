@@ -165,7 +165,9 @@ func cmdRun(cfgPath string) error {
 	defer rec.Close()
 
 	// 统计面板挂在 /_ccproxy/ 下，与代理共用同一个监听地址。
-	dash, err := newDashboardHandler(cfg.StatsFile)
+	// 面板改默认模型时通过 holder 换掉内存里的配置，代理立刻生效。
+	holder := newConfigHolder(cfgPath, cfg)
+	dash, err := newDashboardHandler(cfg.StatsFile, WithDashConfig(holder))
 	if err != nil {
 		lg.Printf("警告: 初始化统计面板失败: %v", err)
 	}
@@ -180,7 +182,7 @@ func cmdRun(cfgPath string) error {
 
 	srv := &http.Server{
 		Addr:              cfg.Listen,
-		Handler:           NewProxy(cfg, lg, WithStats(rec), WithDashboard(dash)),
+		Handler:           NewProxy(cfg, lg, WithStats(rec), WithDashboard(dash), WithConfigHolder(holder)),
 		ReadHeaderTimeout: 15 * time.Second,
 	}
 
@@ -214,6 +216,9 @@ func cmdRun(cfgPath string) error {
 	}
 	lg.Printf("空闲时段（默认）→ %s", cfg.DefaultProvider)
 	lg.Printf("自动路由模型名 → %s", cfg.AutoModel)
+	if cfg.DefaultModel != "" {
+		lg.Printf("默认模型（面板可切换）→ %s", cfg.DefaultModel)
+	}
 	for _, name := range cfg.ModelNames() {
 		route := cfg.Models[name]
 		target := route.Provider
