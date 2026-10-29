@@ -48,6 +48,9 @@ coverage.*
 *.swp
 *.swo
 
+# ===== Node（重建 web/echarts.min.js 时临时装的依赖，不入库）=====
+node_modules/
+
 # ===== 操作系统 =====
 .DS_Store
 Thumbs.db

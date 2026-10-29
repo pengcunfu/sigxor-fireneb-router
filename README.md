@@ -22,16 +22,22 @@
 
 ## 编译
 
-需要 Go 1.24+：
+需要 Go 1.24+。所有常用命令都收在 Makefile 里，裸跑 `make` 看帮助：
 
 ```bat
-build.cmd
+make            :: 显示可用命令
+make build      :: 本机构建，产物在 dist\
+make dist       :: 交叉编译 4 个平台
+make clean      :: 清掉 dist\
 ```
+
+`make build` 和 `scripts\build.cmd` 做的是同一件事（没装 make 时用后者）。
 
 版本号默认取 `git describe --tags --always --dirty`，也可以显式指定：
 
 ```bat
-build.cmd v0.1.0
+make build VERSION=v0.1.0
+scripts\build.cmd v0.1.0
 ```
 
 产物统一放在 `dist\`，整个目录拷走即可运行：
@@ -46,6 +52,26 @@ build.cmd v0.1.0
 首次运行会在 `config.json` 同目录生成 `ccproxy.log`、`ccproxy-calls.jsonl`、`ccproxy-config.pid`，无需提前准备。
 
 `dist\config.json` 是从根目录原样复制的，里面有真实 API Key，只留作本地运行，不要把这个目录外发或提交。
+
+### 源码结构
+
+```
+ccproxy/
+├── cmd/ccproxy/          命令行入口：main、子命令、参数解析、版本号
+├── internal/
+│   ├── config/           配置结构、加载校验、热重载、选路
+│   ├── confedit/         保序 JSON / 行级 TOML 编辑器
+│   ├── daemon/           后台进程、pid 文件、开机自启
+│   ├── logx/             日志器
+│   ├── proxy/            反向代理、协议识别、路径映射、token 用量
+│   ├── stats/            调用记录读写与聚合
+│   └── web/              统计面板（assets/ 下是页面与图表库）
+├── scripts/              构建脚本与客户端启动器
+├── Makefile
+└── dist/                 构建产物（不入库）
+```
+
+依赖是单向的：`cmd` → 其余包，`proxy` → `config` / `stats` / `logx` / `web`，`web` → `config` / `stats`。`config`、`confedit`、`stats`、`logx` 不依赖项目内的其他包。
 
 ## 配置
 
@@ -314,7 +340,26 @@ token 用量来自上游响应里的 `usage` 字段：流式响应按 SSE 的 `d
 http://127.0.0.1:4169/_ccproxy/
 ```
 
-面板挂在代理自己的监听地址下，不需要额外进程，默认每 5 秒刷新一次。页面上有概览卡片（总调用、成功失败、错误率、耗时、响应总量、输入 / 输出 / 总 token）、按小时 / provider / 协议 / 模型 / 状态码 / 时段的分布图，以及最近调用明细表。右上角可以切时间范围（全部 / 近 24 小时 / 近 7 天）。
+面板挂在代理自己的监听地址下，不需要额外进程，默认每 5 秒刷新一次。图表用 [Apache ECharts](https://echarts.apache.org/) 绘制，定制构建的产物直接内嵌进二进制，面板不依赖任何外网资源。
+
+图表库是 ECharts 6.1.0 的按需构建（只注册条形图、折线图和用到的组件，约 547 KiB，比完整版小一半），产物 `internal/web/assets/echarts.min.js` 已入库，平时不用管。只有升级 ECharts 或要加图表类型时才需要重新构建：
+
+```bat
+cd internal\webssets
+npm install echarts@6.1.0 esbuild --no-save
+npx esbuild echarts.entry.js --bundle --minify --format=iife --outfile=echarts.min.js
+rmdir /s /q node_modules
+```
+
+`echarts.entry.js` 是打包入口，列着用到的图表和组件。
+
+页面分三块：
+
+- **概览**：总调用（主数字）、错误率、P50 / 平均 / P95 / 最长耗时、总 token、缓存 token、响应总量
+- **图表**：按小时分布（调用量与失败数）、Token 构成、按 provider / 模型 / 协议 / 时段分布、状态码分布、平均耗时、失败调用排行等；鼠标悬停有明细提示框，每张图右上角的「表格」按钮可以切换成等价的表格视图
+- **最近调用**：最近若干条调用的明细表
+
+右上角可以切时间范围（全部 / 近 24 小时 / 近 7 天 / 近 30 天 / 按日期）。
 
 面板顶部还有一个**模型下拉框**：选中的模型会写进 `config.json` 的 `default_model`，`auto` 请求立刻改走该模型（客户端自己写死了模型名的请求不受影响）。改动前会留一份 `config.json.bak`。切换接口只接受本机发起的请求。
 
@@ -429,7 +474,7 @@ git push origin v0.1.0
 ```bat
 go vet ./...
 go test ./...
-build.cmd
+make build
 ```
 
 单元测试覆盖：时间窗口/跨天、按模型名直连与 auto 回退、全局默认模型的选路与配置校验、三种协议的路径识别与映射、provider 级与端点级配置回退、鉴权头替换、model 覆盖、缺失协议端点的错误结构、token 用量的解析（流式与非流式）与聚合、调用记录的读写与聚合、统计面板的页面与接口、面板的模型列表与切换接口、配置热加载、保序 JSON 编辑、TOML 段的增删改。

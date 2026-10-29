@@ -6,10 +6,18 @@
 
 ### 功能
 
+- 统计面板改用 ECharts 绘图：按小时分布改为调用量 / 失败数双系列折线，新增 Token 构成、平均耗时、Token 用量、失败调用排行等图表，每张图都能切换成等价的表格视图
+- 面板新增 P95 耗时统计，终端统计也会显示
 - 统计面板顶部可选择模型：选中的模型写进 `config.json` 的 `default_model`，`auto` 请求立即改走该模型，客户端显式写死的模型名不受影响
 - 新增 `default_model` 配置项，留空时仍是按时段自动路由
 - 统计 token 用量：从上游响应的 `usage` 字段取输入 / 输出 / 缓存 token，流式与非流式都支持，面板与终端统计都会显示
 - 运行中修改 `config.json` 会自动热加载（`log_file` / `stats_file` 除外）
+
+### 内部
+
+- 源码按职责拆包：`cmd/ccproxy` 放入口，`internal/` 下分 `config`、`confedit`、`daemon`、`logx`、`proxy`、`stats`、`web` 七个包，依赖单向
+- 新增 Makefile（`make build` / `make dist` / `make clean`），构建脚本与客户端启动器移到 `scripts/`
+- ECharts 定制构建随二进制内嵌（`internal/web/assets/echarts.min.js`，约 547 KiB），面板不依赖外网 CDN；打包入口是同目录的 `echarts.entry.js`，重建命令见 README 的「Web 面板」
 
 ## [0.1.0] - 2026-10-27
 

@@ -1,0 +1,913 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ccproxy 调用统计</title>
+<style>
+:root {
+  /* 画布色板：深色面板（页面底 / 卡片 / 描边 / 文字） */
+  --bg: #0d0d0d;
+  --surface: #1a1a19;
+  --surface-2: #232322;
+  --border: rgba(255, 255, 255, 0.10);
+  --text: #f0efec;
+  --text-2: #c3c2b7;
+  --muted: #898781;
+  /* 图表色板：分类色槽（固定顺序，不循环） */
+  --s1: #3987e5;
+  --s2: #d95926;
+  --s3: #199e70;
+  --s4: #c98500;
+  /* 状态色：语义固定，永不当作普通系列色 */
+  --good: #0ca30c;
+  --warning: #fab219;
+  --critical: #d03b3b;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.5 -apple-system, "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+}
+a { color: var(--s1); }
+header {
+  display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+  padding: 18px 24px; border-bottom: 1px solid var(--border);
+  position: sticky; top: 0; background: var(--bg); z-index: 10;
+}
+h1 { font-size: 18px; margin: 0; font-weight: 600; letter-spacing: .3px; }
+.spacer { flex: 1; }
+select, button, input[type="date"] {
+  background: var(--surface-2); color: var(--text);
+  border: 1px solid var(--border); border-radius: 6px;
+  padding: 6px 10px; font: inherit; font-size: 13px; cursor: pointer;
+}
+select:hover, button:hover { border-color: var(--s1); }
+select:disabled { opacity: .5; cursor: not-allowed; }
+button.ghost { background: transparent; }
+label.switch { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); font-size: 13px; cursor: pointer; }
+label.model-pick { display: inline-flex; align-items: center; gap: 8px; color: var(--text-2); font-size: 13px; }
+label.model-pick select { min-width: 220px; }
+main { padding: 20px 24px 48px; max-width: 1500px; margin: 0 auto; }
+.route-info {
+  margin: 0 0 16px; padding: 10px 14px; font-size: 13px; color: var(--text-2);
+  background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+}
+.route-info b { color: var(--text); font-weight: 600; }
+
+/* ===== 概览 ===== */
+.kpi { display: flex; gap: 12px; align-items: stretch; flex-wrap: wrap; margin-bottom: 20px; }
+.hero {
+  flex: 0 0 240px; background: var(--surface); border: 1px solid var(--border);
+  border-radius: 10px; padding: 14px 18px;
+  display: flex; flex-direction: column; justify-content: center;
+}
+.hero .label { color: var(--muted); font-size: 12px; margin-bottom: 4px; }
+.hero .value { font-size: 48px; font-weight: 600; line-height: 1.1; letter-spacing: -1px; }
+.hero .sub { color: var(--text-2); font-size: 12px; margin-top: 6px; }
+.tiles { flex: 1 1 420px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+.tile { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }
+.tile .label { color: var(--muted); font-size: 12px; margin-bottom: 4px; }
+.tile .value { font-size: 22px; font-weight: 600; }
+.tile .value.good { color: var(--good); }
+.tile .value.bad { color: var(--critical); }
+@media (max-width: 900px) {
+  .hero { flex: 1 1 100%; }
+  .tiles { grid-template-columns: repeat(2, 1fr); }
+}
+
+/* ===== 图表 ===== */
+.grid { display: grid; grid-template-columns: repeat(12, 1fr); gap: 16px; margin-bottom: 16px; align-items: start; }
+.card {
+  grid-column: span 4; background: var(--surface); border: 1px solid var(--border);
+  border-radius: 10px; padding: 14px 16px 10px;
+}
+.card.half { grid-column: span 6; }
+.card.full { grid-column: span 12; }
+@media (max-width: 1180px) {
+  .card { grid-column: span 6; }
+  .card.half { grid-column: span 12; }
+}
+@media (max-width: 760px) {
+  .card, .card.half, .card.full { grid-column: span 12; }
+}
+.card-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 10px; }
+.card-head h2 { font-size: 13px; margin: 0; color: var(--text-2); font-weight: 600; }
+.card-head .hint { color: var(--muted); font-size: 12px; }
+.card-head button { margin-left: auto; padding: 2px 8px; font-size: 12px; background: transparent; }
+.chart { width: 100%; height: 300px; transition: opacity .15s; }
+.card.full .chart { height: 320px; }
+main.refreshing .chart { opacity: .45; }
+.table-wrap { max-height: 300px; overflow: auto; }
+.card.full .table-wrap { max-height: 420px; }
+
+/* ===== 表格 ===== */
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--border); }
+th { color: var(--muted); font-weight: 600; font-size: 12px; position: sticky; top: 0; background: var(--surface); }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+tbody tr:last-child td { border-bottom: none; }
+.empty { color: var(--muted); padding: 20px 0; text-align: center; }
+code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; font-size: 12px; }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
+.err { color: var(--critical); }
+.footer { color: var(--muted); font-size: 12px; margin-top: 24px; text-align: center; }
+.toast {
+  position: fixed; right: 20px; top: 72px; z-index: 20; max-width: 460px;
+  background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px;
+  padding: 10px 14px; font-size: 13px;
+  opacity: 0; transform: translateY(-6px); transition: opacity .2s, transform .2s;
+  pointer-events: none;
+}
+.toast.show { opacity: 1; transform: none; }
+.toast.err { border-color: var(--critical); color: var(--critical); }
+</style>
+</head>
+<body>
+<header>
+  <h1>ccproxy 调用统计</h1>
+  <label class="model-pick">
+    <span>模型</span>
+    <select id="modelSel" title="切换后写进 config.json，auto 请求立即改走该模型"><option value="">加载中…</option></select>
+  </label>
+  <select id="range" title="统计时间范围">
+    <option value="">全部</option>
+    <option value="24h">近 24 小时</option>
+    <option value="7d">近 7 天</option>
+    <option value="30d">近 30 天</option>
+    <option value="custom">按日期…</option>
+  </select>
+  <input type="date" id="day" hidden>
+  <label class="switch"><input type="checkbox" id="auto" checked> 自动刷新</label>
+  <button id="refresh">刷新</button>
+  <span class="spacer"></span>
+  <span class="footer" id="updated" style="margin:0"></span>
+</header>
+
+<main>
+  <p class="route-info" id="routeInfo">路由状态加载中…</p>
+
+  <div class="kpi">
+    <div class="hero">
+      <div class="label">总调用</div>
+      <div class="value" id="heroTotal">—</div>
+      <div class="sub" id="heroSub">—</div>
+    </div>
+    <div class="tiles" id="tiles"></div>
+  </div>
+
+  <div class="grid">
+    <section class="card full">
+      <div class="card-head">
+        <h2>按小时分布</h2>
+        <span class="hint">调用量与失败数</span>
+        <button class="ghost view-toggle" data-chart="chartHour" data-table="tableHour" aria-pressed="false">表格</button>
+      </div>
+      <div class="chart" id="chartHour"></div>
+      <div class="table-wrap" id="tableHour" hidden></div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>Token 构成</h2>
+        <button class="ghost view-toggle" data-chart="chartToken" data-table="tableToken" aria-pressed="false">表格</button>
+      </div>
+      <div class="chart" id="chartToken" style="height:118px"></div>
+      <div class="table-wrap" id="tableToken" hidden></div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>按状态码分布</h2>
+        <button class="ghost view-toggle" data-chart="chartStatus" data-table="tableStatus" aria-pressed="false">表格</button>
+      </div>
+      <div class="chart" id="chartStatus"></div>
+      <div class="table-wrap" id="tableStatus" hidden></div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>按 provider 分布</h2>
+        <button class="ghost view-toggle" data-chart="chartProvider" data-table="tableProvider" aria-pressed="false">表格</button>
+      </div>
+      <div class="chart" id="chartProvider"></div>
+      <div class="table-wrap" id="tableProvider" hidden></div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>按模型分布</h2>
+        <button class="ghost view-toggle" data-chart="chartModel" data-table="tableModel" aria-pressed="false">表格</button>
+      </div>
+      <div class="chart" id="chartModel"></div>
+      <div class="table-wrap" id="tableModel" hidden></div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>按协议分布</h2>
+        <button class="ghost view-toggle" data-chart="chartProtocol" data-table="tableProtocol" aria-pressed="false">表格</button>
+      </div>
+      <div class="chart" id="chartProtocol"></div>
+      <div class="table-wrap" id="tableProtocol" hidden></div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>按时段分布</h2>
+        <button class="ghost view-toggle" data-chart="chartWindow" data-table="tableWindow" aria-pressed="false">表格</button>
+      </div>
+      <div class="chart" id="chartWindow"></div>
+      <div class="table-wrap" id="tableWindow" hidden></div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>平均耗时（按协议）</h2>
+        <button class="ghost view-toggle" data-chart="chartLatency" data-table="tableLatency" aria-pressed="false">表格</button>
+      </div>
+      <div class="chart" id="chartLatency"></div>
+      <div class="table-wrap" id="tableLatency" hidden></div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>Token 用量（按模型）</h2>
+        <button class="ghost view-toggle" data-chart="chartModelToken" data-table="tableModelToken" aria-pressed="false">表格</button>
+      </div>
+      <div class="chart" id="chartModelToken"></div>
+      <div class="table-wrap" id="tableModelToken" hidden></div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>失败调用（按 provider）</h2>
+        <button class="ghost view-toggle" data-chart="chartFailure" data-table="tableFailure" aria-pressed="false">表格</button>
+      </div>
+      <div class="chart" id="chartFailure"></div>
+      <div class="table-wrap" id="tableFailure" hidden></div>
+    </section>
+
+    <section class="card full">
+      <div class="card-head">
+        <h2>最近调用</h2>
+        <span class="hint" id="recentHint"></span>
+      </div>
+      <div class="table-wrap" id="recent" style="max-height:560px"></div>
+    </section>
+  </div>
+
+  <p class="footer" id="foot"></p>
+</main>
+
+<div class="toast" id="toast"></div>
+
+<script src="/_ccproxy/echarts.min.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+
+/* 画布色板。与 CSS 变量一一对应，图表里只用这里的值。 */
+const PAL = {
+  surface: "#1a1a19",
+  surface2: "#232322",
+  text: "#f0efec",
+  text2: "#c3c2b7",
+  muted: "#898781",
+  grid: "#2c2c2a",
+  axis: "#383835",
+  s1: "#3987e5",
+  s2: "#d95926",
+  s3: "#199e70",
+  s4: "#c98500",
+  good: "#0ca30c",
+  warning: "#fab219",
+  critical: "#d03b3b",
+};
+
+const FONT = '-apple-system, "Segoe UI", "Microsoft YaHei", system-ui, sans-serif';
+
+function fmtInt(n) {
+  return (n ?? 0).toLocaleString("zh-CN");
+}
+function fmtCompact(n) {
+  n = n ?? 0;
+  if (n >= 1e6) return trimZero((n / 1e6).toFixed(1)) + "M";
+  if (n >= 1e4) return trimZero((n / 1e3).toFixed(1)) + "k";
+  return fmtInt(n);
+}
+/* 去掉整数后面多余的 ".0"，坐标轴上 "300k" 比 "300.0k" 干净。 */
+function trimZero(s) {
+  return s.replace(/\.0$/, "");
+}
+function fmtTokens(n) {
+  n = n ?? 0;
+  if (n >= 1e6) return (n / 1e6).toFixed(2) + "M";
+  if (n >= 1e4) return (n / 1e3).toFixed(1) + "k";
+  return fmtInt(n);
+}
+function fmtMs(n) {
+  n = n ?? 0;
+  if (n < 1000) return n + " ms";
+  if (n < 60000) return (n / 1000).toFixed(1) + " s";
+  return (n / 60000).toFixed(1) + " min";
+}
+function fmtBytes(n) {
+  n = n ?? 0;
+  if (n < 1024) return n + " B";
+  if (n < 1048576) return (n / 1024).toFixed(1) + " KB";
+  return (n / 1048576).toFixed(1) + " MB";
+}
+function fmtTime(iso) {
+  if (!iso) return "-";
+  const d = new Date(iso);
+  if (isNaN(d)) return "-";
+  const p = (x) => String(x).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, (c) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  })[c]);
+}
+function pct(part, whole) {
+  if (!whole) return "0%";
+  return (part / whole * 100).toFixed(part / whole < 0.01 ? 2 : 1) + "%";
+}
+/* 十六进制颜色提亮，hover 时让标记轻微浮起来。 */
+function lighten(hex, amt) {
+  const n = parseInt(hex.slice(1), 16);
+  const ch = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((c) =>
+    Math.min(255, Math.round(c + 255 * amt)).toString(16).padStart(2, "0"));
+  return "#" + ch.join("");
+}
+
+function toast(msg, isErr) {
+  const el = $("toast");
+  el.textContent = msg;
+  el.className = "toast show" + (isErr ? " err" : "");
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => { el.className = "toast" + (isErr ? " err" : ""); }, 4000);
+}
+
+/* ===== 概览卡片 ===== */
+function renderKPI(s) {
+  $("heroTotal").textContent = fmtInt(s.total);
+  $("heroSub").textContent = `成功 ${fmtInt(s.ok)} · 失败 ${fmtInt(s.failed)}`;
+
+  const cache = (s.cache_read_tokens ?? 0) + (s.cache_write_tokens ?? 0);
+  const tiles = [
+    { label: "错误率", value: ((s.error_rate ?? 0) * 100).toFixed(1) + "%", cls: s.failed > 0 ? "bad" : "good" },
+    { label: "P50 耗时", value: fmtMs(s.median_latency_ms) },
+    { label: "平均耗时", value: fmtMs(s.avg_latency_ms) },
+    { label: "P95 耗时", value: fmtMs(s.p95_latency_ms) },
+    { label: "最长耗时", value: fmtMs(s.max_latency_ms) },
+    { label: "总 token", value: fmtTokens(s.total_tokens) },
+    { label: "缓存 token", value: fmtTokens(cache), cls: cache > 0 ? "good" : "" },
+    { label: "响应总量", value: fmtBytes(s.total_bytes) },
+  ];
+  $("tiles").innerHTML = tiles.map((t) =>
+    `<div class="tile"><div class="label">${esc(t.label)}</div><div class="value ${t.cls || ""}">${esc(t.value)}</div></div>`
+  ).join("");
+}
+
+/* ===== 表格（每张图的表格视图） ===== */
+function renderTable(el, headers, rows) {
+  if (!rows.length) {
+    el.innerHTML = `<div class="empty">暂无数据</div>`;
+    return;
+  }
+  let html = "<table><thead><tr>";
+  headers.forEach((h) => { html += `<th class="${h.num ? "num" : ""}">${esc(h.label)}</th>`; });
+  html += "</tr></thead><tbody>";
+  rows.forEach((r) => {
+    html += "<tr>";
+    r.forEach((c) => { html += `<td class="${c.num ? "num" : ""}">${c.html}</td>`; });
+    html += "</tr>";
+  });
+  html += "</tbody></table>";
+  el.innerHTML = html;
+}
+
+/* 分布类图表的表格：名称 / 次数 / 成功 / 失败 / 平均耗时 / token */
+function bucketTable(el, buckets, total) {
+  renderTable(el, [
+    { label: "名称" }, { label: "次数", num: true }, { label: "占比", num: true },
+    { label: "成功", num: true }, { label: "失败", num: true },
+    { label: "平均耗时", num: true }, { label: "token", num: true },
+  ], buckets.map((b) => [
+    { html: esc(b.name) },
+    { html: fmtInt(b.count), num: true },
+    { html: pct(b.count, total), num: true },
+    { html: fmtInt(b.ok), num: true },
+    { html: fmtInt(b.failed), num: true },
+    { html: fmtMs(b.avg_latency_ms), num: true },
+    { html: fmtTokens((b.input_tokens ?? 0) + (b.output_tokens ?? 0)), num: true },
+  ]));
+}
+
+/* ===== 图表 ===== */
+const charts = new Map();
+
+function getChart(id) {
+  let c = charts.get(id);
+  if (!c) {
+    c = echarts.init($(id), null, { renderer: "canvas" });
+    charts.set(id, c);
+  }
+  return c;
+}
+
+const TOOLTIP = {
+  backgroundColor: PAL.surface2,
+  borderColor: "rgba(255,255,255,0.14)",
+  borderWidth: 1,
+  padding: [10, 12],
+  textStyle: { color: PAL.text, fontSize: 13, fontFamily: FONT },
+  extraCssText: "box-shadow:0 8px 28px rgba(0,0,0,.5);border-radius:8px;",
+};
+
+const AXIS_LABEL = { color: PAL.muted, fontSize: 12, fontFamily: FONT };
+
+function emptyOption(text) {
+  return {
+    aria: { enabled: true },
+    title: {
+      text, left: "center", top: "middle",
+      textStyle: { color: PAL.muted, fontSize: 13, fontWeight: "normal", fontFamily: FONT },
+    },
+    series: [],
+  };
+}
+
+/* 提示框里的一行：标签次要，数值强。 */
+function tipRow(label, value) {
+  return `<div style="display:flex;justify-content:space-between;gap:20px"><span style="color:${PAL.text2}">${esc(label)}</span><b style="color:${PAL.text}">${esc(value)}</b></div>`;
+}
+/* 提示框里带色键的一行，用短线而不是色块。 */
+function tipKey(label, value, color) {
+  return `<div style="display:flex;justify-content:space-between;gap:20px"><span><i style="display:inline-block;width:12px;height:2px;border-radius:1px;background:${color};vertical-align:middle;margin-right:6px"></i><span style="color:${PAL.text2}">${esc(label)}</span></span><b style="color:${PAL.text}">${esc(value)}</b></div>`;
+}
+function tipTitle(name) {
+  return `<div style="font-weight:600;color:${PAL.text};margin-bottom:6px">${esc(name)}</div>`;
+}
+
+/* 横向条形图：单系列单色，类别名在左侧，数值直接标在条尾。 */
+function renderDist(id, buckets, opts) {
+  const c = getChart(id);
+  if (!buckets.length) {
+    c.setOption(emptyOption("暂无数据"), { notMerge: true });
+    return;
+  }
+  // 类别少时把图画矮一点，别让几条 bar 稀稀拉拉摊满整张卡片。
+  const el = $(id);
+  const want = Math.max(170, Math.min(420, buckets.length * 30 + 50)) + "px";
+  if (el.style.height !== want) {
+    el.style.height = want;
+    c.resize();
+  }
+  const color = opts.color || PAL.s1;
+  // 注意别用 opts.valueOf：那是 Object.prototype 上的方法名，会被误当成取值函数。
+  const getValue = opts.getValue || ((b) => b.count);
+  c.setOption({
+    aria: { enabled: true },
+    animationDuration: 300,
+    grid: { left: 4, right: 88, top: 8, bottom: 4, containLabel: true },
+    tooltip: {
+      ...TOOLTIP,
+      trigger: "item",
+      formatter: (p) => {
+        const b = buckets.find((x) => x.name === p.name) || {};
+        return tipTitle(p.name) + (opts.tipRows ? opts.tipRows(b) : tipRow("调用次数", fmtInt(b.count)));
+      },
+    },
+    xAxis: {
+      type: "value",
+      axisLine: { show: false },
+      axisTick: { show: false },
+      axisLabel: { ...AXIS_LABEL, formatter: opts.axisFormatter || fmtCompact },
+      splitLine: { lineStyle: { color: PAL.grid, width: 1, type: "solid" } },
+    },
+    yAxis: {
+      type: "category",
+      inverse: true,
+      data: buckets.map((b) => b.name),
+      axisLine: { lineStyle: { color: PAL.axis, width: 1 } },
+      axisTick: { show: false },
+      axisLabel: { ...AXIS_LABEL, width: 116, overflow: "truncate" },
+    },
+    series: [{
+      type: "bar",
+      name: opts.seriesName || "调用次数",
+      barMaxWidth: 18,
+      cursor: "default",
+      itemStyle: { borderRadius: [0, 4, 4, 0] },
+      emphasis: opts.emphasisColor ? { itemStyle: { color: opts.emphasisColor } } : {},
+      label: {
+        show: true, position: "right", color: PAL.text2, fontSize: 12, fontFamily: FONT,
+        formatter: (p) => (opts.labelFormatter ? opts.labelFormatter(p) : fmtInt(p.value)),
+      },
+      data: buckets.map((b) => ({
+        value: getValue(b),
+        name: b.name,
+        itemStyle: { color: opts.colorOf ? opts.colorOf(b) : color },
+      })),
+    }],
+  });
+}
+
+/* 按小时分布：调用量画面积，失败数画红线，同一根计数轴。 */
+function renderHour(buckets) {
+  const c = getChart("chartHour");
+  if (!buckets.length) {
+    c.setOption(emptyOption("暂无数据"), { notMerge: true });
+    return;
+  }
+  const dates = new Set(buckets.map((b) => b.name.slice(0, 10)));
+  const oneDay = dates.size === 1;
+  const label = (v) => (oneDay ? v.slice(11) : v.slice(5));
+
+  c.setOption({
+    aria: { enabled: true },
+    animationDuration: 300,
+    grid: { left: 4, right: 16, top: 34, bottom: 4, containLabel: true },
+    legend: {
+      data: ["调用量", "失败"], top: 0, left: 0,
+      itemWidth: 14, itemHeight: 8, itemGap: 18,
+      textStyle: { color: PAL.text2, fontSize: 12, fontFamily: FONT },
+    },
+    tooltip: {
+      ...TOOLTIP,
+      trigger: "axis",
+      axisPointer: { type: "line", lineStyle: { color: PAL.axis, width: 1, type: "solid" } },
+      formatter: (ps) => {
+        if (!ps.length) return "";
+        const idx = ps[0].dataIndex;
+        const b = buckets[idx] || {};
+        return tipTitle(b.name)
+          + tipKey("调用量", fmtInt(b.count), PAL.s1)
+          + tipKey("失败", fmtInt(b.failed), PAL.critical)
+          + tipRow("成功", fmtInt(b.ok))
+          + tipRow("平均耗时", fmtMs(b.avg_latency_ms))
+          + tipRow("token", fmtTokens((b.input_tokens ?? 0) + (b.output_tokens ?? 0)));
+      },
+    },
+    xAxis: {
+      type: "category",
+      boundaryGap: false,
+      data: buckets.map((b) => b.name),
+      axisLine: { lineStyle: { color: PAL.axis, width: 1 } },
+      axisTick: { show: false },
+      axisLabel: { ...AXIS_LABEL, fontSize: 11, hideOverlap: true, formatter: label },
+    },
+    yAxis: {
+      type: "value",
+      axisLine: { show: false },
+      axisTick: { show: false },
+      axisLabel: { ...AXIS_LABEL, formatter: fmtCompact },
+      splitLine: { lineStyle: { color: PAL.grid, width: 1, type: "solid" } },
+    },
+    series: [
+      {
+        name: "调用量", type: "line",
+        showSymbol: buckets.length < 3, symbolSize: 8,
+        lineStyle: { width: 2, color: PAL.s1 },
+        itemStyle: { color: PAL.s1 },
+        areaStyle: { color: PAL.s1, opacity: 0.16 },
+        data: buckets.map((b) => b.count),
+      },
+      {
+        name: "失败", type: "line",
+        showSymbol: buckets.length < 3, symbolSize: 8,
+        lineStyle: { width: 2, color: PAL.critical },
+        itemStyle: { color: PAL.critical },
+        data: buckets.map((b) => b.failed),
+      },
+    ],
+  });
+}
+
+/* Token 构成：一根堆叠条，四段分类色，数值放在图例里。 */
+function renderToken(s) {
+  const c = getChart("chartToken");
+  const items = [
+    { name: "输入", value: s.input_tokens ?? 0, color: PAL.s1 },
+    { name: "输出", value: s.output_tokens ?? 0, color: PAL.s2 },
+    { name: "缓存读", value: s.cache_read_tokens ?? 0, color: PAL.s3 },
+    { name: "缓存写", value: s.cache_write_tokens ?? 0, color: PAL.s4 },
+  ];
+  const total = items.reduce((a, b) => a + b.value, 0);
+  if (!total) {
+    c.setOption(emptyOption("暂无 token 用量"), { notMerge: true });
+    return;
+  }
+  c.setOption({
+    aria: { enabled: true },
+    animationDuration: 300,
+    grid: { left: 0, right: 0, top: 2, bottom: 58 },
+    legend: {
+      bottom: 0, left: 0, itemWidth: 10, itemHeight: 10, itemGap: 14,
+      textStyle: { color: PAL.text2, fontSize: 12, fontFamily: FONT },
+      formatter: (name) => {
+        const it = items.find((x) => x.name === name);
+        return `${name}  ${fmtTokens(it.value)}（${pct(it.value, total)}）`;
+      },
+    },
+    tooltip: {
+      ...TOOLTIP,
+      trigger: "item",
+      formatter: (p) => tipTitle(p.name)
+        + tipRow("token", fmtTokens(p.value))
+        + tipRow("占比", pct(p.value, total)),
+    },
+    xAxis: { type: "value", show: false, min: 0, max: total },
+    yAxis: { type: "category", show: false, data: [""] },
+    series: items.map((it, i) => ({
+      name: it.name,
+      type: "bar",
+      stack: "token",
+      barWidth: "100%",
+      cursor: "default",
+      itemStyle: {
+        color: it.color,
+        borderColor: PAL.surface,
+        borderWidth: 1,
+        borderRadius: i === 0 ? [4, 0, 0, 4] : (i === items.length - 1 ? [0, 4, 4, 0] : 0),
+      },
+      data: [it.value],
+    })),
+  });
+}
+
+/* ===== 加载与渲染 ===== */
+async function load() {
+  const params = new URLSearchParams();
+  const range = $("range").value;
+  if (range === "custom") {
+    const day = $("day").value;
+    if (day) params.set("since", day);
+  } else if (range) {
+    params.set("since", range);
+  }
+  document.querySelector("main").classList.add("refreshing");
+  try {
+    const res = await fetch("/_ccproxy/api/stats?" + params.toString(), { cache: "no-store" });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const s = await res.json();
+    if (s.error) throw new Error(s.error);
+
+    renderKPI(s);
+    renderHour(s.by_hour || []);
+    renderToken(s);
+    renderDist("chartProvider", s.by_provider || [], {
+      color: PAL.s1, emphasisColor: lighten(PAL.s1, 0.16),
+      tipRows: (b) => tipRow("调用次数", fmtInt(b.count))
+        + tipRow("成功", fmtInt(b.ok))
+        + tipRow("失败", fmtInt(b.failed))
+        + tipRow("平均耗时", fmtMs(b.avg_latency_ms))
+        + tipRow("token", fmtTokens((b.input_tokens ?? 0) + (b.output_tokens ?? 0))),
+    });
+    renderDist("chartModel", s.by_model || [], {
+      color: PAL.s1, emphasisColor: lighten(PAL.s1, 0.16),
+      tipRows: (b) => tipRow("调用次数", fmtInt(b.count))
+        + tipRow("成功", fmtInt(b.ok))
+        + tipRow("失败", fmtInt(b.failed))
+        + tipRow("平均耗时", fmtMs(b.avg_latency_ms))
+        + tipRow("token", fmtTokens((b.input_tokens ?? 0) + (b.output_tokens ?? 0))),
+    });
+    renderDist("chartProtocol", s.by_protocol || [], {
+      color: PAL.s1, emphasisColor: lighten(PAL.s1, 0.16),
+      tipRows: (b) => tipRow("调用次数", fmtInt(b.count))
+        + tipRow("成功", fmtInt(b.ok))
+        + tipRow("失败", fmtInt(b.failed))
+        + tipRow("平均耗时", fmtMs(b.avg_latency_ms)),
+    });
+    renderDist("chartWindow", s.by_window || [], {
+      color: PAL.s1, emphasisColor: lighten(PAL.s1, 0.16),
+      tipRows: (b) => tipRow("调用次数", fmtInt(b.count))
+        + tipRow("成功", fmtInt(b.ok))
+        + tipRow("失败", fmtInt(b.failed))
+        + tipRow("平均耗时", fmtMs(b.avg_latency_ms)),
+    });
+    renderDist("chartStatus", s.by_status || [], {
+      colorOf: (b) => (Number(b.name) >= 400 ? PAL.critical : PAL.s1),
+      tipRows: (b) => tipRow("次数", fmtInt(b.count))
+        + tipRow("占比", pct(b.count, s.total))
+        + tipRow("平均耗时", fmtMs(b.avg_latency_ms)),
+    });
+    renderDist("chartLatency", s.by_protocol || [], {
+      color: PAL.s2, emphasisColor: lighten(PAL.s2, 0.16),
+      getValue: (b) => b.avg_latency_ms,
+      seriesName: "平均耗时",
+      labelFormatter: (p) => fmtMs(p.value),
+      axisFormatter: (v) => fmtMs(v),
+      tipRows: (b) => tipRow("平均耗时", fmtMs(b.avg_latency_ms))
+        + tipRow("调用次数", fmtInt(b.count))
+        + tipRow("失败", fmtInt(b.failed)),
+    });
+    renderDist("chartModelToken", s.by_model || [], {
+      color: PAL.s3, emphasisColor: lighten(PAL.s3, 0.16),
+      getValue: (b) => (b.input_tokens ?? 0) + (b.output_tokens ?? 0),
+      seriesName: "token",
+      labelFormatter: (p) => fmtTokens(p.value),
+      tipRows: (b) => tipRow("token", fmtTokens((b.input_tokens ?? 0) + (b.output_tokens ?? 0)))
+        + tipRow("调用次数", fmtInt(b.count))
+        + tipRow("输入", fmtTokens(b.input_tokens))
+        + tipRow("输出", fmtTokens(b.output_tokens)),
+    });
+    const failedProviders = (s.by_provider || []).filter((b) => b.failed > 0);
+    renderDist("chartFailure", failedProviders, {
+      color: PAL.critical, emphasisColor: lighten(PAL.critical, 0.16),
+      seriesName: "失败次数",
+      getValue: (b) => b.failed,
+      tipRows: (b) => tipRow("失败次数", fmtInt(b.failed))
+        + tipRow("该 provider 调用总数", fmtInt(b.count))
+        + tipRow("失败率", pct(b.failed, b.count)),
+    });
+
+    /* 表格视图：每张图都有等价的可读版本。 */
+    bucketTable($("tableHour"), s.by_hour || [], s.total);
+    renderTable($("tableToken"), [
+      { label: "项目" }, { label: "token", num: true }, { label: "占比", num: true },
+    ], [
+      { name: "输入", value: s.input_tokens ?? 0, color: PAL.s1 },
+      { name: "输出", value: s.output_tokens ?? 0, color: PAL.s2 },
+      { name: "缓存读", value: s.cache_read_tokens ?? 0, color: PAL.s3 },
+      { name: "缓存写", value: s.cache_write_tokens ?? 0, color: PAL.s4 },
+    ].map((it) => [
+      { html: `<span class="dot" style="background:${it.color}"></span>${esc(it.name)}` },
+      { html: fmtTokens(it.value), num: true },
+      { html: pct(it.value, s.total_tokens ?? 0), num: true },
+    ]));
+    renderTable($("tableStatus"), [
+      { label: "状态码" }, { label: "次数", num: true }, { label: "占比", num: true },
+      { label: "平均耗时", num: true },
+    ], (s.by_status || []).map((b) => [
+      { html: `<span class="dot" style="background:${Number(b.name) >= 400 ? PAL.critical : PAL.good}"></span>${esc(b.name)}` },
+      { html: fmtInt(b.count), num: true },
+      { html: pct(b.count, s.total), num: true },
+      { html: fmtMs(b.avg_latency_ms), num: true },
+    ]));
+    bucketTable($("tableProvider"), s.by_provider || [], s.total);
+    bucketTable($("tableModel"), s.by_model || [], s.total);
+    bucketTable($("tableProtocol"), s.by_protocol || [], s.total);
+    bucketTable($("tableWindow"), s.by_window || [], s.total);
+    renderTable($("tableLatency"), [
+      { label: "协议" }, { label: "平均耗时", num: true }, { label: "调用次数", num: true },
+    ], (s.by_protocol || []).map((b) => [
+      { html: esc(b.name) },
+      { html: fmtMs(b.avg_latency_ms), num: true },
+      { html: fmtInt(b.count), num: true },
+    ]));
+    renderTable($("tableModelToken"), [
+      { label: "模型" }, { label: "token", num: true }, { label: "调用次数", num: true },
+    ], (s.by_model || []).map((b) => [
+      { html: esc(b.name) },
+      { html: fmtTokens((b.input_tokens ?? 0) + (b.output_tokens ?? 0)), num: true },
+      { html: fmtInt(b.count), num: true },
+    ]));
+    renderTable($("tableFailure"), [
+      { label: "provider" }, { label: "失败次数", num: true }, { label: "失败率", num: true },
+    ], failedProviders.map((b) => [
+      { html: esc(b.name) },
+      { html: fmtInt(b.failed), num: true },
+      { html: pct(b.failed, b.count), num: true },
+    ]));
+
+    renderTable($("recent"), [
+      { label: "时间" }, { label: "Provider" }, { label: "模型" }, { label: "协议" },
+      { label: "路径" }, { label: "状态", num: true }, { label: "耗时", num: true },
+      { label: "输入", num: true }, { label: "输出", num: true }, { label: "字节", num: true },
+    ], (s.recent || []).map((c) => {
+      const ok = c.status >= 200 && c.status < 400;
+      return [
+        { html: fmtTime(c.ts) },
+        { html: esc(c.provider) },
+        { html: esc(c.model || "透传") },
+        { html: esc(c.protocol) },
+        { html: `<code>${esc(c.method)} ${esc(c.path)}</code>` },
+        { html: `<span class="dot" style="background:${ok ? PAL.good : PAL.critical}"></span>${c.status}`, num: true },
+        { html: fmtMs(c.latency_ms), num: true },
+        { html: fmtInt(c.input_tokens), num: true },
+        { html: fmtInt(c.output_tokens), num: true },
+        { html: fmtBytes(c.bytes), num: true },
+      ];
+    }));
+    $("recentHint").textContent = `最近 ${(s.recent || []).length} 条`;
+
+    const from = s.from ? fmtTime(s.from) : "-";
+    const to = s.to ? fmtTime(s.to) : "-";
+    $("foot").innerHTML = `时间范围 ${from} ~ ${to}`;
+    $("updated").textContent = "更新于 " + fmtTime(new Date().toISOString());
+  } catch (e) {
+    console.error(e);
+    $("tiles").innerHTML = `<div class="tile"><div class="label">加载失败</div><div class="value err">${esc(e.message)}</div></div>`;
+  } finally {
+    document.querySelector("main").classList.remove("refreshing");
+  }
+}
+
+/* ===== 模型切换 ===== */
+function renderModels(s) {
+  const sel = $("modelSel");
+  const cur = s.current || "";
+  let html = `<option value="">按时段自动路由</option>`;
+  (s.models || []).forEach((m) => {
+    const label = m.upstream_model ? `${m.name} → ${m.upstream_model}` : m.name;
+    html += `<option value="${esc(m.name)}">${esc(label)}（${esc(m.provider)}）</option>`;
+  });
+  sel.innerHTML = html;
+  sel.value = cur;
+  sel.disabled = false;
+
+  const win = s.window || {};
+  if (cur) {
+    $("routeInfo").innerHTML = `当前路由：<b>默认模型 ${esc(cur)}</b> —— auto 请求直连该模型，客户端显式写死的模型名不受影响。切换会写进 config.json。`;
+  } else {
+    $("routeInfo").innerHTML = `当前路由：<b>按时段自动路由</b> → ${esc(win.name || "空闲")}（${esc(win.provider || "-")}）。可在上面选择模型，改写 config.json 后 auto 请求立即直连。`;
+  }
+}
+
+async function loadModels() {
+  const sel = $("modelSel");
+  try {
+    const res = await fetch("/_ccproxy/api/models", { cache: "no-store" });
+    const s = await res.json();
+    if (s.error) throw new Error(s.error);
+    renderModels(s);
+  } catch (e) {
+    sel.disabled = true;
+    sel.innerHTML = `<option value="">模型列表不可用</option>`;
+    $("routeInfo").textContent = "模型列表不可用：" + e.message;
+  }
+}
+
+async function switchModel(name) {
+  const sel = $("modelSel");
+  sel.disabled = true;
+  try {
+    const res = await fetch("/_ccproxy/api/model", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ model: name }),
+    });
+    const s = await res.json();
+    if (!res.ok || s.error) throw new Error(s.error || ("HTTP " + res.status));
+    renderModels(s);
+    toast(name ? `已切换到 ${name}，已写入 config.json` : "已恢复按时段自动路由");
+    load();
+  } catch (e) {
+    toast("切换失败：" + e.message, true);
+    loadModels();
+  } finally {
+    sel.disabled = false;
+  }
+}
+
+/* ===== 交互 ===== */
+let timer = null;
+function schedule() {
+  if (timer) clearInterval(timer);
+  if ($("auto").checked) timer = setInterval(load, 5000);
+}
+
+$("refresh").addEventListener("click", load);
+$("auto").addEventListener("change", schedule);
+$("range").addEventListener("change", () => {
+  const custom = $("range").value === "custom";
+  $("day").hidden = !custom;
+  if (!custom) load();
+});
+$("day").addEventListener("change", load);
+$("modelSel").addEventListener("change", (e) => switchModel(e.target.value));
+
+/* 图 / 表 切换：表格是图表的等价可读版本。 */
+document.querySelectorAll(".view-toggle").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const chartEl = $(btn.dataset.chart);
+    const tableEl = $(btn.dataset.table);
+    const showTable = tableEl.hidden;
+    tableEl.hidden = !showTable;
+    chartEl.hidden = showTable;
+    btn.textContent = showTable ? "图表" : "表格";
+    btn.setAttribute("aria-pressed", String(showTable));
+    if (!showTable) getChart(btn.dataset.chart).resize();
+  });
+});
+
+window.addEventListener("resize", () => {
+  charts.forEach((c) => c.resize());
+});
+
+if (!window.echarts) {
+  document.querySelector("main").innerHTML =
+    `<div class="card full"><div class="label">图表库加载失败</div><div class="value err">/_ccproxy/echarts.min.js 不可用</div></div>`;
+} else {
+  loadModels();
+  load();
+  schedule();
+}
+</script>
+</body>
+</html>
