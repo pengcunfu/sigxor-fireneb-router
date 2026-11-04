@@ -6,6 +6,7 @@ import (
 	_ "embed"
 	"os/exec"
 	"runtime"
+	"syscall"
 
 	"ccproxy/internal/brand"
 	"ccproxy/internal/daemon"
@@ -59,7 +60,7 @@ func onReady(opts Options) {
 		if url == "" {
 			return
 		}
-		_ = openBrowser(url)
+		_ = OpenBrowser(url)
 	}
 
 	// 左键单击直接打开面板。
@@ -100,8 +101,16 @@ func onReady(opts Options) {
 	})
 }
 
-// openBrowser 用系统默认浏览器打开 URL。
-func openBrowser(url string) error {
-	// rundll32 比 start 更稳，不会多出一个 cmd 窗口。
-	return exec.Command("rundll32", "url.dll,FileProtocolHandler", url).Start()
+// OpenBrowser 用系统默认浏览器打开 URL。
+// rundll32 比 cmd start 更稳；再加 CREATE_NO_WINDOW，避免偶发闪黑窗。
+func OpenBrowser(url string) error {
+	if url == "" {
+		return nil
+	}
+	cmd := exec.Command("rundll32", "url.dll,FileProtocolHandler", url)
+	cmd.SysProcAttr = &syscall.SysProcAttr{
+		HideWindow:    true,
+		CreationFlags: 0x08000000, // CREATE_NO_WINDOW
+	}
+	return cmd.Start()
 }

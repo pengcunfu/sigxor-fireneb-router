@@ -291,7 +291,7 @@ fireneb-router config codex set model auto
 ## 运行、后台、托盘与开机自启
 
 ```bat
-dist\fireneb-router.exe           :: 双击即可：无控制台、托盘后台、最多一个实例
+dist\fireneb-router.exe           :: 双击即可：无黑窗、打开面板、托盘后台、最多一个实例
 dist\fireneb-router.exe run       :: 终端前台运行（保留控制台日志；已在运行则报错）
 dist\fireneb-router.exe start     :: 显式后台启动（无控制台窗口；已在运行则拒绝）
 dist\fireneb-router.exe status    :: 状态 + 当前时段 + 开机自启状态
@@ -304,7 +304,7 @@ dist\fireneb-router.exe web       :: 独立统计面板
 dist\fireneb-router.exe version   :: 版本号
 ```
 
-Windows 下双击或 `run` / `start` 会在系统托盘显示图标；再次双击若已在运行则直接退出，不会起第二个进程。可执行文件是桌面子系统（无控制台黑框），资源里带 exe 图标；托盘图标同为平面几何标（深蓝节点 + 橙黄火焰）。改图标后执行：
+Windows 下双击会以后台托盘方式启动并打开浏览器面板（无控制台黑框）；再次双击若已在运行则只打开面板，不会起第二个进程。`run` / `start` 同样会显示托盘图标。可执行文件是桌面子系统，资源里带 exe 图标；托盘图标同为平面几何标（深蓝节点 + 橙黄火焰）。改图标后执行：
 
 ```bat
 go run scripts/gen_tray_icon.go

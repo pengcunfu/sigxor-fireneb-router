@@ -15,6 +15,12 @@ import (
 	"golang.org/x/sys/windows/registry"
 )
 
+func schtasks(args ...string) *exec.Cmd {
+	cmd := exec.Command("schtasks", args...)
+	cmd.SysProcAttr = hideConsoleAttr()
+	return cmd
+}
+
 // autostartCommand 生成开机自启要执行的命令行。
 // 用 start 而不是 run：start 会再拉起无窗口子进程，登录时不会闪控制台。
 func autostartCommand(cfgPath string) (string, error) {
@@ -53,7 +59,7 @@ func autostartRegistryEnabled() bool {
 }
 
 func autostartTaskInstalled() bool {
-	return exec.Command("schtasks", "/Query", "/TN", brand.LegacyAutostartTask).Run() == nil
+	return schtasks("/Query", "/TN", brand.LegacyAutostartTask).Run() == nil
 }
 
 // Install 注册当前用户开机自启（登录后启动，无需管理员）。
@@ -75,7 +81,7 @@ func Install(cfgPath string) error {
 	_ = k.DeleteValue(brand.LegacyAutostartRun)
 
 	if autostartTaskInstalled() {
-		if out, err := exec.Command("schtasks", "/Delete", "/TN", brand.LegacyAutostartTask, "/F").CombinedOutput(); err != nil {
+		if out, err := schtasks("/Delete", "/TN", brand.LegacyAutostartTask, "/F").CombinedOutput(); err != nil {
 			fmt.Printf("警告: 旧版计划任务 %s 仍在，删除失败（可忽略或手动删）: %v\n  %s\n",
 				brand.LegacyAutostartTask, err, windowsToolOutput(out))
 		} else {
@@ -106,7 +112,7 @@ func Uninstall(_ string) error {
 	}
 
 	if autostartTaskInstalled() {
-		out, err := exec.Command("schtasks", "/Delete", "/TN", brand.LegacyAutostartTask, "/F").CombinedOutput()
+		out, err := schtasks("/Delete", "/TN", brand.LegacyAutostartTask, "/F").CombinedOutput()
 		if err != nil {
 			return fmt.Errorf("删除旧版计划任务失败（可能需要管理员权限）: %v\nschtasks 输出: %s", err, windowsToolOutput(out))
 		}

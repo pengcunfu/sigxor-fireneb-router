@@ -6,7 +6,8 @@
 
 ### 功能
 
-- Windows 双击启动不再弹出控制台：独占控制台时自动隐藏并按后台托盘运行；同一配置最多一个实例（再次双击静默退出）
+- Windows 双击启动：无控制台黑窗、后台托盘运行，并自动打开浏览器统计面板；同一配置最多一个实例（再次双击只打开面板）
+- 进程存活检测改为 Windows API（不再调 tasklist），避免 GUI 启动时闪一下黑窗；taskkill/schtasks/开浏览器也带 CREATE_NO_WINDOW
 - Windows 可执行文件改为桌面子系统（`-H windowsgui`），并嵌入 exe 图标与版本信息；终端里仍可通过挂接父控制台使用 CLI
 - 托盘图标改为平面几何标（深蓝节点圆 + 橙黄火焰），与面板配色一致；可用 `go run scripts/gen_tray_icon.go` 后 `go generate ./cmd/ccproxy` 重新生成
 - 项目更名为 **Fireneb Router**：可执行文件 `fireneb-router`、面板/托盘品牌、启动器与发布包一并更名；旧 `ccproxy` 开机自启项与 pid 文件仍兼容识别

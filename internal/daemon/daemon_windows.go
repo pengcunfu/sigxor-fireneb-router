@@ -16,35 +16,62 @@ import (
 	"ccproxy/internal/brand"
 	"ccproxy/internal/config"
 	"ccproxy/internal/logx"
+
+	"golang.org/x/sys/windows"
 )
 
 const (
 	createNewProcessGroup = 0x00000200
 	createNoWindow        = 0x08000000
+	stillActive           = 259 // STILL_ACTIVE
 )
 
-// ProcessAlive 用 tasklist 判断进程是否存活。
-// 不用 os.FindProcess/Signal(0)：Windows 上 Signal(0) 不受支持，
-// 且普通用户查询 SYSTEM 进程会因权限被拒绝。
+// hideConsoleAttr 避免 GUI 进程拉起 taskkill/schtasks 等控制台子进程时闪黑窗。
+func hideConsoleAttr() *syscall.SysProcAttr {
+	return &syscall.SysProcAttr{
+		HideWindow:    true,
+		CreationFlags: createNoWindow,
+	}
+}
+
+// ProcessAlive 用 OpenProcess 判断进程是否存活。
+// 不用 tasklist：控制台子系统子进程会在桌面程序里闪一下黑窗。
+// 不用 os.FindProcess/Signal(0)：Windows 上 Signal(0) 不受支持。
 func ProcessAlive(info PIDInfo) bool {
 	if info.PID <= 0 {
 		return false
 	}
-	out, err := exec.Command("tasklist", "/FI", fmt.Sprintf("PID eq %d", info.PID), "/NH", "/FO", "CSV").Output()
+	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(info.PID))
 	if err != nil {
 		return false
 	}
-	needle := `"` + strconv.Itoa(info.PID) + `"`
-	name := strings.ToLower(filepath.Base(info.Exe))
-	for line := range strings.SplitSeq(string(out), "\n") {
-		if !strings.Contains(line, needle) {
-			continue
-		}
-		if info.Exe == "" || strings.Contains(strings.ToLower(line), name) {
-			return true
-		}
+	defer windows.CloseHandle(h)
+
+	var code uint32
+	if err := windows.GetExitCodeProcess(h, &code); err != nil || code != stillActive {
+		return false
 	}
-	return false
+	if info.Exe == "" {
+		return true
+	}
+	path, err := processImagePath(h)
+	if err != nil {
+		// 进程在、但读不到镜像路径时仍视为存活（权限受限等）。
+		return true
+	}
+	want := filepath.Clean(info.Exe)
+	got := filepath.Clean(path)
+	return strings.EqualFold(want, got) ||
+		strings.EqualFold(filepath.Base(want), filepath.Base(got))
+}
+
+func processImagePath(h windows.Handle) (string, error) {
+	var buf [windows.MAX_PATH + 1]uint16
+	size := uint32(len(buf))
+	if err := windows.QueryFullProcessImageName(h, 0, &buf[0], &size); err != nil {
+		return "", err
+	}
+	return windows.UTF16ToString(buf[:size]), nil
 }
 
 // Start 在后台启动代理并写入 pid 文件。
@@ -132,7 +159,9 @@ func Stop(cfgPath string) error {
 		}
 	}
 	if !killed {
-		out, kerr := exec.Command("taskkill", "/PID", strconv.Itoa(info.PID), "/F").CombinedOutput()
+		cmd := exec.Command("taskkill", "/PID", strconv.Itoa(info.PID), "/F")
+		cmd.SysProcAttr = hideConsoleAttr()
+		out, kerr := cmd.CombinedOutput()
 		if kerr != nil {
 			return fmt.Errorf("结束进程 PID %d 失败（可能需要管理员权限；若由开机任务以 SYSTEM 启动，请用管理员终端执行）: %s", info.PID, windowsToolOutput(out))
 		}

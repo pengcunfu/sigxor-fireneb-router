@@ -148,7 +148,7 @@ func printUsage() {
   %s [命令] [-c 配置文件]
 
 命令:
-  run         运行代理（默认命令；Windows 双击无控制台、单实例；终端里仍前台输出）
+  run         运行代理（默认命令；Windows 双击无黑窗、开面板、单实例；终端里仍前台输出）
   start       后台启动（无控制台窗口；已在运行则拒绝）
   stop        停止后台进程
   status      查看运行状态、当前时段与开机自启状态
@@ -170,9 +170,12 @@ func printUsage() {
 }
 
 func cmdRun(cfgPath string, guiLaunch bool) error {
-	// 单实例：已有存活进程时，双击静默退出；终端里给出明确错误。
+	// 单实例：已有存活进程时，双击打开浏览器面板后退出；终端里给出明确错误。
 	if info, ok := daemon.LivingInstance(cfgPath); ok {
 		if guiLaunch {
+			if cfg, err := config.LoadConfig(cfgPath); err == nil {
+				_ = tray.OpenBrowser(tray.DashboardURL(cfg.Listen, web.Prefix))
+			}
 			return nil
 		}
 		return fmt.Errorf("%s 已在运行 (PID %d)，请先 stop 或使用托盘退出", brand.Name, info.PID)
@@ -263,6 +266,11 @@ func cmdRun(cfgPath string, guiLaunch bool) error {
 	go func() {
 		errCh <- srv.ListenAndServe()
 	}()
+
+	// 双击启动：服务就绪后自动打开浏览器面板（无控制台黑框）。
+	if guiLaunch {
+		go tray.OpenDashboardWhenReady(cfg.Listen, web.Prefix)
+	}
 
 	// Windows：托盘左键打开面板，右键菜单可开关开机自启 / 退出。
 	if tray.Enabled() {
