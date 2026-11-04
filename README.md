@@ -57,8 +57,9 @@ scripts\build.cmd v0.1.0
 
 ```
 fireneb-router/
-├── cmd/ccproxy/          命令行入口：main、子命令、参数解析、版本号
+├── cmd/ccproxy/          命令行入口（源码目录名历史保留；产物为 fireneb-router）
 ├── internal/
+│   ├── brand/            产品名与标识常量
 │   ├── config/           配置结构、加载校验、热重载、选路
 │   ├── confedit/         保序 JSON / 行级 TOML 编辑器
 │   ├── daemon/           后台进程、pid 文件、开机自启
@@ -72,7 +73,7 @@ fireneb-router/
 └── dist/                 构建产物（不入库）
 ```
 
-依赖是单向的：`cmd` → 其余包，`proxy` → `config` / `stats` / `logx` / `web`，`web` → `config` / `stats`，`tray` → `daemon`。`config`、`confedit`、`stats`、`logx` 不依赖项目内的其他包。
+依赖是单向的：`cmd` → 其余包，`proxy` → `config` / `stats` / `logx` / `web`，`web` → `config` / `stats`，`tray` → `daemon` / `brand`，`config` / `daemon` → `brand`。`brand`、`confedit`、`stats`、`logx` 不依赖项目内的其他包。
 
 ## 配置
 

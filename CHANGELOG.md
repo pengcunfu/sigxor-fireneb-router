@@ -21,7 +21,7 @@
 
 ### 内部
 
-- 源码按职责拆包：`cmd/ccproxy` 放入口，`internal/` 下分 `config`、`confedit`、`daemon`、`logx`、`proxy`、`stats`、`web` 七个包，依赖单向
+- 源码按职责拆包：`cmd/ccproxy` 放入口，`internal/` 下分各包，依赖单向
 - 新增 Makefile（`make build` / `make dist` / `make clean`），构建脚本与客户端启动器移到 `scripts/`
 - ECharts 定制构建随二进制内嵌（`internal/web/assets/echarts.min.js`，约 547 KiB），面板不依赖外网 CDN；打包入口是同目录的 `echarts.entry.js`，重建命令见 README 的「Web 面板」
 
