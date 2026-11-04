@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -14,6 +15,7 @@ import (
 	"ccproxy/internal/logx"
 	"ccproxy/internal/proxy"
 	"ccproxy/internal/stats"
+	"ccproxy/internal/tray"
 	"ccproxy/internal/web"
 )
 
@@ -137,8 +139,8 @@ func printUsage() {
   start       后台启动
   stop        停止后台进程
   status      查看运行状态、当前时段与开机自启状态
-  install     注册开机自启任务（需管理员权限）
-  uninstall   移除开机自启任务（需管理员权限）
+  install     开启开机自启（当前用户登录启动，无需管理员；托盘里也可开关）
+  uninstall   关闭开机自启
   gen-config  生成配置模板 config.json（不覆盖已有文件）
   stats       查看模型调用统计（--json 输出 JSON，--since 过滤，--clear 清空）
   config      查看/修改 Claude Code 与 Codex 的全局配置
@@ -150,7 +152,7 @@ func printUsage() {
   -h, --help            显示本帮助
 
 统计面板:
-  代理运行时访问 http://127.0.0.1:4169/_ccproxy/
+  代理运行时托盘图标左键单击即可打开；或访问 http://127.0.0.1:4169/
 `)
 }
 
@@ -169,8 +171,8 @@ func cmdRun(cfgPath string) error {
 	}
 	defer rec.Close()
 
-	// 统计面板挂在 /_ccproxy/ 下，与代理共用同一个监听地址。
-	// 面板改默认模型时通过 holder 换掉内存里的配置，代理立刻生效。
+	// 统计面板挂在 /dashboard/ 下，与代理共用同一个监听地址。
+	// 面板改配置时通过 holder 换掉内存里的配置，代理立刻生效。
 	holder := config.NewConfigHolder(cfgPath, cfg)
 	dash, err := web.NewHandler(cfg.StatsFile, web.WithConfig(holder))
 	if err != nil {
@@ -233,7 +235,38 @@ func cmdRun(cfgPath string) error {
 		lg.Printf("直连模型 %s → %s", name, target)
 	}
 
-	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- srv.ListenAndServe()
+	}()
+
+	// Windows：托盘左键打开面板，右键菜单可开关开机自启 / 退出。
+	if tray.Enabled() {
+		listen := cfg.Listen
+		tray.Run(tray.Options{
+			Tooltip: "ccproxy · " + listen,
+			CfgPath: cfgPath,
+			DashboardURL: func() string {
+				if c := holder.Get(); c != nil && c.Listen != "" {
+					return tray.DashboardURL(c.Listen, web.Prefix)
+				}
+				return tray.DashboardURL(listen, web.Prefix)
+			},
+			OnExit: func() {
+				ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+				defer cancel()
+				_ = srv.Shutdown(ctx)
+			},
+		})
+		err := <-errCh
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+			return err
+		}
+		return nil
+	}
+
+	err = <-errCh
+	if err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
 	return nil

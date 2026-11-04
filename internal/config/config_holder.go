@@ -1,6 +1,7 @@
 package config
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -98,6 +99,72 @@ func configModTime(path string) time.Time {
 		return time.Time{}
 	}
 	return st.ModTime()
+}
+
+// Raw 返回配置文件的磁盘原文。面板编辑要用原文，避免把
+// 已解析成绝对路径的 log_file / stats_file 写回文件。
+func (h *ConfigHolder) Raw() ([]byte, error) {
+	return os.ReadFile(h.path)
+}
+
+// Replace 用一整份 JSON 覆盖配置文件并立即生效。
+//
+// 写入前先备份，写入后 LoadConfig 校验；校验失败则还原旧文件。
+// 返回需要重启才能生效的字段名（listen / log_file / stats_file）。
+func (h *ConfigHolder) Replace(data []byte) (restart []string, err error) {
+	if !json.Valid(data) {
+		return nil, fmt.Errorf("请求体不是合法 JSON")
+	}
+
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	oldRaw, err := os.ReadFile(h.path)
+	if err != nil {
+		return nil, fmt.Errorf("读取配置文件失败: %w", err)
+	}
+	oldCfg := h.cfg
+
+	// 规范化缩进，末尾补换行，跟 gen-config / 保序编辑器风格一致。
+	var pretty bytes.Buffer
+	if err := json.Indent(&pretty, data, "", "  "); err != nil {
+		return nil, fmt.Errorf("格式化配置失败: %w", err)
+	}
+	out := append(pretty.Bytes(), '\n')
+
+	_ = os.WriteFile(h.path+".bak", oldRaw, 0o644)
+	if err := confedit.WriteFileAtomic(h.path, out); err != nil {
+		return nil, fmt.Errorf("写入配置文件失败: %w", err)
+	}
+
+	newCfg, err := LoadConfig(h.path)
+	if err != nil {
+		_ = confedit.WriteFileAtomic(h.path, oldRaw)
+		return nil, fmt.Errorf("配置校验失败，已还原: %w", err)
+	}
+
+	restart = restartRequired(oldCfg, newCfg)
+	h.cfg = newCfg
+	h.mod = configModTime(h.path)
+	return restart, nil
+}
+
+// restartRequired 对比新旧配置，列出改了但进程内无法热切换的字段。
+func restartRequired(old, neu *Config) []string {
+	if old == nil || neu == nil {
+		return nil
+	}
+	var out []string
+	if old.Listen != neu.Listen {
+		out = append(out, "listen")
+	}
+	if old.LogFile != neu.LogFile {
+		out = append(out, "log_file")
+	}
+	if old.StatsFile != neu.StatsFile {
+		out = append(out, "stats_file")
+	}
+	return out
 }
 
 // SetDefaultModel 切换全局默认模型：写进配置文件并立即生效。

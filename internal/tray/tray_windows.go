@@ -1,0 +1,106 @@
+//go:build windows
+
+package tray
+
+import (
+	_ "embed"
+	"os/exec"
+	"runtime"
+
+	"ccproxy/internal/daemon"
+
+	"github.com/energye/systray"
+)
+
+//go:embed icon.ico
+var iconData []byte
+
+// Options 控制托盘行为。
+type Options struct {
+	// Tooltip 是鼠标悬停提示。
+	Tooltip string
+	// DashboardURL 返回当前面板地址（listen 可能被热改，但实际仍要重启才换端口）。
+	DashboardURL func() string
+	// CfgPath 用于切换开机自启。
+	CfgPath string
+	// OnExit 在托盘退出时调用（用于关闭 HTTP 服务）。
+	OnExit func()
+}
+
+// Enabled 表示当前平台支持托盘。
+func Enabled() bool { return true }
+
+// Run 显示托盘图标并阻塞，直到用户选择退出。
+// 必须在主 goroutine 调用（systray 会锁住 OS 线程）。
+func Run(opts Options) {
+	runtime.LockOSThread()
+	systray.Run(func() { onReady(opts) }, func() {
+		if opts.OnExit != nil {
+			opts.OnExit()
+		}
+	})
+}
+
+func onReady(opts Options) {
+	systray.SetIcon(iconData)
+	systray.SetTitle("ccproxy")
+	tip := opts.Tooltip
+	if tip == "" {
+		tip = "ccproxy"
+	}
+	systray.SetTooltip(tip)
+
+	openPanel := func() {
+		url := ""
+		if opts.DashboardURL != nil {
+			url = opts.DashboardURL()
+		}
+		if url == "" {
+			return
+		}
+		_ = openBrowser(url)
+	}
+
+	// 左键单击直接打开面板。
+	systray.SetOnClick(func(menu systray.IMenu) {
+		openPanel()
+	})
+	// 右键弹出菜单。
+	systray.SetOnRClick(func(menu systray.IMenu) {
+		_ = menu.ShowMenu()
+	})
+
+	mOpen := systray.AddMenuItem("打开面板", "在浏览器中打开统计与设置面板")
+	mOpen.Click(openPanel)
+
+	mAuto := systray.AddMenuItemCheckbox("开机自启动", "登录 Windows 后自动启动 ccproxy", daemon.AutostartEnabled())
+	mAuto.Click(func() {
+		if daemon.AutostartEnabled() {
+			if err := daemon.Uninstall(opts.CfgPath); err != nil {
+				systray.SetTooltip("取消开机自启失败: " + err.Error())
+				return
+			}
+			mAuto.Uncheck()
+			systray.SetTooltip(tip + " · 已取消开机自启")
+			return
+		}
+		if err := daemon.Install(opts.CfgPath); err != nil {
+			systray.SetTooltip("开启开机自启失败: " + err.Error())
+			return
+		}
+		mAuto.Check()
+		systray.SetTooltip(tip + " · 已开启开机自启")
+	})
+
+	systray.AddSeparator()
+	mQuit := systray.AddMenuItem("退出", "停止代理并退出")
+	mQuit.Click(func() {
+		systray.Quit()
+	})
+}
+
+// openBrowser 用系统默认浏览器打开 URL。
+func openBrowser(url string) error {
+	// rundll32 比 start 更稳，不会多出一个 cmd 窗口。
+	return exec.Command("rundll32", "url.dll,FileProtocolHandler", url).Start()
+}

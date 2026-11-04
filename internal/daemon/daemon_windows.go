@@ -206,10 +206,14 @@ func Status(cfgPath string) error {
 		fmt.Printf("后台进程: 未运行\n")
 	}
 
-	if autostartInstalled() {
-		fmt.Printf("开机自启: 已安装（任务计划: %s）\n", autostartTaskName)
+	if AutostartEnabled() {
+		if autostartRegistryEnabled() {
+			fmt.Printf("开机自启: 已开启（当前用户登录启动）\n")
+		} else {
+			fmt.Printf("开机自启: 已开启（旧版计划任务 %s，建议重新 install 迁移）\n", autostartTaskName)
+		}
 	} else {
-		fmt.Printf("开机自启: 未安装\n")
+		fmt.Printf("开机自启: 未开启\n")
 	}
 	return nil
 }

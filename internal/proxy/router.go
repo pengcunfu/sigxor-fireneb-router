@@ -186,10 +186,15 @@ func NewProxy(baseCfg *config.Config, lg *logx.Logger, opts ...ProxyOption) http
 	}
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// 统计面板挂在固定前缀下，走独立 handler，不参与协议识别。
-		if o.dash != nil && web.HandlesPath(r.URL.Path) {
-			o.dash.ServeHTTP(w, r)
-			return
+		// 根路径跳转面板、旧 /_ccproxy 前缀 301；面板本身挂在 /dashboard/。
+		if o.dash != nil {
+			if web.MaybeRedirect(w, r) {
+				return
+			}
+			if web.HandlesPath(r.URL.Path) {
+				o.dash.ServeHTTP(w, r)
+				return
+			}
 		}
 		// 浏览器自动请求的图标，不是模型调用，直接挡掉以免污染统计。
 		if r.URL.Path == "/favicon.ico" {

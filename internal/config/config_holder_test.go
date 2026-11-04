@@ -41,4 +41,62 @@ func TestConfigHolderReloadsOnExternalChange(t *testing.T) {
 	}
 }
 
-// TestDashboardModelAPI 验证面板能列出模型并切换默认模型。
+func TestConfigHolderReplace(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.json")
+	base := `{
+  "listen": "127.0.0.1:4169",
+  "log_file": "ccproxy.log",
+  "stats_file": "calls.jsonl",
+  "default_provider": "deepseek",
+  "models": { "deepseek-flash": "deepseek" },
+  "providers": { "deepseek": { "base_url": "https://api.deepseek.com", "model": "deepseek-flash" } },
+  "windows": []
+}`
+	if err := os.WriteFile(cfgPath, []byte(base), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := LoadConfig(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	holder := NewConfigHolder(cfgPath, cfg)
+
+	next := `{
+  "listen": "127.0.0.1:4170",
+  "log_file": "ccproxy.log",
+  "stats_file": "calls.jsonl",
+  "default_provider": "deepseek",
+  "default_model": "deepseek-flash",
+  "models": { "deepseek-flash": { "provider": "deepseek" } },
+  "providers": { "deepseek": { "base_url": "https://api.deepseek.com", "model": "deepseek-flash", "api_key": "sk-x" } },
+  "windows": [{ "name": "晚", "start": "18:00", "end": "22:00", "provider": "deepseek" }]
+}`
+	restart, err := holder.Replace([]byte(next))
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundListen := false
+	for _, k := range restart {
+		if k == "listen" {
+			foundListen = true
+		}
+	}
+	if !foundListen {
+		t.Errorf("restart = %v, want 含 listen", restart)
+	}
+	if holder.Get().DefaultModel != "deepseek-flash" {
+		t.Errorf("default_model = %q", holder.Get().DefaultModel)
+	}
+	if len(holder.Get().Windows) != 1 {
+		t.Errorf("windows = %d", len(holder.Get().Windows))
+	}
+
+	_, err = holder.Replace([]byte(`{"default_provider":"x","providers":{},"windows":[]}`))
+	if err == nil {
+		t.Fatal("非法配置应该失败")
+	}
+	if holder.Get().DefaultModel != "deepseek-flash" {
+		t.Errorf("失败后内存被污染")
+	}
+}

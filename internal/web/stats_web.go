@@ -4,6 +4,7 @@ import (
 	"embed"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"strconv"
@@ -15,14 +16,43 @@ import (
 )
 
 // Prefix 是统计面板在代理上的挂载前缀。
-const Prefix = "/_ccproxy/"
+const Prefix = "/dashboard/"
+
+// legacyPrefix 是旧面板前缀，访问时 301 到 Prefix。
+const legacyPrefix = "/_ccproxy"
 
 //go:embed assets/index.html assets/echarts.min.js
 var assetsFS embed.FS
 
-// HandlesPath 判断请求是否属于统计面板。
+// HandlesPath 判断请求是否属于统计面板（不含根路径与旧前缀跳转）。
 func HandlesPath(path string) bool {
 	return path == strings.TrimSuffix(Prefix, "/") || strings.HasPrefix(path, Prefix)
+}
+
+// MaybeRedirect 处理根路径跳转到面板，以及旧 /_ccproxy 前缀的永久重定向。
+// 返回 true 表示已经写完响应，调用方不要再继续处理。
+func MaybeRedirect(w http.ResponseWriter, r *http.Request) bool {
+	path := r.URL.Path
+	if path == "" || path == "/" {
+		if r.Method == http.MethodGet || r.Method == http.MethodHead {
+			http.Redirect(w, r, Prefix, http.StatusFound)
+			return true
+		}
+		return false
+	}
+	if path == legacyPrefix || strings.HasPrefix(path, legacyPrefix+"/") {
+		rest := strings.TrimPrefix(path, legacyPrefix)
+		if rest == "" {
+			rest = "/"
+		}
+		target := strings.TrimSuffix(Prefix, "/") + rest
+		if q := r.URL.RawQuery; q != "" {
+			target += "?" + q
+		}
+		http.Redirect(w, r, target, http.StatusMovedPermanently)
+		return true
+	}
+	return false
 }
 
 // dashOption 用于给统计面板注入可选能力。
@@ -33,7 +63,7 @@ type dashOptions struct {
 	holder *config.ConfigHolder
 }
 
-// WithConfig 让面板能读写模型选择（读列表、切默认模型）。
+// WithConfig 让面板能读写模型选择与完整配置。
 func WithConfig(h *config.ConfigHolder) dashOption {
 	return func(o *dashOptions) { o.holder = h }
 }
@@ -62,11 +92,11 @@ func NewHandler(statsPath string, opts ...dashOption) (http.Handler, error) {
 
 	mux := http.NewServeMux()
 
-	mux.HandleFunc("GET /_ccproxy/api/health", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /dashboard/api/health", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 	})
 
-	mux.HandleFunc("GET /_ccproxy/api/models", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /dashboard/api/models", func(w http.ResponseWriter, r *http.Request) {
 		cfg := o.currentConfig()
 		if cfg == nil {
 			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "配置未加载"})
@@ -75,7 +105,7 @@ func NewHandler(statsPath string, opts ...dashOption) (http.Handler, error) {
 		writeJSON(w, http.StatusOK, buildModelState(cfg))
 	})
 
-	mux.HandleFunc("POST /_ccproxy/api/model", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /dashboard/api/model", func(w http.ResponseWriter, r *http.Request) {
 		// 切换模型会改写 config.json，只允许本机操作。
 		if !isLoopbackRequest(r) {
 			writeJSON(w, http.StatusForbidden, map[string]any{"error": "只允许本机切换模型"})
@@ -99,8 +129,56 @@ func NewHandler(statsPath string, opts ...dashOption) (http.Handler, error) {
 		writeJSON(w, http.StatusOK, buildModelState(o.holder.Get()))
 	})
 
-	mux.HandleFunc("GET /_ccproxy/api/stats", func(w http.ResponseWriter, r *http.Request) {
-		records, err := stats.ReadCallRecords(statsPath)
+	mux.HandleFunc("GET /dashboard/api/config", func(w http.ResponseWriter, r *http.Request) {
+		if o.holder == nil {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "配置未加载"})
+			return
+		}
+		raw, err := o.holder.Raw()
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "读取配置失败: " + err.Error()})
+			return
+		}
+		var v any
+		if err := json.Unmarshal(raw, &v); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "解析配置失败: " + err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, v)
+	})
+
+	mux.HandleFunc("PUT /dashboard/api/config", func(w http.ResponseWriter, r *http.Request) {
+		if !isLoopbackRequest(r) {
+			writeJSON(w, http.StatusForbidden, map[string]any{"error": "只允许本机修改配置"})
+			return
+		}
+		if o.holder == nil {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "配置未加载"})
+			return
+		}
+		body, err := io.ReadAll(io.LimitReader(r.Body, 4<<20))
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "读取请求体失败: " + err.Error()})
+			return
+		}
+		restart, err := o.holder.Replace(body)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":               true,
+			"restart_required": restart,
+			"models":           buildModelState(o.holder.Get()),
+		})
+	})
+
+	mux.HandleFunc("GET /dashboard/api/stats", func(w http.ResponseWriter, r *http.Request) {
+		path := statsPath
+		if cfg := o.currentConfig(); cfg != nil && strings.TrimSpace(cfg.StatsFile) != "" {
+			path = cfg.StatsFile
+		}
+		records, err := stats.ReadCallRecords(path)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 			return
@@ -123,8 +201,12 @@ func NewHandler(statsPath string, opts ...dashOption) (http.Handler, error) {
 		writeJSON(w, http.StatusOK, st)
 	})
 
-	mux.HandleFunc("GET /_ccproxy/api/calls", func(w http.ResponseWriter, r *http.Request) {
-		records, err := stats.ReadCallRecords(statsPath)
+	mux.HandleFunc("GET /dashboard/api/calls", func(w http.ResponseWriter, r *http.Request) {
+		path := statsPath
+		if cfg := o.currentConfig(); cfg != nil && strings.TrimSpace(cfg.StatsFile) != "" {
+			path = cfg.StatsFile
+		}
+		records, err := stats.ReadCallRecords(path)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 			return
@@ -138,19 +220,24 @@ func NewHandler(statsPath string, opts ...dashOption) (http.Handler, error) {
 		writeJSON(w, http.StatusOK, stats.RecentCalls(records, queryInt(r, "limit", 100)))
 	})
 
-	mux.HandleFunc("GET /_ccproxy/echarts.min.js", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /dashboard/echarts.min.js", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-cache")
 		_, _ = w.Write(echartsJS)
 	})
 
-	mux.HandleFunc("GET /_ccproxy/", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /dashboard/", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
 		_, _ = w.Write(page)
 	})
 
-	return mux, nil
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if MaybeRedirect(w, r) {
+			return
+		}
+		mux.ServeHTTP(w, r)
+	}), nil
 }
 
 // writeJSON 输出 JSON 响应。

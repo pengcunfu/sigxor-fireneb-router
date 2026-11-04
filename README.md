@@ -65,13 +65,14 @@ ccproxy/
 │   ├── logx/             日志器
 │   ├── proxy/            反向代理、协议识别、路径映射、token 用量
 │   ├── stats/            调用记录读写与聚合
+│   ├── tray/             Windows 系统托盘（打开面板 / 开机自启 / 退出）
 │   └── web/              统计面板（assets/ 下是页面与图表库）
 ├── scripts/              构建脚本与客户端启动器
 ├── Makefile
 └── dist/                 构建产物（不入库）
 ```
 
-依赖是单向的：`cmd` → 其余包，`proxy` → `config` / `stats` / `logx` / `web`，`web` → `config` / `stats`。`config`、`confedit`、`stats`、`logx` 不依赖项目内的其他包。
+依赖是单向的：`cmd` → 其余包，`proxy` → `config` / `stats` / `logx` / `web`，`web` → `config` / `stats`，`tray` → `daemon`。`config`、`confedit`、`stats`、`logx` 不依赖项目内的其他包。
 
 ## 配置
 
@@ -182,7 +183,7 @@ ccproxy/
 - `default_model` 不能取 `auto` / `auto_model` 这两个保留名。
 - 统计里，走默认模型的调用，时段一栏记为"默认模型"；客户端自己指定的记为"指定模型"；按时段路由的记实际时段名。
 
-在 Web 面板顶部可以直接切换：改完立刻写回 `config.json` 的 `default_model`，代理不用重启就生效（`config.json.bak` 是滚动备份，只留上一份）。
+在 Web 面板顶部可以直接切换默认模型；「设置」页可以改全部配置。改完立刻写回 `config.json`，路由相关不用重启就生效（`config.json.bak` 是滚动备份，只留上一份）。`listen` / `log_file` / `stats_file` 改完需重启进程。
 
 最少只需要改 3 个占位 Key：DeepSeek 官方 Key、火山 Ark Key、MiniMax 订阅 Key（见上面的模板）。不需要 Ark 的话，把 `deepseek.protocols.responses` 删掉即可。
 
@@ -286,22 +287,29 @@ ccproxy config codex set model deepseek-flash
 ccproxy config codex set model auto
 ```
 
-## 运行、后台与开机自启
+## 运行、后台、托盘与开机自启
 
 ```bat
-dist\ccproxy.exe run       :: 前台
-dist\ccproxy.exe start     :: 后台
-dist\ccproxy.exe status    :: 状态 + 当前时段 + 当前 provider 的协议端点
+dist\ccproxy.exe run       :: 前台（Windows 会显示托盘图标）
+dist\ccproxy.exe start     :: 后台（无控制台窗口，托盘图标仍在）
+dist\ccproxy.exe status    :: 状态 + 当前时段 + 开机自启状态
 dist\ccproxy.exe stop
-dist\ccproxy.exe install   :: 管理员终端；注册开机自启
-dist\ccproxy.exe uninstall
+dist\ccproxy.exe install   :: 开启开机自启（当前用户登录启动，无需管理员）
+dist\ccproxy.exe uninstall :: 关闭开机自启
 dist\ccproxy.exe stats     :: 调用统计
 dist\ccproxy.exe config    :: Claude Code / Codex 的全局配置
 dist\ccproxy.exe web       :: 独立统计面板
 dist\ccproxy.exe version   :: 版本号
 ```
 
-`start` / `install` 等逻辑与之前一致；pid 文件按配置文件名区分（如 `config.json` → `ccproxy-config.pid`）。
+Windows 下 `run` / `start` 会在系统托盘显示图标：
+
+- **左键单击**：打开统计/设置面板
+- **右键菜单**：打开面板、开关开机自启、退出
+
+开机自启写入当前用户的注册表 `HKCU\...\Run`（登录后后台启动），不需要管理员；托盘菜单里也可以随时开关。若以前用过旧的 SYSTEM 计划任务，执行一次 `install` 会迁移并尽量删掉旧任务。
+
+pid 文件按配置文件名区分（如 `config.json` → `ccproxy-config.pid`）。
 
 ## 调用统计
 
@@ -337,15 +345,23 @@ token 用量来自上游响应里的 `usage` 字段：流式响应按 SSE 的 `d
 代理在跑的时候，浏览器打开：
 
 ```
-http://127.0.0.1:4169/_ccproxy/
+http://127.0.0.1:4169/
 ```
 
-面板挂在代理自己的监听地址下，不需要额外进程，默认每 5 秒刷新一次。图表用 [Apache ECharts](https://echarts.apache.org/) 绘制，定制构建的产物直接内嵌进二进制，面板不依赖任何外网资源。
+会自动跳到 `http://127.0.0.1:4169/dashboard/`。面板挂在代理自己的监听地址下，不需要额外进程。旧地址 `/_ccproxy/` 会 301 到新路径。
 
-图表库是 ECharts 6.1.0 的按需构建（只注册条形图、折线图和用到的组件，约 547 KiB，比完整版小一半），产物 `internal/web/assets/echarts.min.js` 已入库，平时不用管。只有升级 ECharts 或要加图表类型时才需要重新构建：
+面板有两个页签：
+
+- **统计**：默认每 5 秒刷新。图表用 [Apache ECharts](https://echarts.apache.org/) 绘制，定制构建直接内嵌进二进制，不依赖外网。
+  - **概览**：总调用、错误率、P50 / 平均 / P95 / 最长耗时、总 token、缓存 token、响应总量
+  - **图表**：按小时分布、Token 构成、按 provider / 模型 / 协议 / 时段分布、状态码、平均耗时、失败排行等；每张图可切表格视图
+  - **最近调用**：明细表；顶部可切时间范围与默认模型
+- **设置**：表单编辑 `config.json` 全部字段（基础、providers、models、windows）。保存后路由相关立即生效；`listen` / `log_file` / `stats_file` 需重启。写配置接口只接受本机请求，改动前留 `config.json.bak`。
+
+图表库是 ECharts 6.1.0 的按需构建（约 547 KiB），产物 `internal/web/assets/echarts.min.js` 已入库。只有升级 ECharts 或要加图表类型时才需要重新构建：
 
 ```bat
-cd internal\webssets
+cd internal\web\assets
 npm install echarts@6.1.0 esbuild --no-save
 npx esbuild echarts.entry.js --bundle --minify --format=iife --outfile=echarts.min.js
 rmdir /s /q node_modules
@@ -353,24 +369,14 @@ rmdir /s /q node_modules
 
 `echarts.entry.js` 是打包入口，列着用到的图表和组件。
 
-页面分三块：
-
-- **概览**：总调用（主数字）、错误率、P50 / 平均 / P95 / 最长耗时、总 token、缓存 token、响应总量
-- **图表**：按小时分布（调用量与失败数）、Token 构成、按 provider / 模型 / 协议 / 时段分布、状态码分布、平均耗时、失败调用排行等；鼠标悬停有明细提示框，每张图右上角的「表格」按钮可以切换成等价的表格视图
-- **最近调用**：最近若干条调用的明细表
-
-右上角可以切时间范围（全部 / 近 24 小时 / 近 7 天 / 近 30 天 / 按日期）。
-
-面板顶部还有一个**模型下拉框**：选中的模型会写进 `config.json` 的 `default_model`，`auto` 请求立刻改走该模型（客户端自己写死了模型名的请求不受影响）。改动前会留一份 `config.json.bak`。切换接口只接受本机发起的请求。
-
-代理没跑的时候，用独立命令起一个只读面板：
+代理没跑的时候，用独立命令起面板：
 
 ```bat
 ccproxy web                      :: 默认 127.0.0.1:4168
 ccproxy web -addr 127.0.0.1:4170
 ```
 
-独立面板同样能切换模型（写的是同一个 `config.json`），但代理没在跑时改配置不会立刻影响已经启动的代理进程。
+独立面板同样能改配置（写的是同一个 `config.json`），但代理没在跑时改配置不会立刻影响已经启动的代理进程。
 
 ### 终端统计
 
@@ -438,7 +444,7 @@ ccproxy config codex set --file D:\tmp\config.toml model_provider ccproxy
 - Claude Code 的 `/v1/messages/count_tokens` 也会透传；如果上游不支持，会像直连时一样返回上游错误。
 - 本工具不校验客户端身份，默认只监听 `127.0.0.1`。
 - token 用量取自上游返回的 `usage` 字段。上游不返回 `usage`、或者返回结构不在识别范围内时，这部分统计为 0；统计也不含上游的计费信息。
-- 运行中改 `config.json`（含 `default_model`、API Key 等）会热生效，但 `log_file` / `stats_file` 改的是路径，改完要重启代理才生效。
+- 运行中改 `config.json`（含 `default_model`、API Key、providers 等）会热生效；`listen` / `log_file` / `stats_file` 改完要重启代理才生效。
 
 ## 安全
 
@@ -477,7 +483,7 @@ go test ./...
 make build
 ```
 
-单元测试覆盖：时间窗口/跨天、按模型名直连与 auto 回退、全局默认模型的选路与配置校验、三种协议的路径识别与映射、provider 级与端点级配置回退、鉴权头替换、model 覆盖、缺失协议端点的错误结构、token 用量的解析（流式与非流式）与聚合、调用记录的读写与聚合、统计面板的页面与接口、面板的模型列表与切换接口、配置热加载、保序 JSON 编辑、TOML 段的增删改。
+单元测试覆盖：时间窗口/跨天、按模型名直连与 auto 回退、全局默认模型的选路与配置校验、三种协议的路径识别与映射、provider 级与端点级配置回退、鉴权头替换、model 覆盖、缺失协议端点的错误结构、token 用量的解析（流式与非流式）与聚合、调用记录的读写与聚合、统计面板的页面与接口、面板的模型列表与切换接口、全量配置读写与非法配置还原、根路径/旧前缀跳转、配置热加载、保序 JSON 编辑、TOML 段的增删改。
 
 流式响应有专门的回归用例：统计用的 `ResponseWriter` 包装器必须实现 `Flush()`，否则 `ReverseProxy` 的 `FlushInterval: -1` 失效，SSE 会被缓冲到结束才吐出。
 

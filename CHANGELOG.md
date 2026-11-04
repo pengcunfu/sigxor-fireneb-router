@@ -6,6 +6,11 @@
 
 ### 功能
 
+- Windows 系统托盘：左键单击打开面板；右键可打开面板、开关开机自启、退出
+- 开机自启改为当前用户登录启动（写入注册表 Run，无需管理员），旧 SYSTEM 计划任务在 `install` 时尝试迁移删除
+- 面板路径改为 `/dashboard/`：浏览器访问根路径 `/` 会跳转到面板；旧 `/_ccproxy/` 永久重定向到新路径
+- 面板新增「设置」页：表单编辑全部配置（基础、providers、models、windows），保存写回 `config.json` 后路由立即生效；`listen` / `log_file` / `stats_file` 需重启
+- 新增 `GET/PUT /dashboard/api/config` 全量配置读写接口（写操作仅本机）
 - 统计面板改用 ECharts 绘图：按小时分布改为调用量 / 失败数双系列折线，新增 Token 构成、平均耗时、Token 用量、失败调用排行等图表，每张图都能切换成等价的表格视图
 - 面板新增 P95 耗时统计，终端统计也会显示
 - 统计面板顶部可选择模型：选中的模型写进 `config.json` 的 `default_model`，`auto` 请求立即改走该模型，客户端显式写死的模型名不受影响
@@ -27,9 +32,9 @@
 - 按时间段自动切换上游 provider，支持跨天时段
 - 按客户端模型名直连指定 provider，未命中模型名时回退到 auto 时段路由
 - provider 级与端点级配置，支持 chat、anthropic、responses 三种上游端点
-- 调用统计与内嵌统计面板（`/_ccproxy/`），记录次数、耗时、状态与响应大小
+- 调用统计与内嵌统计面板（现为 `/dashboard/`），记录次数、耗时、状态与响应大小
 - Claude Code 与 Codex 全局配置的查看与修改，改动前自动备份
-- Windows 后台运行、停止、状态查询与开机自启
+- Windows 后台运行、停止、状态查询与开机自启（早期为 SYSTEM 计划任务）
 - 版本号在构建时注入，`ccproxy version` 查看
 
 ### 发布

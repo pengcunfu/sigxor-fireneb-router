@@ -45,7 +45,7 @@ func TestDashboardModelAPI(t *testing.T) {
 	defer srv.Close()
 
 	t.Run("模型列表", func(t *testing.T) {
-		res, err := http.Get(srv.URL + "/_ccproxy/api/models")
+		res, err := http.Get(srv.URL + "/dashboard/api/models")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -69,7 +69,7 @@ func TestDashboardModelAPI(t *testing.T) {
 	})
 
 	t.Run("切换模型", func(t *testing.T) {
-		res, err := http.Post(srv.URL+"/_ccproxy/api/model", "application/json",
+		res, err := http.Post(srv.URL+"/dashboard/api/model", "application/json",
 			strings.NewReader(`{"model":"minimax-m3"}`))
 		if err != nil {
 			t.Fatal(err)
@@ -86,7 +86,6 @@ func TestDashboardModelAPI(t *testing.T) {
 		if st.Current != "minimax-m3" {
 			t.Errorf("切换后默认模型 = %q, want minimax-m3", st.Current)
 		}
-		// 配置已经写进文件。
 		saved, err := config.LoadConfig(cfgPath)
 		if err != nil {
 			t.Fatal(err)
@@ -94,18 +93,16 @@ func TestDashboardModelAPI(t *testing.T) {
 		if saved.DefaultModel != "minimax-m3" {
 			t.Errorf("配置文件里的 default_model = %q, want minimax-m3", saved.DefaultModel)
 		}
-		// 内存里的配置也跟着换了。
 		if holder.Get().DefaultModel != "minimax-m3" {
 			t.Errorf("内存里的 default_model = %q, want minimax-m3", holder.Get().DefaultModel)
 		}
-		// 其他字段没被改坏。
 		if len(saved.Models) != 2 || saved.DefaultProvider != "deepseek" {
 			t.Errorf("配置文件被改坏了: %+v", saved)
 		}
 	})
 
 	t.Run("切回自动路由", func(t *testing.T) {
-		res, err := http.Post(srv.URL+"/_ccproxy/api/model", "application/json",
+		res, err := http.Post(srv.URL+"/dashboard/api/model", "application/json",
 			strings.NewReader(`{"model":""}`))
 		if err != nil {
 			t.Fatal(err)
@@ -124,7 +121,7 @@ func TestDashboardModelAPI(t *testing.T) {
 	})
 
 	t.Run("未知模型", func(t *testing.T) {
-		res, err := http.Post(srv.URL+"/_ccproxy/api/model", "application/json",
+		res, err := http.Post(srv.URL+"/dashboard/api/model", "application/json",
 			strings.NewReader(`{"model":"nope"}`))
 		if err != nil {
 			t.Fatal(err)
@@ -136,8 +133,7 @@ func TestDashboardModelAPI(t *testing.T) {
 	})
 
 	t.Run("非本机请求被拒绝", func(t *testing.T) {
-		// 直接打 handler，把来源地址换成本机以外。
-		req := httptest.NewRequest("POST", "/_ccproxy/api/model",
+		req := httptest.NewRequest("POST", "/dashboard/api/model",
 			strings.NewReader(`{"model":"minimax-m3"}`))
 		req.RemoteAddr = "203.0.113.7:12345"
 		rr := httptest.NewRecorder()

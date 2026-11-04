@@ -1,0 +1,17 @@
+//go:build !windows
+
+package tray
+
+// Enabled 在非 Windows 上不启托盘。
+func Enabled() bool { return false }
+
+// Options 与 Windows 版字段对齐，便于调用方无条件编译。
+type Options struct {
+	Tooltip      string
+	DashboardURL func() string
+	CfgPath      string
+	OnExit       func()
+}
+
+// Run 在非 Windows 上立即返回（由调用方继续阻塞在 HTTP 服务上）。
+func Run(_ Options) {}

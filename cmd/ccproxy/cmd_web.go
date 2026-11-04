@@ -11,7 +11,7 @@ import (
 
 // cmdWeb 单独启动统计面板。
 //
-// 代理运行时可以直接打开代理地址下的 /_ccproxy/，
+// 代理运行时可以直接打开代理地址下的 /dashboard/（访问 / 也会跳转过去），
 // 这个命令用于代理没在跑时单独查看历史记录。
 func cmdWeb(cfgPath string, args []string) error {
 	flags, _, err := parseFlags(args,
@@ -49,7 +49,7 @@ func cmdWeb(cfgPath string, args []string) error {
 		ReadHeaderTimeout: 15 * time.Second,
 	}
 
-	fmt.Printf("统计面板已启动: http://%s/_ccproxy/\n", addr)
+	fmt.Printf("统计面板已启动: http://%s/dashboard/\n", addr)
 	fmt.Printf("数据源: %s\n", statsPath)
 	fmt.Println("按 Ctrl+C 停止")
 	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {

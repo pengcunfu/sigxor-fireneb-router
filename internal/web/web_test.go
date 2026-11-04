@@ -45,7 +45,7 @@ func TestDashboardServesPageAndAPI(t *testing.T) {
 	defer srv.Close()
 
 	t.Run("页面", func(t *testing.T) {
-		res, err := http.Get(srv.URL + "/_ccproxy/")
+		res, err := http.Get(srv.URL + "/dashboard/")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -54,13 +54,51 @@ func TestDashboardServesPageAndAPI(t *testing.T) {
 			t.Fatalf("状态码 = %d, want 200", res.StatusCode)
 		}
 		body, _ := io.ReadAll(res.Body)
-		if !strings.Contains(string(body), "ccproxy 调用统计") {
+		if !strings.Contains(string(body), "ccproxy") {
 			t.Errorf("返回的不是面板页面: %s", body[:min(200, len(body))])
 		}
 	})
 
+	t.Run("根路径跳转", func(t *testing.T) {
+		client := &http.Client{
+			CheckRedirect: func(req *http.Request, via []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		}
+		res, err := client.Get(srv.URL + "/")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		if res.StatusCode != http.StatusFound {
+			t.Fatalf("状态码 = %d, want 302", res.StatusCode)
+		}
+		if loc := res.Header.Get("Location"); loc != Prefix {
+			t.Errorf("Location = %q, want %q", loc, Prefix)
+		}
+	})
+
+	t.Run("旧前缀跳转", func(t *testing.T) {
+		client := &http.Client{
+			CheckRedirect: func(req *http.Request, via []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		}
+		res, err := client.Get(srv.URL + "/_ccproxy/api/health")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		if res.StatusCode != http.StatusMovedPermanently {
+			t.Fatalf("状态码 = %d, want 301", res.StatusCode)
+		}
+		if loc := res.Header.Get("Location"); loc != "/dashboard/api/health" {
+			t.Errorf("Location = %q, want /dashboard/api/health", loc)
+		}
+	})
+
 	t.Run("统计接口", func(t *testing.T) {
-		res, err := http.Get(srv.URL + "/_ccproxy/api/stats")
+		res, err := http.Get(srv.URL + "/dashboard/api/stats")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -81,7 +119,7 @@ func TestDashboardServesPageAndAPI(t *testing.T) {
 	})
 
 	t.Run("健康检查", func(t *testing.T) {
-		res, err := http.Get(srv.URL + "/_ccproxy/api/health")
+		res, err := http.Get(srv.URL + "/dashboard/api/health")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -97,7 +135,7 @@ func TestDashboardServesPageAndAPI(t *testing.T) {
 
 	// 图表库随二进制内嵌，面板不依赖外网 CDN。
 	t.Run("图表库", func(t *testing.T) {
-		res, err := http.Get(srv.URL + "/_ccproxy/echarts.min.js")
+		res, err := http.Get(srv.URL + "/dashboard/echarts.min.js")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -118,7 +156,6 @@ func TestDashboardServesPageAndAPI(t *testing.T) {
 	})
 }
 
-// TestPercentile 验证分位值的计算方式。
 func TestDashboardDoesNotInterceptAPIPaths(t *testing.T) {
 	if HandlesPath("/v1/messages") {
 		t.Errorf("/v1/messages 不该被当成面板路径")
@@ -126,10 +163,13 @@ func TestDashboardDoesNotInterceptAPIPaths(t *testing.T) {
 	if HandlesPath("/v1/chat/completions") {
 		t.Errorf("/v1/chat/completions 不该被当成面板路径")
 	}
-	if !HandlesPath("/_ccproxy/") {
-		t.Errorf("/_ccproxy/ 应该是面板路径")
+	if HandlesPath("/") {
+		t.Errorf("/ 应由 MaybeRedirect 处理，不算 HandlesPath")
 	}
-	if !HandlesPath("/_ccproxy/api/stats") {
-		t.Errorf("/_ccproxy/api/stats 应该是面板路径")
+	if !HandlesPath("/dashboard/") {
+		t.Errorf("/dashboard/ 应该是面板路径")
+	}
+	if !HandlesPath("/dashboard/api/stats") {
+		t.Errorf("/dashboard/api/stats 应该是面板路径")
 	}
 }

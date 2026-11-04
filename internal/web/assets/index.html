@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ccproxy 调用统计</title>
+<title>ccproxy</title>
 <style>
 :root {
   /* 画布色板：深色面板（页面底 / 卡片 / 描边 / 文字） */
@@ -33,29 +33,51 @@ body {
 }
 a { color: var(--s1); }
 header {
-  display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
-  padding: 18px 24px; border-bottom: 1px solid var(--border);
-  position: sticky; top: 0; background: var(--bg); z-index: 10;
+  display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+  padding: 14px 24px; border-bottom: 1px solid var(--border);
+  position: sticky; top: 0; background: rgba(13,13,13,.92); backdrop-filter: blur(8px); z-index: 10;
 }
+.brand { display: flex; align-items: baseline; gap: 10px; margin-right: 4px; }
 h1 { font-size: 18px; margin: 0; font-weight: 600; letter-spacing: .3px; }
+.brand .sub { color: var(--muted); font-size: 12px; }
+.nav { display: inline-flex; gap: 4px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 3px; }
+.nav button {
+  background: transparent; border: none; color: var(--text-2);
+  padding: 6px 14px; border-radius: 6px; font: inherit; font-size: 13px; cursor: pointer;
+}
+.nav button:hover { color: var(--text); }
+.nav button.active { background: var(--surface-2); color: var(--text); border: 1px solid var(--border); }
 .spacer { flex: 1; }
-select, button, input[type="date"] {
+select, button, input[type="date"], input[type="text"], input[type="password"], input[type="time"] {
   background: var(--surface-2); color: var(--text);
   border: 1px solid var(--border); border-radius: 6px;
-  padding: 6px 10px; font: inherit; font-size: 13px; cursor: pointer;
+  padding: 6px 10px; font: inherit; font-size: 13px;
 }
+select, button, input[type="date"] { cursor: pointer; }
+input[type="text"], input[type="password"], input[type="time"] { cursor: text; width: 100%; }
 select:hover, button:hover { border-color: var(--s1); }
-select:disabled { opacity: .5; cursor: not-allowed; }
+select:disabled, button:disabled, input:disabled { opacity: .5; cursor: not-allowed; }
 button.ghost { background: transparent; }
+button.primary { background: var(--s1); border-color: var(--s1); color: #fff; font-weight: 600; }
+button.primary:hover { filter: brightness(1.08); border-color: var(--s1); }
+button.danger { color: var(--critical); border-color: rgba(208,59,59,.4); }
 label.switch { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); font-size: 13px; cursor: pointer; }
 label.model-pick { display: inline-flex; align-items: center; gap: 8px; color: var(--text-2); font-size: 13px; }
 label.model-pick select { min-width: 220px; }
 main { padding: 20px 24px 48px; max-width: 1500px; margin: 0 auto; }
+.page { display: none; }
+.page.active { display: block; }
 .route-info {
   margin: 0 0 16px; padding: 10px 14px; font-size: 13px; color: var(--text-2);
   background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
 }
 .route-info b { color: var(--text); font-weight: 600; }
+.banner {
+  margin: 0 0 16px; padding: 10px 14px; font-size: 13px;
+  background: rgba(250,178,25,.1); border: 1px solid rgba(250,178,25,.35);
+  border-radius: 8px; color: var(--warning);
+}
+.banner.hidden { display: none; }
 
 /* ===== 概览 ===== */
 .kpi { display: flex; gap: 12px; align-items: stretch; flex-wrap: wrap; margin-bottom: 20px; }
@@ -123,30 +145,92 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; font-
 }
 .toast.show { opacity: 1; transform: none; }
 .toast.err { border-color: var(--critical); color: var(--critical); }
+
+/* ===== 设置页 ===== */
+.settings-bar {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  margin: 0 0 16px; padding: 12px 14px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+  position: sticky; top: 62px; z-index: 5;
+}
+.settings-bar .hint { color: var(--muted); font-size: 12px; }
+.section {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+  padding: 16px 18px; margin-bottom: 16px;
+}
+.section > h2 { margin: 0 0 4px; font-size: 15px; font-weight: 600; }
+.section > .desc { margin: 0 0 14px; color: var(--muted); font-size: 12px; }
+.form-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px 16px;
+}
+.field { display: flex; flex-direction: column; gap: 5px; }
+.field > span { color: var(--text-2); font-size: 12px; }
+.field .note { color: var(--muted); font-size: 11px; }
+.field.row { flex-direction: row; align-items: center; gap: 8px; }
+.field.row > span { margin: 0; }
+.list-toolbar { display: flex; justify-content: flex-end; margin-bottom: 10px; }
+.edit-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.edit-table th, .edit-table td { padding: 8px 6px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+.edit-table th { color: var(--muted); font-weight: 600; font-size: 12px; text-align: left; }
+.edit-table input, .edit-table select { width: 100%; min-width: 0; }
+.edit-table .actions { width: 72px; white-space: nowrap; }
+.provider-card {
+  border: 1px solid var(--border); border-radius: 8px; padding: 14px;
+  margin-bottom: 12px; background: var(--surface-2);
+}
+.provider-card:last-child { margin-bottom: 0; }
+.provider-head {
+  display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; margin-bottom: 12px;
+}
+.provider-head .field { flex: 1 1 160px; }
+.provider-head .actions { margin-left: auto; }
+.proto-grid { display: grid; gap: 10px; }
+.proto-block {
+  border: 1px dashed var(--border); border-radius: 8px; padding: 10px 12px;
+}
+.proto-block .proto-title {
+  display: flex; align-items: center; gap: 10px; margin-bottom: 8px;
+  color: var(--text-2); font-size: 12px; font-weight: 600;
+}
+.proto-block.disabled { opacity: .55; }
+.proto-block.disabled .proto-fields { display: none; }
+@media (max-width: 760px) {
+  .settings-bar { top: auto; position: static; }
+}
 </style>
 </head>
 <body>
 <header>
-  <h1>ccproxy 调用统计</h1>
-  <label class="model-pick">
-    <span>模型</span>
-    <select id="modelSel" title="切换后写进 config.json，auto 请求立即改走该模型"><option value="">加载中…</option></select>
-  </label>
-  <select id="range" title="统计时间范围">
-    <option value="">全部</option>
-    <option value="24h">近 24 小时</option>
-    <option value="7d">近 7 天</option>
-    <option value="30d">近 30 天</option>
-    <option value="custom">按日期…</option>
-  </select>
-  <input type="date" id="day" hidden>
-  <label class="switch"><input type="checkbox" id="auto" checked> 自动刷新</label>
-  <button id="refresh">刷新</button>
+  <div class="brand">
+    <h1>ccproxy</h1>
+    <span class="sub" id="pageSub">调用统计</span>
+  </div>
+  <nav class="nav" aria-label="页面切换">
+    <button type="button" data-page="stats" class="active">统计</button>
+    <button type="button" data-page="settings">设置</button>
+  </nav>
+  <div id="statsTools" style="display:contents">
+    <label class="model-pick">
+      <span>模型</span>
+      <select id="modelSel" title="切换后写进 config.json，auto 请求立即改走该模型"><option value="">加载中…</option></select>
+    </label>
+    <select id="range" title="统计时间范围">
+      <option value="">全部</option>
+      <option value="24h">近 24 小时</option>
+      <option value="7d">近 7 天</option>
+      <option value="30d">近 30 天</option>
+      <option value="custom">按日期…</option>
+    </select>
+    <input type="date" id="day" hidden>
+    <label class="switch"><input type="checkbox" id="auto" checked> 自动刷新</label>
+    <button id="refresh" type="button">刷新</button>
+  </div>
   <span class="spacer"></span>
   <span class="footer" id="updated" style="margin:0"></span>
 </header>
 
 <main>
+<div class="page active" id="page-stats">
   <p class="route-info" id="routeInfo">路由状态加载中…</p>
 
   <div class="kpi">
@@ -260,13 +344,62 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; font-
   </div>
 
   <p class="footer" id="foot"></p>
+</div>
+
+<div class="page" id="page-settings">
+  <div class="banner hidden" id="restartBanner"></div>
+  <div class="settings-bar">
+    <button type="button" class="primary" id="cfgSave">保存</button>
+    <button type="button" class="ghost" id="cfgReload">重新加载</button>
+    <span class="hint">保存后路由相关立即生效；listen / log_file / stats_file 需重启进程</span>
+  </div>
+
+  <section class="section">
+    <h2>基础设置</h2>
+    <p class="desc">监听地址与日志路径改动后需重启；其余字段保存即生效。</p>
+    <div class="form-grid" id="cfgBasic"></div>
+  </section>
+
+  <section class="section">
+    <h2>Providers</h2>
+    <p class="desc">每个厂商可配置 chat / anthropic / responses 三种协议端点；端点字段留空时回退到 provider 默认值。</p>
+    <div class="list-toolbar"><button type="button" id="addProvider">添加 provider</button></div>
+    <div id="cfgProviders"></div>
+  </section>
+
+  <section class="section">
+    <h2>Models</h2>
+    <p class="desc">客户端模型名到 provider 的直连映射。名称不能与 auto / auto_model 冲突。</p>
+    <div class="list-toolbar"><button type="button" id="addModel">添加模型</button></div>
+    <div class="table-wrap" style="max-height:none">
+      <table class="edit-table">
+        <thead><tr><th>客户端模型名</th><th>Provider</th><th>上游模型（可选）</th><th class="actions"></th></tr></thead>
+        <tbody id="cfgModels"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="section">
+    <h2>时段 Windows</h2>
+    <p class="desc">命中时段时走指定 provider；未命中则用 default_provider。结束早于开始表示跨天。</p>
+    <div class="list-toolbar"><button type="button" id="addWindow">添加时段</button></div>
+    <div class="table-wrap" style="max-height:none">
+      <table class="edit-table">
+        <thead><tr><th>名称</th><th>开始</th><th>结束</th><th>Provider</th><th class="actions"></th></tr></thead>
+        <tbody id="cfgWindows"></tbody>
+      </table>
+    </div>
+  </section>
+</div>
 </main>
 
 <div class="toast" id="toast"></div>
 
-<script src="/_ccproxy/echarts.min.js"></script>
+<script src="/dashboard/echarts.min.js"></script>
 <script>
 const $ = (id) => document.getElementById(id);
+const API = "/dashboard/api";
+const PROTOS = ["chat", "anthropic", "responses"];
 
 /* 画布色板。与 CSS 变量一一对应，图表里只用这里的值。 */
 const PAL = {
@@ -652,7 +785,7 @@ async function load() {
   }
   document.querySelector("main").classList.add("refreshing");
   try {
-    const res = await fetch("/_ccproxy/api/stats?" + params.toString(), { cache: "no-store" });
+    const res = await fetch(API + "/stats?" + params.toString(), { cache: "no-store" });
     if (!res.ok) throw new Error("HTTP " + res.status);
     const s = await res.json();
     if (s.error) throw new Error(s.error);
@@ -809,7 +942,7 @@ async function load() {
 }
 
 /* ===== 模型切换 ===== */
-function renderModels(s) {
+function renderModelSelect(s) {
   const sel = $("modelSel");
   const cur = s.current || "";
   let html = `<option value="">按时段自动路由</option>`;
@@ -832,10 +965,10 @@ function renderModels(s) {
 async function loadModels() {
   const sel = $("modelSel");
   try {
-    const res = await fetch("/_ccproxy/api/models", { cache: "no-store" });
+    const res = await fetch(API + "/models", { cache: "no-store" });
     const s = await res.json();
     if (s.error) throw new Error(s.error);
-    renderModels(s);
+    renderModelSelect(s);
   } catch (e) {
     sel.disabled = true;
     sel.innerHTML = `<option value="">模型列表不可用</option>`;
@@ -847,14 +980,14 @@ async function switchModel(name) {
   const sel = $("modelSel");
   sel.disabled = true;
   try {
-    const res = await fetch("/_ccproxy/api/model", {
+    const res = await fetch(API + "/model", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ model: name }),
     });
     const s = await res.json();
     if (!res.ok || s.error) throw new Error(s.error || ("HTTP " + res.status));
-    renderModels(s);
+    renderModelSelect(s);
     toast(name ? `已切换到 ${name}，已写入 config.json` : "已恢复按时段自动路由");
     load();
   } catch (e) {
@@ -865,11 +998,410 @@ async function switchModel(name) {
   }
 }
 
+/* ===== 页面切换 ===== */
+const pageSubs = { stats: "调用统计", settings: "设置" };
+function showPage(name) {
+  document.querySelectorAll(".page").forEach((el) => el.classList.toggle("active", el.id === "page-" + name));
+  document.querySelectorAll(".nav button").forEach((btn) => btn.classList.toggle("active", btn.dataset.page === name));
+  $("pageSub").textContent = pageSubs[name] || "";
+  $("statsTools").style.display = name === "stats" ? "contents" : "none";
+  if (name === "stats") {
+    schedule();
+    requestAnimationFrame(() => charts.forEach((c) => c.resize()));
+  } else {
+    if (timer) clearInterval(timer);
+    loadConfig();
+  }
+}
+document.querySelectorAll(".nav button").forEach((btn) => {
+  btn.addEventListener("click", () => showPage(btn.dataset.page));
+});
+
+/* ===== 设置页 ===== */
+let cfgDraft = null;
+
+function providerNames() {
+  return Object.keys((cfgDraft && cfgDraft.providers) || {}).sort();
+}
+
+function providerOptions(selected) {
+  return providerNames().map((n) =>
+    `<option value="${esc(n)}" ${n === selected ? "selected" : ""}>${esc(n)}</option>`
+  ).join("");
+}
+
+function renderBasic() {
+  const c = cfgDraft;
+  const models = Object.keys(c.models || {}).sort();
+  const modelOpts = `<option value="">按时段自动路由</option>` +
+    models.map((m) => `<option value="${esc(m)}" ${c.default_model === m ? "selected" : ""}>${esc(m)}</option>`).join("");
+  $("cfgBasic").innerHTML = `
+    <label class="field"><span>listen</span><input type="text" data-k="listen" value="${esc(c.listen || "")}"><span class="note">改动需重启</span></label>
+    <label class="field"><span>log_file</span><input type="text" data-k="log_file" value="${esc(c.log_file || "")}"><span class="note">改动需重启</span></label>
+    <label class="field"><span>stats_file</span><input type="text" data-k="stats_file" value="${esc(c.stats_file || "")}"><span class="note">改动需重启</span></label>
+    <label class="field"><span>default_provider</span><select data-k="default_provider">${providerOptions(c.default_provider)}</select></label>
+    <label class="field"><span>auto_model</span><input type="text" data-k="auto_model" value="${esc(c.auto_model || "auto")}"></label>
+    <label class="field"><span>default_model</span><select data-k="default_model">${modelOpts}</select></label>
+  `;
+  $("cfgBasic").querySelectorAll("[data-k]").forEach((el) => {
+    el.addEventListener("change", () => { cfgDraft[el.dataset.k] = el.value; });
+    el.addEventListener("input", () => { cfgDraft[el.dataset.k] = el.value; });
+  });
+}
+
+function protoFields(pname, proto, ep, enabled) {
+  ep = ep || {};
+  const dis = enabled ? "" : "disabled";
+  return `
+    <div class="form-grid proto-fields">
+      <label class="field"><span>base_url</span><input type="text" data-p="${esc(pname)}" data-proto="${proto}" data-f="base_url" value="${esc(ep.base_url || "")}" ${dis}></label>
+      <label class="field"><span>api_key（可选覆盖）</span><input type="text" data-p="${esc(pname)}" data-proto="${proto}" data-f="api_key" value="${esc(ep.api_key || "")}" ${dis}></label>
+      <label class="field"><span>model（可选覆盖）</span><input type="text" data-p="${esc(pname)}" data-proto="${proto}" data-f="model" value="${esc(ep.model || "")}" ${dis}></label>
+      <label class="field"><span>auth_header</span>
+        <select data-p="${esc(pname)}" data-proto="${proto}" data-f="auth_header" ${dis}>
+          <option value="" ${!ep.auth_header ? "selected" : ""}>继承 / 默认 bearer</option>
+          <option value="bearer" ${ep.auth_header === "bearer" ? "selected" : ""}>bearer</option>
+          <option value="x-api-key" ${ep.auth_header === "x-api-key" ? "selected" : ""}>x-api-key</option>
+          <option value="both" ${ep.auth_header === "both" ? "selected" : ""}>both</option>
+        </select>
+      </label>
+      <label class="field row"><input type="checkbox" data-p="${esc(pname)}" data-proto="${proto}" data-f="override_model" ${ep.override_model === true ? "checked" : ""} ${dis}><span>override_model</span></label>
+    </div>`;
+}
+
+function renderProviders() {
+  const providers = cfgDraft.providers || {};
+  const names = Object.keys(providers);
+  if (!names.length) {
+    $("cfgProviders").innerHTML = `<div class="empty">暂无 provider，请添加</div>`;
+    return;
+  }
+  $("cfgProviders").innerHTML = names.map((name) => {
+    const p = providers[name] || {};
+    const protocols = p.protocols || {};
+    const ov = p.override_model;
+    const protos = PROTOS.map((proto) => {
+      const enabled = !!protocols[proto];
+      return `<div class="proto-block ${enabled ? "" : "disabled"}" data-pname="${esc(name)}" data-proto="${proto}">
+        <div class="proto-title">
+          <label class="switch"><input type="checkbox" data-toggle-proto="${esc(name)}" data-proto="${proto}" ${enabled ? "checked" : ""}> ${proto}</label>
+        </div>
+        ${protoFields(name, proto, protocols[proto], enabled)}
+      </div>`;
+    }).join("");
+    return `<div class="provider-card" data-provider="${esc(name)}">
+      <div class="provider-head">
+        <label class="field"><span>名称</span><input type="text" data-rename-provider="${esc(name)}" value="${esc(name)}"></label>
+        <label class="field"><span>api_key</span><input type="text" data-pf="${esc(name)}" data-f="api_key" value="${esc(p.api_key || "")}"></label>
+        <label class="field"><span>model</span><input type="text" data-pf="${esc(name)}" data-f="model" value="${esc(p.model || "")}"></label>
+        <label class="field"><span>auth_header</span>
+          <select data-pf="${esc(name)}" data-f="auth_header">
+            <option value="" ${!p.auth_header ? "selected" : ""}>默认 bearer</option>
+            <option value="bearer" ${p.auth_header === "bearer" ? "selected" : ""}>bearer</option>
+            <option value="x-api-key" ${p.auth_header === "x-api-key" ? "selected" : ""}>x-api-key</option>
+            <option value="both" ${p.auth_header === "both" ? "selected" : ""}>both</option>
+          </select>
+        </label>
+        <label class="field row"><input type="checkbox" data-pf="${esc(name)}" data-f="override_model" ${ov === true || ov === false ? (ov ? "checked" : "") : (p.model ? "checked" : "")}><span>override_model</span></label>
+        <div class="actions"><button type="button" class="ghost danger" data-del-provider="${esc(name)}">删除</button></div>
+      </div>
+      <div class="proto-grid">${protos}</div>
+    </div>`;
+  }).join("");
+
+  $("cfgProviders").querySelectorAll("[data-pf]").forEach((el) => {
+    const apply = () => {
+      const p = cfgDraft.providers[el.dataset.pf];
+      if (!p) return;
+      if (el.type === "checkbox") p[el.dataset.f] = el.checked;
+      else if (el.value === "" && (el.dataset.f === "auth_header")) delete p[el.dataset.f];
+      else p[el.dataset.f] = el.value;
+    };
+    el.addEventListener("change", apply);
+    el.addEventListener("input", apply);
+  });
+  $("cfgProviders").querySelectorAll("[data-p][data-proto][data-f]").forEach((el) => {
+    const apply = () => {
+      const p = cfgDraft.providers[el.dataset.p];
+      if (!p || !p.protocols || !p.protocols[el.dataset.proto]) return;
+      const ep = p.protocols[el.dataset.proto];
+      if (el.type === "checkbox") ep[el.dataset.f] = el.checked;
+      else if (el.value === "" && el.dataset.f === "auth_header") delete ep[el.dataset.f];
+      else if (el.value === "" && (el.dataset.f === "api_key" || el.dataset.f === "model")) delete ep[el.dataset.f];
+      else ep[el.dataset.f] = el.value;
+    };
+    el.addEventListener("change", apply);
+    el.addEventListener("input", apply);
+  });
+  $("cfgProviders").querySelectorAll("[data-toggle-proto]").forEach((el) => {
+    el.addEventListener("change", () => {
+      const name = el.dataset.toggleProto;
+      const proto = el.dataset.proto;
+      const p = cfgDraft.providers[name];
+      if (!p) return;
+      if (!p.protocols) p.protocols = {};
+      if (el.checked) {
+        if (!p.protocols[proto]) p.protocols[proto] = { base_url: "" };
+      } else {
+        delete p.protocols[proto];
+      }
+      renderAllSettings();
+    });
+  });
+  $("cfgProviders").querySelectorAll("[data-del-provider]").forEach((el) => {
+    el.addEventListener("click", () => {
+      delete cfgDraft.providers[el.dataset.delProvider];
+      renderAllSettings();
+    });
+  });
+  $("cfgProviders").querySelectorAll("[data-rename-provider]").forEach((el) => {
+    el.addEventListener("change", () => {
+      const oldName = el.dataset.renameProvider;
+      const newName = el.value.trim();
+      if (!newName || newName === oldName) {
+        el.value = oldName;
+        return;
+      }
+      if (cfgDraft.providers[newName]) {
+        toast("provider 名称已存在：" + newName, true);
+        el.value = oldName;
+        return;
+      }
+      cfgDraft.providers[newName] = cfgDraft.providers[oldName];
+      delete cfgDraft.providers[oldName];
+      if (cfgDraft.default_provider === oldName) cfgDraft.default_provider = newName;
+      Object.values(cfgDraft.models || {}).forEach((m) => {
+        if (m && m.provider === oldName) m.provider = newName;
+      });
+      (cfgDraft.windows || []).forEach((w) => {
+        if (w && w.provider === oldName) w.provider = newName;
+      });
+      renderAllSettings();
+    });
+  });
+}
+
+function renderModelRows() {
+  const models = cfgDraft.models || {};
+  const entries = Object.keys(models).map((name) => ({ name, ...(models[name] || {}) }));
+  if (!entries.length) {
+    $("cfgModels").innerHTML = `<tr><td colspan="4" class="empty">暂无模型映射</td></tr>`;
+    return;
+  }
+  $("cfgModels").innerHTML = entries.map((m, i) => `
+    <tr data-mi="${i}">
+      <td><input type="text" data-mn="name" value="${esc(m.name)}"></td>
+      <td><select data-mn="provider">${providerOptions(m.provider)}</select></td>
+      <td><input type="text" data-mn="model" value="${esc(m.model || "")}" placeholder="可选"></td>
+      <td class="actions"><button type="button" class="ghost danger" data-del-model="${esc(m.name)}">删除</button></td>
+    </tr>
+  `).join("");
+
+  const syncModels = () => {
+    const next = {};
+    $("cfgModels").querySelectorAll("tr[data-mi]").forEach((tr) => {
+      const name = tr.querySelector('[data-mn="name"]').value.trim();
+      const provider = tr.querySelector('[data-mn="provider"]').value;
+      const model = tr.querySelector('[data-mn="model"]').value.trim();
+      if (!name) return;
+      next[name] = model ? { provider, model } : { provider };
+    });
+    cfgDraft.models = next;
+  };
+  $("cfgModels").querySelectorAll("[data-mn]").forEach((el) => {
+    el.addEventListener("change", () => { syncModels(); renderBasic(); });
+    el.addEventListener("input", syncModels);
+  });
+  $("cfgModels").querySelectorAll("[data-del-model]").forEach((el) => {
+    el.addEventListener("click", () => {
+      delete cfgDraft.models[el.dataset.delModel];
+      if (cfgDraft.default_model === el.dataset.delModel) cfgDraft.default_model = "";
+      renderModelRows();
+      renderBasic();
+    });
+  });
+}
+
+function renderWindows() {
+  const wins = cfgDraft.windows || [];
+  if (!wins.length) {
+    $("cfgWindows").innerHTML = `<tr><td colspan="5" class="empty">暂无时段（全部走 default_provider）</td></tr>`;
+    return;
+  }
+  $("cfgWindows").innerHTML = wins.map((w, i) => `
+    <tr data-wi="${i}">
+      <td><input type="text" data-wn="name" value="${esc(w.name || "")}"></td>
+      <td><input type="text" data-wn="start" value="${esc(w.start || "")}" placeholder="HH:MM"></td>
+      <td><input type="text" data-wn="end" value="${esc(w.end || "")}" placeholder="HH:MM"></td>
+      <td><select data-wn="provider">${providerOptions(w.provider)}</select></td>
+      <td class="actions"><button type="button" class="ghost danger" data-del-window="${i}">删除</button></td>
+    </tr>
+  `).join("");
+
+  const sync = () => {
+    cfgDraft.windows = [...$("cfgWindows").querySelectorAll("tr[data-wi]")].map((tr) => ({
+      name: tr.querySelector('[data-wn="name"]').value.trim(),
+      start: tr.querySelector('[data-wn="start"]').value.trim(),
+      end: tr.querySelector('[data-wn="end"]').value.trim(),
+      provider: tr.querySelector('[data-wn="provider"]').value,
+    }));
+  };
+  $("cfgWindows").querySelectorAll("[data-wn]").forEach((el) => {
+    el.addEventListener("change", sync);
+    el.addEventListener("input", sync);
+  });
+  $("cfgWindows").querySelectorAll("[data-del-window]").forEach((el) => {
+    el.addEventListener("click", () => {
+      cfgDraft.windows.splice(Number(el.dataset.delWindow), 1);
+      renderWindows();
+    });
+  });
+}
+
+function renderAllSettings() {
+  renderProviders();
+  renderModelRows();
+  renderWindows();
+  renderBasic();
+}
+
+async function loadConfig() {
+  try {
+    const res = await fetch(API + "/config", { cache: "no-store" });
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || ("HTTP " + res.status));
+    cfgDraft = data;
+    if (!cfgDraft.providers) cfgDraft.providers = {};
+    if (!cfgDraft.models) cfgDraft.models = {};
+    if (!cfgDraft.windows) cfgDraft.windows = [];
+    // 统一 models 为对象形式，便于编辑。
+    Object.keys(cfgDraft.models).forEach((k) => {
+      const v = cfgDraft.models[k];
+      if (typeof v === "string") cfgDraft.models[k] = { provider: v };
+    });
+    $("restartBanner").classList.add("hidden");
+    renderAllSettings();
+  } catch (e) {
+    toast("加载配置失败：" + e.message, true);
+  }
+}
+
+function collectConfig() {
+  // 再扫一遍表格，避免漏同步。
+  if ($("cfgModels")) {
+    const next = {};
+    $("cfgModels").querySelectorAll("tr[data-mi]").forEach((tr) => {
+      const name = tr.querySelector('[data-mn="name"]').value.trim();
+      const provider = tr.querySelector('[data-mn="provider"]').value;
+      const model = tr.querySelector('[data-mn="model"]').value.trim();
+      if (!name) return;
+      next[name] = model ? { provider, model } : { provider };
+    });
+    cfgDraft.models = next;
+  }
+  if ($("cfgWindows")) {
+    cfgDraft.windows = [...$("cfgWindows").querySelectorAll("tr[data-wi]")].map((tr) => ({
+      name: tr.querySelector('[data-wn="name"]').value.trim(),
+      start: tr.querySelector('[data-wn="start"]').value.trim(),
+      end: tr.querySelector('[data-wn="end"]').value.trim(),
+      provider: tr.querySelector('[data-wn="provider"]').value,
+    }));
+  }
+  // 清理空协议、空可选字段；override_model 显式布尔。
+  Object.values(cfgDraft.providers || {}).forEach((p) => {
+    if (!p.protocols) return;
+    Object.keys(p.protocols).forEach((proto) => {
+      const ep = p.protocols[proto];
+      if (!ep) { delete p.protocols[proto]; return; }
+      ["api_key", "model", "auth_header"].forEach((k) => {
+        if (ep[k] === "" || ep[k] == null) delete ep[k];
+      });
+      if (typeof ep.override_model !== "boolean") delete ep.override_model;
+    });
+    if (p.auth_header === "") delete p.auth_header;
+    if (typeof p.override_model !== "boolean") {
+      // 表单勾选框已写成 boolean；若仍不是则去掉以免脏数据。
+      delete p.override_model;
+    }
+  });
+  if (!cfgDraft.default_model) delete cfgDraft.default_model;
+  return cfgDraft;
+}
+
+async function saveConfig() {
+  const btn = $("cfgSave");
+  btn.disabled = true;
+  try {
+    const body = collectConfig();
+    const res = await fetch(API + "/config", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || ("HTTP " + res.status));
+    const restart = data.restart_required || [];
+    if (restart.length) {
+      $("restartBanner").textContent = "已写入配置。以下字段需重启 ccproxy 后生效：" + restart.join("、");
+      $("restartBanner").classList.remove("hidden");
+      toast("已保存；部分字段需重启");
+    } else {
+      $("restartBanner").classList.add("hidden");
+      toast("已保存，配置立即生效");
+    }
+    if (data.models) renderModelSelect(data.models);
+    await loadConfig();
+    loadModels();
+  } catch (e) {
+    toast("保存失败：" + e.message, true);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+$("addProvider").addEventListener("click", () => {
+  let i = 1;
+  let name = "provider-" + i;
+  while (cfgDraft.providers[name]) { i++; name = "provider-" + i; }
+  cfgDraft.providers[name] = {
+    api_key: "",
+    model: "",
+    override_model: true,
+    protocols: { chat: { base_url: "https://" } },
+  };
+  if (!cfgDraft.default_provider) cfgDraft.default_provider = name;
+  renderAllSettings();
+});
+$("addModel").addEventListener("click", () => {
+  if (!cfgDraft.models) cfgDraft.models = {};
+  const p = providerNames()[0] || "";
+  let i = 1;
+  let name = "model-" + i;
+  while (cfgDraft.models[name]) { i++; name = "model-" + i; }
+  cfgDraft.models[name] = { provider: p };
+  renderModelRows();
+  renderBasic();
+});
+$("addWindow").addEventListener("click", () => {
+  if (!cfgDraft.windows) cfgDraft.windows = [];
+  cfgDraft.windows.push({
+    name: "新时段",
+    start: "09:00",
+    end: "18:00",
+    provider: cfgDraft.default_provider || providerNames()[0] || "",
+  });
+  renderWindows();
+});
+$("cfgSave").addEventListener("click", saveConfig);
+$("cfgReload").addEventListener("click", loadConfig);
+
 /* ===== 交互 ===== */
 let timer = null;
 function schedule() {
   if (timer) clearInterval(timer);
-  if ($("auto").checked) timer = setInterval(load, 5000);
+  if ($("page-stats").classList.contains("active") && $("auto").checked) {
+    timer = setInterval(load, 5000);
+  }
 }
 
 $("refresh").addEventListener("click", load);
@@ -901,8 +1433,8 @@ window.addEventListener("resize", () => {
 });
 
 if (!window.echarts) {
-  document.querySelector("main").innerHTML =
-    `<div class="card full"><div class="label">图表库加载失败</div><div class="value err">/_ccproxy/echarts.min.js 不可用</div></div>`;
+  $("page-stats").innerHTML =
+    `<div class="card full"><div class="label">图表库加载失败</div><div class="value err">/dashboard/echarts.min.js 不可用</div></div>`;
 } else {
   loadModels();
   load();
