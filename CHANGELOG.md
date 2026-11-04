@@ -6,6 +6,7 @@
 
 ### 功能
 
+- 项目更名为 **Fireneb Router**：可执行文件 `fireneb-router`、面板/托盘品牌、启动器与发布包一并更名；旧 `ccproxy` 开机自启项与 pid 文件仍兼容识别
 - Windows 系统托盘：左键单击打开面板；右键可打开面板、开关开机自启、退出
 - 开机自启改为当前用户登录启动（写入注册表 Run，无需管理员），旧 SYSTEM 计划任务在 `install` 时尝试迁移删除
 - 面板路径改为 `/dashboard/`：浏览器访问根路径 `/` 会跳转到面板；旧 `/_ccproxy/` 永久重定向到新路径
@@ -35,7 +36,7 @@
 - 调用统计与内嵌统计面板（现为 `/dashboard/`），记录次数、耗时、状态与响应大小
 - Claude Code 与 Codex 全局配置的查看与修改，改动前自动备份
 - Windows 后台运行、停止、状态查询与开机自启（早期为 SYSTEM 计划任务）
-- 版本号在构建时注入，`ccproxy version` 查看
+- 版本号在构建时注入，`fireneb-router version` 查看
 
 ### 发布
 

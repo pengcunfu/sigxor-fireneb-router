@@ -1,4 +1,4 @@
-# ccproxy
+# Fireneb Router
 
 按时段自动切换上游的本地代理：空闲时段走 DeepSeek，高峰时段走 MiniMax。客户端也可以在请求里直接指定模型（如 `deepseek-flash`），跳过时段路由直连对应 provider。
 
@@ -44,19 +44,19 @@ scripts\build.cmd v0.1.0
 
 | 文件 | 说明 |
 | --- | --- |
-| `ccproxy.exe` | 主程序，统计面板页面已内嵌，不需要额外的静态文件 |
-| `config.json` | 配置文件，本地已有则自动复制；没有时先运行 `dist\ccproxy.exe gen-config` 生成 |
-| `claude-ccproxy.cmd`、`claude-ccproxy.json` | Claude Code 启动器与 settings |
-| `codex-ccproxy.cmd` | Codex 启动器 |
+| `fireneb-router.exe` | 主程序，统计面板页面已内嵌，不需要额外的静态文件 |
+| `config.json` | 配置文件，本地已有则自动复制；没有时先运行 `dist\fireneb-router.exe gen-config` 生成 |
+| `claude-fireneb-router.cmd`、`claude-fireneb-router.json` | Claude Code 启动器与 settings |
+| `codex-fireneb-router.cmd` | Codex 启动器 |
 
-首次运行会在 `config.json` 同目录生成 `ccproxy.log`、`ccproxy-calls.jsonl`、`ccproxy-config.pid`，无需提前准备。
+首次运行会在 `config.json` 同目录生成 `fireneb-router.log`、`fireneb-router-calls.jsonl`、`fireneb-router-config.pid`，无需提前准备。
 
 `dist\config.json` 是从根目录原样复制的，里面有真实 API Key，只留作本地运行，不要把这个目录外发或提交。
 
 ### 源码结构
 
 ```
-ccproxy/
+fireneb-router/
 ├── cmd/ccproxy/          命令行入口：main、子命令、参数解析、版本号
 ├── internal/
 │   ├── config/           配置结构、加载校验、热重载、选路
@@ -76,13 +76,13 @@ ccproxy/
 
 ## 配置
 
-首次运行 `dist\ccproxy.exe gen-config` 会生成 `config.json`（已生成，直接填 key 即可）：
+首次运行 `dist\fireneb-router.exe gen-config` 会生成 `config.json`（已生成，直接填 key 即可）：
 
 ```json
 {
   "listen": "127.0.0.1:4169",
-  "log_file": "ccproxy.log",
-  "stats_file": "ccproxy-calls.jsonl",
+  "log_file": "fireneb-router.log",
+  "stats_file": "fireneb-router-calls.jsonl",
   "default_provider": "deepseek",
   "auto_model": "auto",
   "models": {
@@ -128,7 +128,7 @@ ccproxy/
 | --- | --- |
 | `listen` | 监听地址，默认 `127.0.0.1:4169`。改端口只改这里 |
 | `log_file` | 日志文件；相对路径按配置文件所在目录解析 |
-| `stats_file` | 调用记录文件（JSONL），默认 `ccproxy-calls.jsonl`；相对路径按配置文件所在目录解析 |
+| `stats_file` | 调用记录文件（JSONL），默认 `fireneb-router-calls.jsonl`；相对路径按配置文件所在目录解析 |
 | `default_provider` | 未命中任何时段时使用的 provider |
 | `auto_model` | 触发按时段自动路由的客户端模型名，默认 `auto` |
 | `default_model` | 全局默认模型。客户端没指定可识别的模型时直连它；留空表示按时段自动路由。可在 Web 面板里切换，改动会写回本文件 |
@@ -209,31 +209,31 @@ ccproxy/
 
 ## 接入 Claude Code
 
-先把 ccproxy 跑起来：
+先把 Fireneb Router 跑起来：
 
 ```bat
-dist\ccproxy.exe start
+dist\fireneb-router.exe start
 ```
 
 然后用项目里的启动脚本（非侵入式，只对本次启动生效）：
 
 ```bat
-claude-ccproxy.cmd
+claude-fireneb-router.cmd
 ```
 
 它等价于：
 
 ```bat
-claude --settings "dist\claude-ccproxy.json"
+claude --settings "dist\claude-fireneb-router.json"
 ```
 
-`claude-ccproxy.json`：
+`claude-fireneb-router.json`：
 
 ```json
 {
   "env": {
     "ANTHROPIC_BASE_URL": "http://127.0.0.1:4169",
-    "ANTHROPIC_AUTH_TOKEN": "ccproxy-local",
+    "ANTHROPIC_AUTH_TOKEN": "fireneb-router-local",
     "ANTHROPIC_MODEL": "auto",
     "ANTHROPIC_DEFAULT_HAIKU_MODEL": "auto",
     "ANTHROPIC_DEFAULT_SONNET_MODEL": "auto",
@@ -242,64 +242,64 @@ claude --settings "dist\claude-ccproxy.json"
 }
 ```
 
-Claude Code 发来的 `Authorization`/`x-api-key` 会被 ccproxy 替换成当前 provider 的 Key。默认模型名写 `auto`，由 ccproxy 按时段路由。
+Claude Code 发来的 `Authorization`/`x-api-key` 会被 Fireneb Router 替换成当前 provider 的 Key。默认模型名写 `auto`，由 Fireneb Router 按时段路由。
 
 想在某次会话里直连某个模型，用 `--model` 覆盖（模型名必须在 `config.json` 的 `models` 中配置）：
 
 ```bat
-claude-ccproxy.cmd --model deepseek-flash
-claude-ccproxy.cmd --model minimax-m3
+claude-fireneb-router.cmd --model deepseek-flash
+claude-fireneb-router.cmd --model minimax-m3
 ```
 
-Claude Code 会对 `auto` 或自定义模型名打印一条 `[claude-code:unrecognized_model]` 警告，这是它对未知模型名的正常提示，请求仍会成功。不想看到警告的话，删掉 `claude-ccproxy.json` 里四个模型 env，沿用你全局 settings 的模型名即可（此时会回退到 `auto` 路由）。
+Claude Code 会对 `auto` 或自定义模型名打印一条 `[claude-code:unrecognized_model]` 警告，这是它对未知模型名的正常提示，请求仍会成功。不想看到警告的话，删掉 `claude-fireneb-router.json` 里四个模型 env，沿用你全局 settings 的模型名即可（此时会回退到 `auto` 路由）。
 
 ## 接入 Codex
 
 ```bat
-codex-ccproxy.cmd
+codex-fireneb-router.cmd
 ```
 
 它等价于给 Codex 传入以下覆盖配置：
 
 ```bat
 codex ^
-  -c "model_provider='ccproxy'" ^
-  -c "model_providers.ccproxy.name='ccproxy'" ^
-  -c "model_providers.ccproxy.base_url='http://127.0.0.1:4169/v1'" ^
-  -c "model_providers.ccproxy.wire_api='responses'" ^
-  -c "model_providers.ccproxy.experimental_bearer_token='ccproxy-local'"
+  -c "model_provider='fireneb-router'" ^
+  -c "model_providers.fireneb-router.name='Fireneb Router'" ^
+  -c "model_providers.fireneb-router.base_url='http://127.0.0.1:4169/v1'" ^
+  -c "model_providers.fireneb-router.wire_api='responses'" ^
+  -c "model_providers.fireneb-router.experimental_bearer_token='fireneb-router-local'"
 ```
 
-Codex 0.146+ 只支持 Responses 协议，ccproxy 会把 `/v1/responses` 原样转发到当前 provider 的 `responses` 端点，因此 Codex 的 `apply_patch` 等 custom 工具不受影响。
+Codex 0.146+ 只支持 Responses 协议，Fireneb Router 会把 `/v1/responses` 原样转发到当前 provider 的 `responses` 端点，因此 Codex 的 `apply_patch` 等 custom 工具不受影响。
 
 Codex 的 model 同样参与选路，`auto` 走时段路由，`models` 里的名字直连：
 
 ```bat
-codex-ccproxy.cmd -m auto
-codex-ccproxy.cmd -m deepseek-flash
-codex-ccproxy.cmd -m minimax-m3
+codex-fireneb-router.cmd -m auto
+codex-fireneb-router.cmd -m deepseek-flash
+codex-fireneb-router.cmd -m minimax-m3
 ```
 
 也可以写进 `~/.codex/config.toml`：
 
 ```bat
-ccproxy config codex set model deepseek-flash
-ccproxy config codex set model auto
+fireneb-router config codex set model deepseek-flash
+fireneb-router config codex set model auto
 ```
 
 ## 运行、后台、托盘与开机自启
 
 ```bat
-dist\ccproxy.exe run       :: 前台（Windows 会显示托盘图标）
-dist\ccproxy.exe start     :: 后台（无控制台窗口，托盘图标仍在）
-dist\ccproxy.exe status    :: 状态 + 当前时段 + 开机自启状态
-dist\ccproxy.exe stop
-dist\ccproxy.exe install   :: 开启开机自启（当前用户登录启动，无需管理员）
-dist\ccproxy.exe uninstall :: 关闭开机自启
-dist\ccproxy.exe stats     :: 调用统计
-dist\ccproxy.exe config    :: Claude Code / Codex 的全局配置
-dist\ccproxy.exe web       :: 独立统计面板
-dist\ccproxy.exe version   :: 版本号
+dist\fireneb-router.exe run       :: 前台（Windows 会显示托盘图标）
+dist\fireneb-router.exe start     :: 后台（无控制台窗口，托盘图标仍在）
+dist\fireneb-router.exe status    :: 状态 + 当前时段 + 开机自启状态
+dist\fireneb-router.exe stop
+dist\fireneb-router.exe install   :: 开启开机自启（当前用户登录启动，无需管理员）
+dist\fireneb-router.exe uninstall :: 关闭开机自启
+dist\fireneb-router.exe stats     :: 调用统计
+dist\fireneb-router.exe config    :: Claude Code / Codex 的全局配置
+dist\fireneb-router.exe web       :: 独立统计面板
+dist\fireneb-router.exe version   :: 版本号
 ```
 
 Windows 下 `run` / `start` 会在系统托盘显示图标：
@@ -309,7 +309,7 @@ Windows 下 `run` / `start` 会在系统托盘显示图标：
 
 开机自启写入当前用户的注册表 `HKCU\...\Run`（登录后后台启动），不需要管理员；托盘菜单里也可以随时开关。若以前用过旧的 SYSTEM 计划任务，执行一次 `install` 会迁移并尽量删掉旧任务。
 
-pid 文件按配置文件名区分（如 `config.json` → `ccproxy-config.pid`）。
+pid 文件按配置文件名区分（如 `config.json` → `fireneb-router-config.pid`）。
 
 ## 调用统计
 
@@ -348,7 +348,7 @@ token 用量来自上游响应里的 `usage` 字段：流式响应按 SSE 的 `d
 http://127.0.0.1:4169/
 ```
 
-会自动跳到 `http://127.0.0.1:4169/dashboard/`。面板挂在代理自己的监听地址下，不需要额外进程。旧地址 `/_ccproxy/` 会 301 到新路径。
+会自动跳到 `http://127.0.0.1:4169/dashboard/`。面板挂在代理自己的监听地址下，不需要额外进程。旧地址 `/_fireneb-router/` 会 301 到新路径。
 
 面板有两个页签：
 
@@ -372,8 +372,8 @@ rmdir /s /q node_modules
 代理没跑的时候，用独立命令起面板：
 
 ```bat
-ccproxy web                      :: 默认 127.0.0.1:4168
-ccproxy web -addr 127.0.0.1:4170
+fireneb-router web                      :: 默认 127.0.0.1:4168
+fireneb-router web -addr 127.0.0.1:4170
 ```
 
 独立面板同样能改配置（写的是同一个 `config.json`），但代理没在跑时改配置不会立刻影响已经启动的代理进程。
@@ -381,11 +381,11 @@ ccproxy web -addr 127.0.0.1:4170
 ### 终端统计
 
 ```bat
-ccproxy stats                    :: 文本报告
-ccproxy stats --since 24h        ;; 只看近 24 小时
-ccproxy stats --json             ;; 输出 JSON，方便脚本处理
-ccproxy stats --top 5            ;; 每个维度只显示前 5 项
-ccproxy stats --clear            ;; 清空调用记录
+fireneb-router stats                    :: 文本报告
+fireneb-router stats --since 24h        ;; 只看近 24 小时
+fireneb-router stats --json             ;; 输出 JSON，方便脚本处理
+fireneb-router stats --top 5            ;; 每个维度只显示前 5 项
+fireneb-router stats --clear            ;; 清空调用记录
 ```
 
 `--since` 支持 `2006-01-02` 和 `24h` / `7d` 两种写法。终端与面板用的是同一套聚合逻辑，数字一致。
@@ -395,21 +395,21 @@ ccproxy stats --clear            ;; 清空调用记录
 `config` 子命令可以查看和修改 Claude Code 与 Codex 的全局配置：
 
 ```bat
-ccproxy config claude show                             :: 打印 ~/.claude/settings.json
-ccproxy config claude get env.ANTHROPIC_BASE_URL
-ccproxy config claude set env.ANTHROPIC_MODEL deepseek-flash
-ccproxy config claude unset model
-ccproxy config claude path                              ;; 打印文件路径
+fireneb-router config claude show                             :: 打印 ~/.claude/settings.json
+fireneb-router config claude get env.ANTHROPIC_BASE_URL
+fireneb-router config claude set env.ANTHROPIC_MODEL deepseek-flash
+fireneb-router config claude unset model
+fireneb-router config claude path                              ;; 打印文件路径
 
-ccproxy config codex show                              :: 打印 ~/.codex/config.toml
-ccproxy config codex get model_providers.ccproxy.base_url
-ccproxy config codex set model_provider ccproxy
-ccproxy config codex set model_providers.ccproxy.base_url http://127.0.0.1:4169/v1
-ccproxy config codex unset model_providers.ark
-ccproxy config codex path
+fireneb-router config codex show                              :: 打印 ~/.codex/config.toml
+fireneb-router config codex get model_providers.fireneb-router.base_url
+fireneb-router config codex set model_provider fireneb-router
+fireneb-router config codex set model_providers.fireneb-router.base_url http://127.0.0.1:4169/v1
+fireneb-router config codex unset model_providers.ark
+fireneb-router config codex path
 ```
 
-键路径用点号分隔：`env.ANTHROPIC_BASE_URL`、`permissions.defaultMode`、`model_providers.ccproxy.base_url`。
+键路径用点号分隔：`env.ANTHROPIC_BASE_URL`、`permissions.defaultMode`、`model_providers.fireneb-router.base_url`。
 
 值的写法：
 
@@ -435,7 +435,7 @@ ccproxy config codex path
 用 `--file <路径>` 可以操作别的文件，方便先在副本上试：
 
 ```bat
-ccproxy config codex set --file D:\tmp\config.toml model_provider ccproxy
+fireneb-router config codex set --file D:\tmp\config.toml model_provider fireneb-router
 ```
 
 ## 使用限制
@@ -456,7 +456,7 @@ ccproxy config codex set --file D:\tmp\config.toml model_provider ccproxy
 
 ## 版本与发布
 
-版本号遵循 `vX.Y.Z`，由 git tag 驱动，构建时通过 `-ldflags -X main.version` 注入，`ccproxy version` 可查看当前版本。
+版本号遵循 `vX.Y.Z`，由 git tag 驱动，构建时通过 `-ldflags -X main.version` 注入，`fireneb-router version` 可查看当前版本。
 
 发布步骤：
 
@@ -473,7 +473,7 @@ git push origin v0.1.0
    - `ci.yml`：推送到 main 或提交 PR 时，在 Linux 与 Windows 上执行 `go vet` 和测试
    - `release.yml`：推送 `v*` tag 后执行测试，编译 windows/amd64、linux/amd64、darwin/amd64、darwin/arm64，创建 Release 并上传 `SHA256SUMS.txt`
 
-发布包不含 `config.json`。Windows 包内附带 `claude-ccproxy.cmd`、`claude-ccproxy.json`、`codex-ccproxy.cmd`，首次运行用 `ccproxy gen-config` 生成配置。
+发布包不含 `config.json`。Windows 包内附带 `claude-fireneb-router.cmd`、`claude-fireneb-router.json`、`codex-fireneb-router.cmd`，首次运行用 `fireneb-router gen-config` 生成配置。
 
 ## 开发与测试
 
