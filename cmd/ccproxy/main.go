@@ -21,6 +21,9 @@ import (
 )
 
 func main() {
+	// windowsgui 子系统双击无控制台；挂到父终端后，cmd 里仍能看到 CLI 输出。
+	daemon.AttachParentConsole()
+
 	cfgPath, cmd, cmdArgs, err := parseArgs(os.Args[1:])
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "错误: %v\n\n", err)
@@ -32,6 +35,15 @@ func main() {
 	}
 	if abs, err := filepath.Abs(cfgPath); err == nil {
 		cfgPath = abs
+	}
+
+	// 双击 / 无控制台：按后台托盘模式；终端里 run 仍前台打日志。
+	guiLaunch := false
+	if cmd == "run" {
+		guiLaunch = daemon.IsGUILaunch()
+		if guiLaunch {
+			_ = os.Setenv(logx.DaemonEnvKey, "1")
+		}
 	}
 
 	var runErr error
@@ -47,7 +59,7 @@ func main() {
 
 	switch cmd {
 	case "run":
-		runErr = cmdRun(cfgPath)
+		runErr = cmdRun(cfgPath, guiLaunch)
 	case "start":
 		runErr = daemon.Start(cfgPath)
 	case "stop":
@@ -136,8 +148,8 @@ func printUsage() {
   %s [命令] [-c 配置文件]
 
 命令:
-  run         前台运行（默认命令）
-  start       后台启动
+  run         运行代理（默认命令；Windows 双击无控制台、单实例；终端里仍前台输出）
+  start       后台启动（无控制台窗口；已在运行则拒绝）
   stop        停止后台进程
   status      查看运行状态、当前时段与开机自启状态
   install     开启开机自启（当前用户登录启动，无需管理员；托盘里也可开关）
@@ -157,7 +169,15 @@ func printUsage() {
 `, brand.Binary)
 }
 
-func cmdRun(cfgPath string) error {
+func cmdRun(cfgPath string, guiLaunch bool) error {
+	// 单实例：已有存活进程时，双击静默退出；终端里给出明确错误。
+	if info, ok := daemon.LivingInstance(cfgPath); ok {
+		if guiLaunch {
+			return nil
+		}
+		return fmt.Errorf("%s 已在运行 (PID %d)，请先 stop 或使用托盘退出", brand.Name, info.PID)
+	}
+
 	cfg, err := config.LoadConfig(cfgPath)
 	if err != nil {
 		return err
@@ -183,6 +203,9 @@ func cmdRun(cfgPath string) error {
 	// 写 pid 文件，便于 start/stop/status 与开机自启（run 方式启动）统一管理。
 	pidFile := daemon.PIDFilePath(cfgPath)
 	myPID := os.Getpid()
+	// 清理残留 pid（进程已死）后再写入，避免双击二次启动误判。
+	_ = os.Remove(daemon.ResolvePIDFile(cfgPath))
+	_ = os.Remove(daemon.PIDFilePath(cfgPath))
 	if err := daemon.WritePIDFile(pidFile, myPID); err != nil {
 		lg.Printf("警告: 写入 pid 文件 %s 失败: %v", pidFile, err)
 	}

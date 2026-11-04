@@ -49,13 +49,17 @@ help:
 	@echo "  variables: VERSION=$(VERSION) COMMIT=$(COMMIT)"
 
 # Local single-platform build with version stamp, plus launchers and config.
+# On Windows the binary is a GUI subsystem app (-H windowsgui): no console flash
+# on double-click; CLI still works via AttachParentConsole.
 build:
 	@ver="$(VERSION)"; [ -n "$$ver" ] || ver=dev; \
 	commit="$(COMMIT)"; \
 	ext=$$([ "$(OS)" = "Windows_NT" ] && echo .exe); \
+	ldflags="-X main.version=$$ver -X main.commit=$$commit"; \
+	[ "$(OS)" = "Windows_NT" ] && ldflags="$$ldflags -H windowsgui"; \
 	echo "[build] $(DIST_DIR)/$(BINARY)$$ext ($$ver)"; \
 	rm -rf $(DIST_DIR) && mkdir -p $(DIST_DIR) || exit 1; \
-	go build -trimpath -ldflags "-X main.version=$$ver -X main.commit=$$commit" \
+	go build -trimpath -ldflags "$$ldflags" \
 	  -o $(DIST_DIR)/$(BINARY)$$ext $(PKG) || exit 1; \
 	cp $(SCRIPTS)/claude-fireneb-router.cmd $(SCRIPTS)/claude-fireneb-router.json $(SCRIPTS)/codex-fireneb-router.cmd $(DIST_DIR)/ || exit 1; \
 	if [ -f config.json ]; then cp config.json $(DIST_DIR)/; \
@@ -67,10 +71,11 @@ dist:
 	@rm -rf $(DIST_DIR) && mkdir -p $(DIST_DIR)
 	@for p in $(PLATFORMS); do \
 	  os=$${p%/*}; arch=$${p#*/}; ext=; \
-	  [ "$$os" = windows ] && ext=.exe; \
+	  ldflags="-s -w -X main.version=$(VERSION) -X main.commit=$(COMMIT)"; \
+	  [ "$$os" = windows ] && ext=.exe && ldflags="$$ldflags -H windowsgui"; \
 	  echo "[build] $(DIST_DIR)/$(BINARY)-$$os-$$arch$$ext"; \
 	  CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build -trimpath \
-	    -ldflags "-s -w -X main.version=$(VERSION) -X main.commit=$(COMMIT)" \
+	    -ldflags "$$ldflags" \
 	    -o $(DIST_DIR)/$(BINARY)-$$os-$$arch$$ext $(PKG) || exit 1; \
 	done
 	@echo "[ok] $(words $(PLATFORMS)) platforms -> $(DIST_DIR)/"

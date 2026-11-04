@@ -48,6 +48,10 @@ coverage.*
 *.swp
 *.swo
 
+# ===== 图标预览（由 scripts/gen_tray_icon.go 生成，入库的是 icon.ico / *.syso）=====
+/scripts/tray-icon-*.png
+/scripts/exe-icon-preview.png
+
 # ===== Node（重建 web/echarts.min.js 时临时装的依赖，不入库）=====
 node_modules/
 

@@ -10,10 +10,11 @@ if not defined VERSION set "VERSION=dev"
 set "COMMIT="
 for /f "delims=" %%c in ('git rev-parse --short HEAD 2^>nul') do set "COMMIT=%%c"
 
-echo [1/3] go build -^> dist\fireneb-router.exe (version %VERSION%)
+echo [1/3] go build -^> dist\fireneb-router.exe (version %VERSION%, windowsgui)
 if exist dist rmdir /s /q dist
 mkdir dist
-go build -trimpath -ldflags "-X main.version=%VERSION% -X main.commit=%COMMIT%" -o dist\fireneb-router.exe ./cmd/ccproxy
+rem -H windowsgui: desktop subsystem, no console on double-click; icon from rsrc_windows_amd64.syso
+go build -trimpath -ldflags "-H windowsgui -X main.version=%VERSION% -X main.commit=%COMMIT%" -o dist\fireneb-router.exe ./cmd/ccproxy
 if errorlevel 1 (
   echo build failed
   exit /b 1

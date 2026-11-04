@@ -84,3 +84,19 @@ func RemovePIDFileIfMatches(path string, pid int) {
 		_ = os.Remove(path)
 	}
 }
+
+// LivingInstance 若已有存活的后台/前台实例则返回其信息。
+// 本进程自己写的 pid 不算（info.PID == os.Getpid()）。
+func LivingInstance(cfgPath string) (PIDInfo, bool) {
+	info, err := ReadPIDFile(ResolvePIDFile(cfgPath))
+	if err != nil {
+		return PIDInfo{}, false
+	}
+	if info.PID == os.Getpid() {
+		return PIDInfo{}, false
+	}
+	if !ProcessAlive(info) {
+		return PIDInfo{}, false
+	}
+	return info, true
+}

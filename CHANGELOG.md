@@ -6,6 +6,9 @@
 
 ### 功能
 
+- Windows 双击启动不再弹出控制台：独占控制台时自动隐藏并按后台托盘运行；同一配置最多一个实例（再次双击静默退出）
+- Windows 可执行文件改为桌面子系统（`-H windowsgui`），并嵌入 exe 图标与版本信息；终端里仍可通过挂接父控制台使用 CLI
+- 托盘图标改为平面几何标（深蓝节点圆 + 橙黄火焰），与面板配色一致；可用 `go run scripts/gen_tray_icon.go` 后 `go generate ./cmd/ccproxy` 重新生成
 - 项目更名为 **Fireneb Router**：可执行文件 `fireneb-router`、面板/托盘品牌、启动器与发布包一并更名；旧 `ccproxy` 开机自启项与 pid 文件仍兼容识别
 - Windows 系统托盘：左键单击打开面板；右键可打开面板、开关开机自启、退出
 - 开机自启改为当前用户登录启动（写入注册表 Run，无需管理员），旧 SYSTEM 计划任务在 `install` 时尝试迁移删除

@@ -68,8 +68,12 @@ jobs:
           bin=fireneb-router
           [ "$GOOS" = windows ] && bin=fireneb-router.exe
           mkdir -p out
+          ldflags="-s -w -X main.version=$VERSION -X main.commit=$commit"
+          if [ "$GOOS" = windows ]; then
+            ldflags="$ldflags -H windowsgui"
+          fi
           CGO_ENABLED=0 go build -trimpath \
-            -ldflags "-s -w -X main.version=$VERSION -X main.commit=$commit" \
+            -ldflags "$ldflags" \
             -o "out/$bin" ./cmd/ccproxy
           if [ "$GOOS" = windows ]; then
             cp scripts/claude-fireneb-router.cmd scripts/claude-fireneb-router.json scripts/codex-fireneb-router.cmd out/

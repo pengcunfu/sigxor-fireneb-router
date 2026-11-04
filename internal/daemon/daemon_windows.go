@@ -54,13 +54,12 @@ func Start(cfgPath string) error {
 		return err
 	}
 
-	pidFile := ResolvePIDFile(cfgPath)
-	if info, err := ReadPIDFile(pidFile); err == nil && ProcessAlive(info) {
-		return fmt.Errorf("%s 已在后台运行 (PID %d)", brand.Name, info.PID)
+	if info, ok := LivingInstance(cfgPath); ok {
+		return fmt.Errorf("%s 已在运行 (PID %d)", brand.Name, info.PID)
 	}
-	_ = os.Remove(pidFile)
+	_ = os.Remove(ResolvePIDFile(cfgPath))
 	_ = os.Remove(legacyPIDFilePath(cfgPath))
-	pidFile = PIDFilePath(cfgPath)
+	pidFile := PIDFilePath(cfgPath)
 
 	exe, err := os.Executable()
 	if err != nil {
