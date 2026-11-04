@@ -54,7 +54,7 @@ func TestDashboardServesPageAndAPI(t *testing.T) {
 			t.Fatalf("状态码 = %d, want 200", res.StatusCode)
 		}
 		body, _ := io.ReadAll(res.Body)
-		if !strings.Contains(string(body), "ccproxy") {
+		if !strings.Contains(string(body), "Fireneb Router") {
 			t.Errorf("返回的不是面板页面: %s", body[:min(200, len(body))])
 		}
 	})

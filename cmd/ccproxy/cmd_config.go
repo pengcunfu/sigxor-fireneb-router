@@ -31,11 +31,11 @@ func cmdConfig(cfgPath string, args []string) error {
 
 // printConfigUsage 打印 config 子命令的用法。
 func printConfigUsage() {
-	fmt.Print(`ccproxy config —— 查看与修改 Claude Code / Codex 的全局配置
+	fmt.Print(`fireneb-router config —— 查看与修改 Claude Code / Codex 的全局配置
 
 用法:
-  ccproxy config claude <动作> [参数]
-  ccproxy config codex  <动作> [参数]
+  fireneb-router config claude <动作> [参数]
+  fireneb-router config codex  <动作> [参数]
 
 动作:
   show              打印配置文件全文
@@ -46,7 +46,7 @@ func printConfigUsage() {
 
 键路径用点号分隔:
   claude  env.ANTHROPIC_BASE_URL、permissions.defaultMode、model
-  codex   model、model_provider、model_providers.ccproxy.base_url
+  codex   model、model_provider、model_providers.fireneb-router.base_url
 
 通用选项:
   --file <路径>     操作指定的配置文件，而不是默认的全局配置
@@ -347,7 +347,7 @@ func showTOMLConfig(path string) error {
 	fmt.Println(string(data))
 
 	doc := confedit.NewTOMLDoc(string(data))
-	keys := []string{"model", "model_provider", "model_providers.ccproxy.base_url", "model_providers.ccproxy.wire_api"}
+	keys := []string{"model", "model_provider", "model_providers.fireneb-router.base_url", "model_providers.fireneb-router.wire_api"}
 	var lines []string
 	for _, k := range keys {
 		parts, err := confedit.SplitKeyPath(k)

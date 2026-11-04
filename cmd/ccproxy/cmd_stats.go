@@ -91,7 +91,7 @@ func clearStatsFile(path string) error {
 
 // printStatsText 以文本形式打印统计结果。
 func printStatsText(path string, st stats.Stats) {
-	fmt.Printf("ccproxy 调用统计\n")
+	fmt.Printf("Fireneb Router 调用统计\n")
 	fmt.Printf("数据源: %s\n", path)
 	if st.Total == 0 {
 		fmt.Println("\n暂无调用记录。")

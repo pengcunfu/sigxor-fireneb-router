@@ -10,12 +10,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"golang.org/x/sys/windows/registry"
-)
+	"ccproxy/internal/brand"
 
-const (
-	autostartTaskName = "CCProxy"
-	autostartRunValue = "CCProxy"
+	"golang.org/x/sys/windows/registry"
 )
 
 // autostartCommand 生成开机自启要执行的命令行。
@@ -34,29 +31,32 @@ func autostartCommand(cfgPath string) (string, error) {
 	return fmt.Sprintf("\"%s\" start -c \"%s\"", exe, cfgPath), nil
 }
 
-// AutostartEnabled 判断当前用户是否已开启开机自启（注册表或旧版计划任务）。
+// AutostartEnabled 判断当前用户是否已开启开机自启（新/旧注册表项或旧版计划任务）。
 func AutostartEnabled() bool {
-	return autostartRegistryEnabled() || autostartTaskInstalled()
+	return autostartRegistryHas(brand.AutostartKey) ||
+		autostartRegistryHas(brand.LegacyAutostartRun) ||
+		autostartTaskInstalled()
 }
 
-func autostartRegistryEnabled() bool {
+func autostartRegistryHas(name string) bool {
 	k, err := registry.OpenKey(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\Run`, registry.QUERY_VALUE)
 	if err != nil {
 		return false
 	}
 	defer k.Close()
-	_, _, err = k.GetStringValue(autostartRunValue)
+	_, _, err = k.GetStringValue(name)
 	return err == nil
 }
 
+func autostartRegistryEnabled() bool {
+	return autostartRegistryHas(brand.AutostartKey) || autostartRegistryHas(brand.LegacyAutostartRun)
+}
+
 func autostartTaskInstalled() bool {
-	return exec.Command("schtasks", "/Query", "/TN", autostartTaskName).Run() == nil
+	return exec.Command("schtasks", "/Query", "/TN", brand.LegacyAutostartTask).Run() == nil
 }
 
 // Install 注册当前用户开机自启（登录后启动，无需管理员）。
-//
-// 写入 HKCU\...\Run，进程以当前用户身份运行，托盘图标可见。
-// 若仍残留旧的 SYSTEM 计划任务，会尝试一并删除（失败只警告）。
 func Install(cfgPath string) error {
 	cmd, err := autostartCommand(cfgPath)
 	if err != nil {
@@ -68,41 +68,45 @@ func Install(cfgPath string) error {
 		return fmt.Errorf("打开开机启动注册表失败: %w", err)
 	}
 	defer k.Close()
-	if err := k.SetStringValue(autostartRunValue, cmd); err != nil {
+	if err := k.SetStringValue(brand.AutostartKey, cmd); err != nil {
 		return fmt.Errorf("写入开机启动项失败: %w", err)
 	}
+	// 清掉旧名，避免登录时起两份。
+	_ = k.DeleteValue(brand.LegacyAutostartRun)
 
 	if autostartTaskInstalled() {
-		if out, err := exec.Command("schtasks", "/Delete", "/TN", autostartTaskName, "/F").CombinedOutput(); err != nil {
+		if out, err := exec.Command("schtasks", "/Delete", "/TN", brand.LegacyAutostartTask, "/F").CombinedOutput(); err != nil {
 			fmt.Printf("警告: 旧版计划任务 %s 仍在，删除失败（可忽略或手动删）: %v\n  %s\n",
-				autostartTaskName, err, windowsToolOutput(out))
+				brand.LegacyAutostartTask, err, windowsToolOutput(out))
 		} else {
-			fmt.Printf("已移除旧版计划任务 %s（改为当前用户登录启动）\n", autostartTaskName)
+			fmt.Printf("已移除旧版计划任务 %s\n", brand.LegacyAutostartTask)
 		}
 	}
 
-	fmt.Printf("已开启开机自启（当前用户登录后自动后台启动，无需管理员）\n")
+	fmt.Printf("已开启 %s 开机自启（当前用户登录后自动后台启动，无需管理员）\n", brand.Name)
 	fmt.Printf("启动命令: %s\n", cmd)
 	return nil
 }
 
-// Uninstall 移除开机自启（注册表 Run 与旧版计划任务）。
+// Uninstall 移除开机自启（新/旧注册表项与旧版计划任务）。
 func Uninstall(_ string) error {
 	removed := false
 
 	k, err := registry.OpenKey(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\Run`, registry.SET_VALUE)
 	if err == nil {
-		if delErr := k.DeleteValue(autostartRunValue); delErr == nil {
-			removed = true
-		} else if delErr != registry.ErrNotExist {
-			k.Close()
-			return fmt.Errorf("删除开机启动注册表项失败: %w", delErr)
+		for _, name := range []string{brand.AutostartKey, brand.LegacyAutostartRun} {
+			if delErr := k.DeleteValue(name); delErr == nil {
+				removed = true
+			} else if delErr != registry.ErrNotExist {
+				k.Close()
+				return fmt.Errorf("删除开机启动注册表项 %s 失败: %w", name, delErr)
+			}
 		}
 		k.Close()
 	}
 
 	if autostartTaskInstalled() {
-		out, err := exec.Command("schtasks", "/Delete", "/TN", autostartTaskName, "/F").CombinedOutput()
+		out, err := exec.Command("schtasks", "/Delete", "/TN", brand.LegacyAutostartTask, "/F").CombinedOutput()
 		if err != nil {
 			return fmt.Errorf("删除旧版计划任务失败（可能需要管理员权限）: %v\nschtasks 输出: %s", err, windowsToolOutput(out))
 		}
@@ -117,8 +121,6 @@ func Uninstall(_ string) error {
 	return nil
 }
 
-// windowsToolOutput 处理 schtasks/taskkill 等系统工具的输出。
-// 中文 Windows 下这些工具输出 GBK，直接打印会乱码，因此非 UTF-8 时省略原文。
 func windowsToolOutput(out []byte) string {
 	s := strings.TrimSpace(string(out))
 	if s == "" {

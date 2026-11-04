@@ -37,16 +37,16 @@ jobs:
         include:
           - goos: windows
             goarch: amd64
-            asset: ccproxy-windows-amd64.zip
+            asset: fireneb-router-windows-amd64.zip
           - goos: linux
             goarch: amd64
-            asset: ccproxy-linux-amd64.tar.gz
+            asset: fireneb-router-linux-amd64.tar.gz
           - goos: darwin
             goarch: amd64
-            asset: ccproxy-darwin-amd64.tar.gz
+            asset: fireneb-router-darwin-amd64.tar.gz
           - goos: darwin
             goarch: arm64
-            asset: ccproxy-darwin-arm64.tar.gz
+            asset: fireneb-router-darwin-arm64.tar.gz
     steps:
       - uses: actions/checkout@v4
 
@@ -65,14 +65,14 @@ jobs:
         run: |
           set -euo pipefail
           commit="${COMMIT:0:7}"
-          bin=ccproxy
-          [ "$GOOS" = windows ] && bin=ccproxy.exe
+          bin=fireneb-router
+          [ "$GOOS" = windows ] && bin=fireneb-router.exe
           mkdir -p out
           CGO_ENABLED=0 go build -trimpath \
             -ldflags "-s -w -X main.version=$VERSION -X main.commit=$commit" \
             -o "out/$bin" ./cmd/ccproxy
           if [ "$GOOS" = windows ]; then
-            cp scripts/claude-ccproxy.cmd scripts/claude-ccproxy.json scripts/codex-ccproxy.cmd out/
+            cp scripts/claude-fireneb-router.cmd scripts/claude-fireneb-router.json scripts/codex-fireneb-router.cmd out/
             (cd out && zip -q -r "../$ASSET" .)
           else
             tar -C out -czf "$ASSET" "$bin"
@@ -108,6 +108,6 @@ jobs:
             gh release upload "$GITHUB_REF_NAME" dist/* --clobber
           else
             gh release create "$GITHUB_REF_NAME" dist/* \
-              --title "ccproxy $GITHUB_REF_NAME" \
+              --title "Fireneb Router $GITHUB_REF_NAME" \
               --generate-notes
           fi

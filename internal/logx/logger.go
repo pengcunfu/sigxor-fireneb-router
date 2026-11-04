@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-const DaemonEnvKey = "CCPROXY_DAEMON"
+const DaemonEnvKey = "FIRENEB_ROUTER_DAEMON"
 
 // Logger 是极简的并发安全日志器：控制台 + 可选文件。
 type Logger struct {

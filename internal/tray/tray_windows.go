@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"runtime"
 
+	"ccproxy/internal/brand"
 	"ccproxy/internal/daemon"
 
 	"github.com/energye/systray"
@@ -43,10 +44,10 @@ func Run(opts Options) {
 
 func onReady(opts Options) {
 	systray.SetIcon(iconData)
-	systray.SetTitle("ccproxy")
+	systray.SetTitle(brand.Name)
 	tip := opts.Tooltip
 	if tip == "" {
-		tip = "ccproxy"
+		tip = brand.Name
 	}
 	systray.SetTooltip(tip)
 
@@ -73,7 +74,7 @@ func onReady(opts Options) {
 	mOpen := systray.AddMenuItem("打开面板", "在浏览器中打开统计与设置面板")
 	mOpen.Click(openPanel)
 
-	mAuto := systray.AddMenuItemCheckbox("开机自启动", "登录 Windows 后自动启动 ccproxy", daemon.AutostartEnabled())
+	mAuto := systray.AddMenuItemCheckbox("开机自启动", "登录 Windows 后自动启动 "+brand.Name, daemon.AutostartEnabled())
 	mAuto.Click(func() {
 		if daemon.AutostartEnabled() {
 			if err := daemon.Uninstall(opts.CfgPath); err != nil {

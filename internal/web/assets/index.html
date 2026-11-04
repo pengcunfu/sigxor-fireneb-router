@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ccproxy</title>
+<title>Fireneb Router</title>
 <style>
 :root {
   /* 画布色板：深色面板（页面底 / 卡片 / 描边 / 文字） */
@@ -202,7 +202,7 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; font-
 <body>
 <header>
   <div class="brand">
-    <h1>ccproxy</h1>
+    <h1>Fireneb Router</h1>
     <span class="sub" id="pageSub">调用统计</span>
   </div>
   <nav class="nav" aria-label="页面切换">
@@ -1342,7 +1342,7 @@ async function saveConfig() {
     if (!res.ok || data.error) throw new Error(data.error || ("HTTP " + res.status));
     const restart = data.restart_required || [];
     if (restart.length) {
-      $("restartBanner").textContent = "已写入配置。以下字段需重启 ccproxy 后生效：" + restart.join("、");
+      $("restartBanner").textContent = "已写入配置。以下字段需重启 Fireneb Router 后生效：" + restart.join("、");
       $("restartBanner").classList.remove("hidden");
       toast("已保存；部分字段需重启");
     } else {

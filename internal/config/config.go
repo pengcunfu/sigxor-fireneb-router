@@ -10,6 +10,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"ccproxy/internal/brand"
 )
 
 const (
@@ -25,7 +27,7 @@ const (
 	DefaultAutoModel = "auto"
 
 	// DefaultStatsFileName 是调用记录文件的默认名，与配置文件同目录。
-	DefaultStatsFileName = "ccproxy-calls.jsonl"
+	DefaultStatsFileName = brand.DefaultStatsFile
 )
 
 // Endpoint 是某个 Provider 在一种客户端协议下的上游端点。
@@ -101,7 +103,7 @@ type Window struct {
 	endMin   int
 }
 
-// Config 是 ccproxy 的全部配置。
+// Config 是 Fireneb Router 的全部配置。
 type Config struct {
 	Listen          string `json:"listen"`
 	LogFile         string `json:"log_file"`
@@ -120,8 +122,8 @@ type Config struct {
 
 const Template = `{
   "listen": "127.0.0.1:4169",
-  "log_file": "ccproxy.log",
-  "stats_file": "ccproxy-calls.jsonl",
+  "log_file": "fireneb-router.log",
+  "stats_file": "fireneb-router-calls.jsonl",
   "default_provider": "deepseek",
   "auto_model": "auto",
   "models": {
@@ -176,7 +178,7 @@ func LoadConfig(path string) (*Config, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return nil, fmt.Errorf("配置文件不存在: %s（先运行 ccproxy gen-config 生成模板）", path)
+			return nil, fmt.Errorf("配置文件不存在: %s（先运行 %s gen-config 生成模板）", path, brand.Binary)
 		}
 		return nil, fmt.Errorf("读取配置失败: %w", err)
 	}
@@ -189,7 +191,7 @@ func LoadConfig(path string) (*Config, error) {
 		cfg.Listen = "127.0.0.1:4169"
 	}
 	if cfg.LogFile == "" {
-		cfg.LogFile = "ccproxy.log"
+		cfg.LogFile = brand.DefaultLogFile
 	}
 	if !filepath.IsAbs(cfg.LogFile) {
 		cfg.LogFile = filepath.Join(filepath.Dir(path), cfg.LogFile)

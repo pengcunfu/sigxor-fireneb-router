@@ -2,8 +2,6 @@
 
 package daemon
 
-const autostartTaskName = "CCProxy"
-
 // AutostartEnabled 在非 Windows 上始终为 false。
 func AutostartEnabled() bool { return false }
 

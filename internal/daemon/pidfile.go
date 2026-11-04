@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"ccproxy/internal/brand"
 )
 
 // PIDInfo 记录后台进程的 PID 与可执行文件路径，避免 PID 被系统复用后误判/误杀。
@@ -15,14 +17,36 @@ type PIDInfo struct {
 }
 
 // PIDFilePath 按配置文件区分 pid 文件，避免同目录多个配置相互覆盖。
-// 例如 config.json → ccproxy-config.pid，prod.json → ccproxy-prod.pid。
+// 例如 config.json → fireneb-router-config.pid。
 func PIDFilePath(cfgPath string) string {
+	return pidPathWithPrefix(cfgPath, brand.PIDPrefix)
+}
+
+// legacyPIDFilePath 返回旧版 ccproxy-*.pid 路径，便于 stop/status 兼容升级。
+func legacyPIDFilePath(cfgPath string) string {
+	return pidPathWithPrefix(cfgPath, brand.LegacyPIDPrefix)
+}
+
+func pidPathWithPrefix(cfgPath, prefix string) string {
 	base := filepath.Base(cfgPath)
 	stem := strings.TrimSuffix(base, filepath.Ext(base))
 	if stem == "" {
-		stem = "ccproxy"
+		stem = prefix
 	}
-	return filepath.Join(filepath.Dir(cfgPath), "ccproxy-"+stem+".pid")
+	return filepath.Join(filepath.Dir(cfgPath), prefix+"-"+stem+".pid")
+}
+
+// ResolvePIDFile 优先用新版 pid，没有则回退旧版路径。
+func ResolvePIDFile(cfgPath string) string {
+	cur := PIDFilePath(cfgPath)
+	if _, err := os.Stat(cur); err == nil {
+		return cur
+	}
+	legacy := legacyPIDFilePath(cfgPath)
+	if _, err := os.Stat(legacy); err == nil {
+		return legacy
+	}
+	return cur
 }
 
 // ReadPIDFile 读取 pid 文件。

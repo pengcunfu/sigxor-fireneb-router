@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"ccproxy/internal/brand"
 	"ccproxy/internal/config"
 	"ccproxy/internal/logx"
 )
@@ -53,11 +54,13 @@ func Start(cfgPath string) error {
 		return err
 	}
 
-	pidFile := PIDFilePath(cfgPath)
+	pidFile := ResolvePIDFile(cfgPath)
 	if info, err := ReadPIDFile(pidFile); err == nil && ProcessAlive(info) {
-		return fmt.Errorf("ccproxy 已在后台运行 (PID %d)", info.PID)
+		return fmt.Errorf("%s 已在后台运行 (PID %d)", brand.Name, info.PID)
 	}
 	_ = os.Remove(pidFile)
+	_ = os.Remove(legacyPIDFilePath(cfgPath))
+	pidFile = PIDFilePath(cfgPath)
 
 	exe, err := os.Executable()
 	if err != nil {
@@ -71,7 +74,7 @@ func Start(cfgPath string) error {
 	if err := os.MkdirAll(logDir, 0o755); err != nil {
 		return fmt.Errorf("创建日志目录 %s 失败: %w", logDir, err)
 	}
-	stderrPath := filepath.Join(logDir, "ccproxy.stderr.log")
+	stderrPath := filepath.Join(logDir, brand.Binary+".stderr.log")
 	f, err := os.OpenFile(stderrPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
 	if err != nil {
 		return fmt.Errorf("打开错误日志 %s 失败: %w", stderrPath, err)
@@ -110,7 +113,7 @@ func Start(cfgPath string) error {
 
 // Stop 结束后台代理进程。
 func Stop(cfgPath string) error {
-	pidFile := PIDFilePath(cfgPath)
+	pidFile := ResolvePIDFile(cfgPath)
 	info, err := ReadPIDFile(pidFile)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -196,21 +199,24 @@ func Status(cfgPath string) error {
 		}
 	}
 
-	if info, err := ReadPIDFile(PIDFilePath(cfgPath)); err == nil {
+	pidFile := ResolvePIDFile(cfgPath)
+	if info, err := ReadPIDFile(pidFile); err == nil {
 		if ProcessAlive(info) {
 			fmt.Printf("后台进程: 运行中 (PID %d)\n", info.PID)
 		} else {
-			fmt.Printf("后台进程: 未运行（pid 文件残留: %s）\n", PIDFilePath(cfgPath))
+			fmt.Printf("后台进程: 未运行（pid 文件残留: %s）\n", pidFile)
 		}
 	} else {
 		fmt.Printf("后台进程: 未运行\n")
 	}
 
 	if AutostartEnabled() {
-		if autostartRegistryEnabled() {
+		if autostartRegistryHas(brand.AutostartKey) {
 			fmt.Printf("开机自启: 已开启（当前用户登录启动）\n")
+		} else if autostartRegistryHas(brand.LegacyAutostartRun) {
+			fmt.Printf("开机自启: 已开启（旧注册表项，建议重新 install 迁移到 %s）\n", brand.Name)
 		} else {
-			fmt.Printf("开机自启: 已开启（旧版计划任务 %s，建议重新 install 迁移）\n", autostartTaskName)
+			fmt.Printf("开机自启: 已开启（旧版计划任务 %s，建议重新 install 迁移）\n", brand.LegacyAutostartTask)
 		}
 	} else {
 		fmt.Printf("开机自启: 未开启\n")

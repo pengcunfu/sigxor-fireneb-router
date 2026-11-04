@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"ccproxy/internal/brand"
 	"ccproxy/internal/config"
 	"ccproxy/internal/daemon"
 	"ccproxy/internal/logx"
@@ -85,8 +86,8 @@ func main() {
 
 // parseArgs 支持 -c 出现在命令前后，例如：
 //
-//	ccproxy start -c D:\ccproxy\config.json
-//	ccproxy -c D:\ccproxy\config.json start
+//	fireneb-router start -c D:\FirenebRouter\config.json
+//	fireneb-router -c D:\FirenebRouter\config.json start
 //
 // 第一个非选项参数是命令名，其余原样交给子命令解析。
 func parseArgs(args []string) (cfgPath, cmd string, cmdArgs []string, err error) {
@@ -130,9 +131,9 @@ func defaultConfigPath() string {
 }
 
 func printUsage() {
-	fmt.Printf("ccproxy %s —— 按时段自动切换、也可按模型名直连的本地多协议代理\n\n", versionString())
-	fmt.Print(`用法:
-  ccproxy [命令] [-c 配置文件]
+	fmt.Printf("%s %s —— 按时段自动切换、也可按模型名直连的本地多协议代理\n\n", brand.Name, versionString())
+	fmt.Printf(`用法:
+  %s [命令] [-c 配置文件]
 
 命令:
   run         前台运行（默认命令）
@@ -153,7 +154,7 @@ func printUsage() {
 
 统计面板:
   代理运行时托盘图标左键单击即可打开；或访问 http://127.0.0.1:4169/
-`)
+`, brand.Binary)
 }
 
 func cmdRun(cfgPath string) error {
@@ -193,7 +194,7 @@ func cmdRun(cfgPath string) error {
 		ReadHeaderTimeout: 15 * time.Second,
 	}
 
-	lg.Printf("ccproxy 启动 | 监听 %s | 配置 %s", cfg.Listen, cfgPath)
+	lg.Printf("%s 启动 | 监听 %s | 配置 %s", brand.Name, cfg.Listen, cfgPath)
 	lg.Printf("调用记录 %s | 统计面板 http://%s%s", cfg.StatsFile, cfg.Listen, web.Prefix)
 	for _, name := range cfg.ProviderNames() {
 		p := cfg.Providers[name]
@@ -244,7 +245,7 @@ func cmdRun(cfgPath string) error {
 	if tray.Enabled() {
 		listen := cfg.Listen
 		tray.Run(tray.Options{
-			Tooltip: "ccproxy · " + listen,
+			Tooltip: brand.Name + " · " + listen,
 			CfgPath: cfgPath,
 			DashboardURL: func() string {
 				if c := holder.Get(); c != nil && c.Listen != "" {
@@ -282,6 +283,6 @@ func cmdGenConfig(path string) error {
 	if err := os.WriteFile(path, []byte(config.Template), 0o644); err != nil {
 		return fmt.Errorf("写入配置失败: %w", err)
 	}
-	fmt.Printf("已生成配置模板: %s\n请填写 providers 中的 api_key，然后运行:\n  ccproxy run -c \"%s\"\n", path, path)
+	fmt.Printf("已生成配置模板: %s\n请填写 providers 中的 api_key，然后运行:\n  %s run -c \"%s\"\n", path, brand.Binary, path)
 	return nil
 }

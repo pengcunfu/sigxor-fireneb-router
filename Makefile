@@ -2,7 +2,7 @@
 # Keep this file ASCII-only: GNU Make 4.4.1 on Windows misreads UTF-8 comments.
 .DEFAULT_GOAL := help
 
-BINARY    := ccproxy
+BINARY    := fireneb-router
 DIST_DIR  := dist
 SCRIPTS   := scripts
 PKG       := ./cmd/ccproxy
@@ -40,7 +40,7 @@ COMMIT  ?= $(shell git rev-parse --short HEAD)
 .PHONY: help build dist clean
 
 help:
-	@echo "ccproxy - available commands"
+	@echo "Fireneb Router - available commands"
 	@echo ""
 	@echo "  make build     build $(DIST_DIR)/$(BINARY) with launchers and config.json"
 	@echo "  make dist      cross-compile $(words $(PLATFORMS)) platforms into $(DIST_DIR)/"
@@ -57,7 +57,7 @@ build:
 	rm -rf $(DIST_DIR) && mkdir -p $(DIST_DIR) || exit 1; \
 	go build -trimpath -ldflags "-X main.version=$$ver -X main.commit=$$commit" \
 	  -o $(DIST_DIR)/$(BINARY)$$ext $(PKG) || exit 1; \
-	cp $(SCRIPTS)/claude-ccproxy.cmd $(SCRIPTS)/claude-ccproxy.json $(SCRIPTS)/codex-ccproxy.cmd $(DIST_DIR)/ || exit 1; \
+	cp $(SCRIPTS)/claude-fireneb-router.cmd $(SCRIPTS)/claude-fireneb-router.json $(SCRIPTS)/codex-fireneb-router.cmd $(DIST_DIR)/ || exit 1; \
 	if [ -f config.json ]; then cp config.json $(DIST_DIR)/; \
 	else echo "[skip] config.json not found: run $(DIST_DIR)/$(BINARY)$$ext gen-config"; fi; \
 	echo "[ok] $(DIST_DIR)/"
