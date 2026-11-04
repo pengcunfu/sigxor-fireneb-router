@@ -1,10 +1,14 @@
 # ===== 构建产物 =====
-# go build -o ccproxy.exe . 产生的本项目二进制
+# go build / wails build 产物
 /ccproxy.exe
 /ccproxy
+/fireneb-router.exe
+/fireneb-router
 # 交叉编译 / 打包输出目录
 /bin/
 /dist/
+/build/bin/
+/build/windows/installer/*.exe
 # 根目录下的其他 Windows 可执行文件
 /*.exe
 *.dll
@@ -52,8 +56,31 @@ coverage.*
 /scripts/tray-icon-*.png
 /scripts/exe-icon-preview.png
 
-# ===== Node（重建 web/echarts.min.js 时临时装的依赖，不入库）=====
+# ===== Node / 前端 =====
 node_modules/
+frontend/node_modules/
+frontend/package.json.md5
+# vite 产物由构建生成；本地 go build / 测试前需先 npm run build 或 wails build
+# 若希望裸 go test 开箱即用，可临时提交 frontend/dist
+/frontend/dist/
+# vite 依赖预构建缓存 / 增量编译信息
+frontend/.vite/
+*.tsbuildinfo
+# 包管理器日志（package-lock.json 必须入库，不要忽略）
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-store/
+
+# ===== Wails =====
+# build/bin/ 已在上面「构建产物」忽略；build/ 下的 Info.plist / icon.ico / installer
+# 脚本是源文件，必须入库，不要整目录忽略 /build/
+/build/windows/*.exe
+/build/darwin/*.app/
+# wails doctor / generate 的临时目录与日志
+/.wails/
+wailsbuild.log
+# wails 绑定代码 frontend/wailsjs 由 wails generate 生成，但需入库供前端 import，故不忽略
 
 # ===== 操作系统 =====
 .DS_Store

@@ -133,9 +133,9 @@ func TestDashboardServesPageAndAPI(t *testing.T) {
 		}
 	})
 
-	// 图表库随二进制内嵌，面板不依赖外网 CDN。
-	t.Run("图表库", func(t *testing.T) {
-		res, err := http.Get(srv.URL + "/dashboard/echarts.min.js")
+	// 浏览器入口改为桌面应用提示页；完整面板在 Wails Vue 前端。
+	t.Run("桌面提示页", func(t *testing.T) {
+		res, err := http.Get(srv.URL + "/dashboard/")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -143,15 +143,9 @@ func TestDashboardServesPageAndAPI(t *testing.T) {
 		if res.StatusCode != http.StatusOK {
 			t.Fatalf("状态码 = %d, want 200", res.StatusCode)
 		}
-		if ct := res.Header.Get("Content-Type"); !strings.Contains(ct, "javascript") {
-			t.Errorf("Content-Type = %q, want javascript", ct)
-		}
 		body, _ := io.ReadAll(res.Body)
-		if len(body) < 1024 {
-			t.Fatalf("图表库内容过短: %d 字节", len(body))
-		}
-		if !strings.Contains(string(body[:2048]), "ECharts") {
-			t.Errorf("返回的不是 ECharts 产物: %s", body[:min(200, len(body))])
+		if !strings.Contains(string(body), "桌面应用") {
+			t.Errorf("提示页内容不符合预期: %s", body[:min(200, len(body))])
 		}
 	})
 }

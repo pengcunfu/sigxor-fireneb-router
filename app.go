@@ -1,0 +1,321 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"sync"
+	"time"
+
+	"ccproxy/internal/brand"
+	"ccproxy/internal/config"
+	"ccproxy/internal/daemon"
+	"ccproxy/internal/logx"
+	"ccproxy/internal/proxy"
+	"ccproxy/internal/stats"
+	"ccproxy/internal/tray"
+	"ccproxy/internal/web"
+
+	"github.com/wailsapp/wails/v2/pkg/runtime"
+)
+
+// App 是 Wails 应用：托管本地代理、统计面板与托盘。
+type App struct {
+	ctx context.Context
+
+	cfgPath     string
+	startHidden bool
+	showOnReady bool
+
+	mu       sync.Mutex
+	holder   *config.ConfigHolder
+	dash     http.Handler
+	server   *http.Server
+	lg       *logx.Logger
+	rec      *stats.StatsRecorder
+	pidFile  string
+	myPID    int
+	errCh    chan error
+	quitting bool
+}
+
+// NewApp 创建应用实例。
+func NewApp(cfgPath string, startHidden, showOnReady bool) *App {
+	return &App{
+		cfgPath:     cfgPath,
+		startHidden: startHidden,
+		showOnReady: showOnReady,
+		errCh:       make(chan error, 1),
+	}
+}
+
+const eventShowPanel = "fireneb:show-panel"
+
+// startup 在 Wails 启动时拉起代理与托盘。
+func (a *App) startup(ctx context.Context) {
+	a.ctx = ctx
+	// 托盘 / 任务栏二次启动都在别的线程回调里，统一抛事件到主循环再显窗。
+	runtime.EventsOn(ctx, eventShowPanel, func(_ ...interface{}) {
+		a.showPanelNow()
+	})
+	if err := a.startProxy(); err != nil {
+		runtime.LogError(ctx, err.Error())
+		_, _ = runtime.MessageDialog(ctx, runtime.MessageDialogOptions{
+			Type:    runtime.ErrorDialog,
+			Title:   brand.Name,
+			Message: err.Error(),
+		})
+		runtime.Quit(ctx)
+		return
+	}
+	a.startTray()
+	if a.showOnReady {
+		a.ShowPanel()
+	}
+}
+
+// domReady 页面就绪后再亮一次窗口，避免启动瞬间被挡住。
+func (a *App) domReady(ctx context.Context) {
+	a.ctx = ctx
+	if a.showOnReady {
+		a.ShowPanel()
+	}
+}
+
+// shutdown 停止代理并清理资源。
+func (a *App) shutdown(_ context.Context) {
+	a.stopProxy()
+}
+
+// beforeClose 点窗口关闭时隐藏到托盘；托盘「退出」时放行真正关闭。
+func (a *App) beforeClose(ctx context.Context) (prevent bool) {
+	a.mu.Lock()
+	quit := a.quitting
+	a.mu.Unlock()
+	if quit {
+		return false
+	}
+	runtime.WindowHide(ctx)
+	return true
+}
+
+// requestQuit 标记退出并关闭 Wails（供托盘菜单调用）。
+func (a *App) requestQuit() {
+	a.mu.Lock()
+	a.quitting = true
+	ctx := a.ctx
+	a.mu.Unlock()
+	if ctx != nil {
+		runtime.Quit(ctx)
+	}
+}
+
+// ShowPanel 显示并聚焦主窗口（托盘单击 / 任务栏 Dock 二次启动调用）。
+// 通过事件抛到 Wails 主循环，避免托盘 OS 线程直接调 Window API 无效。
+func (a *App) ShowPanel() {
+	if a.ctx == nil {
+		a.showPanelNow()
+		return
+	}
+	runtime.EventsEmit(a.ctx, eventShowPanel)
+}
+
+func (a *App) showPanelNow() {
+	if a.ctx != nil {
+		runtime.WindowShow(a.ctx)
+		runtime.WindowUnminimise(a.ctx)
+		runtime.WindowSetAlwaysOnTop(a.ctx, true)
+		runtime.WindowSetAlwaysOnTop(a.ctx, false)
+	}
+	nativeBringMainWindowToFront()
+}
+
+// DashboardHandler 返回挂到 AssetServer 的面板 handler（含 /dashboard/api）。
+func (a *App) DashboardHandler() http.Handler {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.dash
+}
+
+func (a *App) startProxy() error {
+	// 已有存活实例时不抢端口：由单实例锁唤起对方窗口；这里直接失败提示。
+	if info, ok := daemon.LivingInstance(a.cfgPath); ok && info.PID != os.Getpid() {
+		return fmt.Errorf("%s 已在运行 (PID %d)。若看不到窗口，请点托盘图标或先执行 stop 再打开", brand.Name, info.PID)
+	}
+
+	cfg, err := config.LoadConfig(a.cfgPath)
+	if err != nil {
+		return err
+	}
+	lg := logx.NewLogger(cfg.LogFile)
+
+	rec, err := stats.NewStatsRecorder(cfg.StatsFile)
+	if err != nil {
+		lg.Printf("警告: 打开调用记录文件失败: %v", err)
+	}
+
+	holder := config.NewConfigHolder(a.cfgPath, cfg)
+	dash, err := web.NewHandler(cfg.StatsFile, web.WithConfig(holder))
+	if err != nil {
+		lg.Printf("警告: 初始化统计面板失败: %v", err)
+	}
+
+	pidFile := daemon.PIDFilePath(a.cfgPath)
+	myPID := os.Getpid()
+	_ = os.Remove(daemon.ResolvePIDFile(a.cfgPath))
+	_ = os.Remove(daemon.PIDFilePath(a.cfgPath))
+	if err := daemon.WritePIDFile(pidFile, myPID); err != nil {
+		lg.Printf("警告: 写入 pid 文件 %s 失败: %v", pidFile, err)
+	}
+
+	srv := &http.Server{
+		Addr:              cfg.Listen,
+		Handler:           proxy.NewProxy(cfg, lg, proxy.WithStats(rec), proxy.WithDashboard(dash), proxy.WithConfigHolder(holder)),
+		ReadHeaderTimeout: 15 * time.Second,
+	}
+
+	a.logStartup(lg, cfg)
+
+	a.mu.Lock()
+	a.holder = holder
+	a.dash = dash
+	a.server = srv
+	a.lg = lg
+	a.rec = rec
+	a.pidFile = pidFile
+	a.myPID = myPID
+	a.mu.Unlock()
+
+	go func() {
+		err := srv.ListenAndServe()
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+			a.errCh <- err
+			return
+		}
+		a.errCh <- nil
+	}()
+	return nil
+}
+
+func (a *App) stopProxy() {
+	a.mu.Lock()
+	srv := a.server
+	lg := a.lg
+	rec := a.rec
+	pidFile := a.pidFile
+	myPID := a.myPID
+	a.server = nil
+	a.mu.Unlock()
+
+	if srv != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		_ = srv.Shutdown(ctx)
+		cancel()
+	}
+	if pidFile != "" {
+		daemon.RemovePIDFileIfMatches(pidFile, myPID)
+	}
+	if rec != nil {
+		rec.Close()
+	}
+	if lg != nil {
+		lg.Close()
+	}
+}
+
+func (a *App) startTray() {
+	if !tray.Enabled() {
+		return
+	}
+	listen := ""
+	a.mu.Lock()
+	if a.holder != nil {
+		if c := a.holder.Get(); c != nil {
+			listen = c.Listen
+		}
+	}
+	cfgPath := a.cfgPath
+	a.mu.Unlock()
+
+	go tray.Run(tray.Options{
+		Tooltip: brand.Name + " · " + listen,
+		CfgPath: cfgPath,
+		OnOpenPanel: func() {
+			a.ShowPanel()
+		},
+		DashboardURL: func() string {
+			a.mu.Lock()
+			defer a.mu.Unlock()
+			if a.holder != nil {
+				if c := a.holder.Get(); c != nil && c.Listen != "" {
+					return tray.DashboardURL(c.Listen, web.Prefix)
+				}
+			}
+			return tray.DashboardURL(listen, web.Prefix)
+		},
+		OnExit: func() {
+			a.requestQuit()
+		},
+	})
+}
+
+func (a *App) logStartup(lg *logx.Logger, cfg *config.Config) {
+	lg.Printf("%s 启动 | 监听 %s | 配置 %s", brand.Name, cfg.Listen, a.cfgPath)
+	lg.Printf("调用记录 %s | 统计面板 http://%s%s", cfg.StatsFile, cfg.Listen, web.Prefix)
+	for _, name := range cfg.ProviderNames() {
+		p := cfg.Providers[name]
+		for _, proto := range p.EndpointNames() {
+			ep, _ := p.Endpoint(proto)
+			model := ep.Model
+			if ep.Overrides() {
+				model = "强制=" + model
+			} else if model == "" {
+				model = "(透传客户端 model)"
+			} else {
+				model += " (不强制)"
+			}
+			lg.Printf("端点 %s [%s] %s%s model=%s", name, proto,
+				ep.Base().Scheme+"://"+ep.Base().Host, ep.Base().Path, model)
+			if ep.APIKey == "" {
+				lg.Printf("警告: %s [%s] 未配置 api_key", name, proto)
+			}
+		}
+	}
+	for _, w := range cfg.Windows {
+		name := w.Name
+		if name == "" {
+			name = "(未命名)"
+		}
+		lg.Printf("时段 %s %s-%s → %s", name, w.Start, w.End, w.Provider)
+	}
+	lg.Printf("空闲时段（默认）→ %s", cfg.DefaultProvider)
+	lg.Printf("自动路由模型名 → %s", cfg.AutoModel)
+	if cfg.DefaultModel != "" {
+		lg.Printf("默认模型（面板可切换）→ %s", cfg.DefaultModel)
+	}
+	for _, name := range cfg.ModelNames() {
+		route := cfg.Models[name]
+		target := route.Provider
+		if route.Model != "" {
+			target += " (" + route.Model + ")"
+		}
+		lg.Printf("直连模型 %s → %s", name, target)
+	}
+}
+
+// assetMiddleware 把 /dashboard/* 交给面板 handler，其余走前端静态资源。
+func (a *App) assetMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if web.HandlesPath(r.URL.Path) {
+			if h := a.DashboardHandler(); h != nil {
+				h.ServeHTTP(w, r)
+				return
+			}
+			http.Error(w, "dashboard unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}

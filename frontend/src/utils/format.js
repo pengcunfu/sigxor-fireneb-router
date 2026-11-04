@@ -1,0 +1,48 @@
+export function fmtInt(n) {
+  return (n ?? 0).toLocaleString('zh-CN')
+}
+
+function trimZero(s) {
+  return s.replace(/\.0$/, '')
+}
+
+export function fmtCompact(n) {
+  n = n ?? 0
+  if (n >= 1e6) return trimZero((n / 1e6).toFixed(1)) + 'M'
+  if (n >= 1e4) return trimZero((n / 1e3).toFixed(1)) + 'k'
+  return fmtInt(n)
+}
+
+export function fmtTokens(n) {
+  n = n ?? 0
+  if (n >= 1e6) return (n / 1e6).toFixed(2) + 'M'
+  if (n >= 1e4) return (n / 1e3).toFixed(1) + 'k'
+  return fmtInt(n)
+}
+
+export function fmtMs(n) {
+  n = n ?? 0
+  if (n < 1000) return n + ' ms'
+  if (n < 60000) return (n / 1000).toFixed(1) + ' s'
+  return (n / 60000).toFixed(1) + ' min'
+}
+
+export function fmtBytes(n) {
+  n = n ?? 0
+  if (n < 1024) return n + ' B'
+  if (n < 1048576) return (n / 1024).toFixed(1) + ' KB'
+  return (n / 1048576).toFixed(1) + ' MB'
+}
+
+export function fmtTime(iso) {
+  if (!iso) return '-'
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return '-'
+  const p = (x) => String(x).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`
+}
+
+export function pct(part, whole) {
+  if (!whole) return '0%'
+  return ((part / whole) * 100).toFixed(part / whole < 0.01 ? 2 : 1) + '%'
+}

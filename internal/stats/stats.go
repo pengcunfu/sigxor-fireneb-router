@@ -365,9 +365,10 @@ func sortedBuckets(m map[string]*StatsBucket, byCount bool) []StatsBucket {
 }
 
 // RecentCalls 返回最近的调用，按时间倒序。
+// 无数据时返回空切片（JSON []），避免前端收到 null。
 func RecentCalls(records []CallRecord, limit int) []CallRecord {
 	if limit <= 0 || len(records) == 0 {
-		return nil
+		return []CallRecord{}
 	}
 	sorted := make([]CallRecord, len(records))
 	copy(sorted, records)

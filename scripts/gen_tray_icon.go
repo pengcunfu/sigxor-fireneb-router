@@ -5,7 +5,7 @@
 //	go run scripts/gen_tray_icon.go
 //
 // 写出 internal/tray/icon.ico 与 scripts/tray-icon-*.png 预览。
-// 改图标后还需：go generate ./cmd/ccproxy
+// 改图标后还需：copy /y internal\tray\icon.ico build\windows\icon.ico && make build
 package main
 
 import (

@@ -1,11 +1,11 @@
-# ccproxy common commands. Run bare `make` for help.
+# Fireneb Router common commands. Run bare `make` for help.
 # Keep this file ASCII-only: GNU Make 4.4.1 on Windows misreads UTF-8 comments.
 .DEFAULT_GOAL := help
 
 BINARY    := fireneb-router
 DIST_DIR  := dist
 SCRIPTS   := scripts
-PKG       := ./cmd/ccproxy
+PKG       := .
 PLATFORMS := windows/amd64 linux/amd64 darwin/amd64 darwin/arm64
 
 # On Windows, make falls back to cmd.exe when sh.exe is not on PATH.
@@ -37,37 +37,54 @@ endif
 VERSION ?= $(shell git describe --tags --always --dirty)
 COMMIT  ?= $(shell git rev-parse --short HEAD)
 
-.PHONY: help build dist clean
+.PHONY: help build dist clean sync-frontend
 
 help:
 	@echo "Fireneb Router - available commands"
 	@echo ""
-	@echo "  make build     build $(DIST_DIR)/$(BINARY) with launchers and config.json"
-	@echo "  make dist      cross-compile $(words $(PLATFORMS)) platforms into $(DIST_DIR)/"
-	@echo "  make clean     remove $(DIST_DIR)/"
+	@echo "  make build           build $(DIST_DIR)/$(BINARY) (Wails desktop) with launchers"
+	@echo "  make sync-frontend   copy internal/web/assets -> frontend/dist"
+	@echo "  make dist            cross-compile $(words $(PLATFORMS)) platforms into $(DIST_DIR)/"
+	@echo "  make clean           remove $(DIST_DIR)/ and build/bin/"
 	@echo ""
 	@echo "  variables: VERSION=$(VERSION) COMMIT=$(COMMIT)"
 
+sync-frontend:
+	@echo "[ok] frontend is built by Vite (wails build / npm run build)"
+
 # Local single-platform build with version stamp, plus launchers and config.
-# On Windows the binary is a GUI subsystem app (-H windowsgui): no console flash
-# on double-click; CLI still works via AttachParentConsole.
+# Prefers wails build; falls back to vite build + go build -H windowsgui.
 build:
 	@ver="$(VERSION)"; [ -n "$$ver" ] || ver=dev; \
 	commit="$(COMMIT)"; \
 	ext=$$([ "$(OS)" = "Windows_NT" ] && echo .exe); \
-	ldflags="-X main.version=$$ver -X main.commit=$$commit"; \
-	[ "$(OS)" = "Windows_NT" ] && ldflags="$$ldflags -H windowsgui"; \
-	echo "[build] $(DIST_DIR)/$(BINARY)$$ext ($$ver)"; \
 	rm -rf $(DIST_DIR) && mkdir -p $(DIST_DIR) || exit 1; \
-	go build -trimpath -ldflags "$$ldflags" \
-	  -o $(DIST_DIR)/$(BINARY)$$ext $(PKG) || exit 1; \
+	if command -v wails >/dev/null 2>&1; then \
+	  echo "[build] wails -> $(DIST_DIR)/$(BINARY)$$ext ($$ver)"; \
+	  wails build -trimpath \
+	    -ldflags "-X main.version=$$ver -X main.commit=$$commit" \
+	    -o $(BINARY)$$ext || exit 1; \
+	  if [ -f build/bin/$(BINARY)$$ext ]; then cp build/bin/$(BINARY)$$ext $(DIST_DIR)/; \
+	  elif [ -f build/bin/$(BINARY) ]; then cp build/bin/$(BINARY) $(DIST_DIR)/$(BINARY)$$ext; \
+	  else echo "wails output missing"; exit 1; fi; \
+	else \
+	  echo "[build] vite frontend"; \
+	  (cd frontend && npm install && npm run build) || exit 1; \
+	  ldflags="-X main.version=$$ver -X main.commit=$$commit"; \
+	  [ "$(OS)" = "Windows_NT" ] && ldflags="$$ldflags -H windowsgui"; \
+	  echo "[build] go -> $(DIST_DIR)/$(BINARY)$$ext ($$ver)"; \
+	  go build -trimpath -ldflags "$$ldflags" -o $(DIST_DIR)/$(BINARY)$$ext $(PKG) || exit 1; \
+	fi; \
 	cp $(SCRIPTS)/claude-fireneb-router.cmd $(SCRIPTS)/claude-fireneb-router.json $(SCRIPTS)/codex-fireneb-router.cmd $(DIST_DIR)/ || exit 1; \
 	if [ -f config.json ]; then cp config.json $(DIST_DIR)/; \
 	else echo "[skip] config.json not found: run $(DIST_DIR)/$(BINARY)$$ext gen-config"; fi; \
 	echo "[ok] $(DIST_DIR)/"
 
-# Cross-compile matrix, one binary per platform.
+# Cross-compile matrix. Non-Windows targets are headless-capable go builds
+# (Wails desktop shell is Windows-primary for tray UX).
 dist:
+	@echo "[build] vite frontend"
+	@cd frontend && npm install && npm run build
 	@rm -rf $(DIST_DIR) && mkdir -p $(DIST_DIR)
 	@for p in $(PLATFORMS); do \
 	  os=$${p%/*}; arch=$${p#*/}; ext=; \
@@ -81,5 +98,5 @@ dist:
 	@echo "[ok] $(words $(PLATFORMS)) platforms -> $(DIST_DIR)/"
 
 clean:
-	@rm -rf $(DIST_DIR)
-	@echo "[ok] removed $(DIST_DIR)/"
+	@rm -rf $(DIST_DIR) build/bin
+	@echo "[ok] removed $(DIST_DIR)/ and build/bin/"

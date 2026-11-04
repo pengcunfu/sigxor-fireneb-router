@@ -21,7 +21,7 @@ const Prefix = "/dashboard/"
 // legacyPrefix 是旧面板前缀，访问时 301 到 Prefix。
 const legacyPrefix = "/_ccproxy"
 
-//go:embed assets/index.html assets/echarts.min.js
+//go:embed assets/index.html
 var assetsFS embed.FS
 
 // HandlesPath 判断请求是否属于统计面板（不含根路径与旧前缀跳转）。
@@ -76,11 +76,6 @@ func NewHandler(statsPath string, opts ...dashOption) (http.Handler, error) {
 	page, err := assetsFS.ReadFile("assets/index.html")
 	if err != nil {
 		return nil, fmt.Errorf("读取面板页面失败: %w", err)
-	}
-	// 图表库也内嵌在二进制里，面板不依赖任何外网资源。
-	echartsJS, err := assetsFS.ReadFile("assets/echarts.min.js")
-	if err != nil {
-		return nil, fmt.Errorf("读取图表库失败: %w", err)
 	}
 
 	var o dashOptions
@@ -220,12 +215,6 @@ func NewHandler(statsPath string, opts ...dashOption) (http.Handler, error) {
 		writeJSON(w, http.StatusOK, stats.RecentCalls(records, queryInt(r, "limit", 100)))
 	})
 
-	mux.HandleFunc("GET /dashboard/echarts.min.js", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
-		w.Header().Set("Cache-Control", "no-cache")
-		_, _ = w.Write(echartsJS)
-	})
-
 	mux.HandleFunc("GET /dashboard/", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
@@ -332,7 +321,11 @@ func buildModelState(cfg *config.Config) modelState {
 
 // isLoopbackRequest 判断请求是否来自本机。
 // 切换模型要改配置文件，所以只放行本机发起的请求。
+// RemoteAddr 为空时视为进程内调用（Wails AssetServer 中间件），同样放行。
 func isLoopbackRequest(r *http.Request) bool {
+	if r == nil || strings.TrimSpace(r.RemoteAddr) == "" {
+		return true
+	}
 	host := r.RemoteAddr
 	if h, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
 		host = h

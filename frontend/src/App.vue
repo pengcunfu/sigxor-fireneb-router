@@ -1,0 +1,136 @@
+<script setup>
+import { computed, onMounted, ref, watch } from 'vue'
+import { DataAnalysis, List, Setting } from '@element-plus/icons-vue'
+import StatsView from './views/StatsView.vue'
+import CallsView from './views/CallsView.vue'
+import SettingsView from './views/SettingsView.vue'
+import { fetchModels, setDefaultModel } from './api'
+import { ElMessage } from 'element-plus'
+
+const page = ref('stats')
+const modelState = ref({ current: '', models: [], window: {}, auto_model: 'auto' })
+const modelLoading = ref(false)
+const updatedAt = ref('')
+
+const pageTitle = computed(() => {
+  if (page.value === 'calls') return '最近调用'
+  if (page.value === 'settings') return '设置'
+  return '调用统计'
+})
+
+const modelOptions = computed(() => [
+  { label: '按时段自动路由', value: '' },
+  ...(modelState.value.models || []).map((m) => ({
+    value: m.name,
+    label: m.upstream_model
+      ? `${m.name} → ${m.upstream_model}（${m.provider}）`
+      : `${m.name}（${m.provider}）`,
+  })),
+])
+
+const routeText = computed(() => {
+  const cur = modelState.value.current || ''
+  const win = modelState.value.window || {}
+  if (cur) {
+    return `当前路由：<b>默认模型 ${cur}</b> —— auto 请求直连该模型，客户端显式写死的模型名不受影响。`
+  }
+  return `当前路由：<b>按时段自动路由</b> → ${win.name || '空闲'}（${win.provider || '-'}）。可在上方选择模型，改写 config.json 后 auto 请求立即直连。`
+})
+
+async function loadModels() {
+  modelLoading.value = true
+  try {
+    modelState.value = await fetchModels()
+  } catch (e) {
+    ElMessage.error('模型列表不可用：' + e.message)
+  } finally {
+    modelLoading.value = false
+  }
+}
+
+async function onModelChange(val) {
+  modelLoading.value = true
+  try {
+    modelState.value = await setDefaultModel(val)
+    ElMessage.success(val ? `已切换到 ${val}` : '已恢复按时段自动路由')
+  } catch (e) {
+    ElMessage.error('切换失败：' + e.message)
+    await loadModels()
+  } finally {
+    modelLoading.value = false
+  }
+}
+
+function onUpdated(iso) {
+  updatedAt.value = iso
+}
+
+function onModelsUpdated(state) {
+  if (state) modelState.value = state
+  else loadModels()
+}
+
+watch(page, (p) => {
+  if (p === 'stats') loadModels()
+})
+
+onMounted(loadModels)
+</script>
+
+<template>
+  <div class="app-shell">
+    <aside class="app-aside">
+      <div class="brand">
+        <h1>Fireneb Router</h1>
+        <span class="sub">本地多协议代理</span>
+      </div>
+      <el-menu :default-active="page" @select="(key) => (page = key)">
+        <el-menu-item index="stats">
+          <el-icon><DataAnalysis /></el-icon>
+          <span>统计</span>
+        </el-menu-item>
+        <el-menu-item index="calls">
+          <el-icon><List /></el-icon>
+          <span>最近调用</span>
+        </el-menu-item>
+        <el-menu-item index="settings">
+          <el-icon><Setting /></el-icon>
+          <span>设置</span>
+        </el-menu-item>
+      </el-menu>
+    </aside>
+
+    <div class="app-body">
+      <header class="app-topbar">
+        <h2>{{ pageTitle }}</h2>
+        <template v-if="page === 'stats'">
+          <el-select
+            :model-value="modelState.current || ''"
+            :loading="modelLoading"
+            style="width: 260px"
+            placeholder="默认模型"
+            @change="onModelChange"
+          >
+            <el-option
+              v-for="opt in modelOptions"
+              :key="opt.value || '__auto__'"
+              :label="opt.label"
+              :value="opt.value"
+            />
+          </el-select>
+        </template>
+        <span class="spacer" />
+        <span class="muted">{{ updatedAt }}</span>
+      </header>
+
+      <main class="app-main">
+        <template v-if="page === 'stats'">
+          <p class="route-info" v-html="routeText" />
+          <StatsView :active="true" @updated="onUpdated" />
+        </template>
+        <CallsView v-else-if="page === 'calls'" :active="true" @updated="onUpdated" />
+        <SettingsView v-else @models-updated="onModelsUpdated" />
+      </main>
+    </div>
+  </div>
+</template>

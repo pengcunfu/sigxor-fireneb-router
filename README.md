@@ -22,13 +22,13 @@
 
 ## 编译
 
-需要 Go 1.24+。所有常用命令都收在 Makefile 里，裸跑 `make` 看帮助：
+需要 Go 1.25+、Node.js 20+。桌面壳基于 [Wails v2](https://wails.io/) + Vue 3 / Element Plus（本机建议安装 `wails` CLI 与 WebView2）。所有常用命令都收在 Makefile 里，裸跑 `make` 看帮助：
 
 ```bat
-make            :: 显示可用命令
-make build      :: 本机构建，产物在 dist\
-make dist       :: 交叉编译 4 个平台
-make clean      :: 清掉 dist\
+make                :: 显示可用命令
+make build          :: 本机构建（优先 wails build，含 Vue 前端），产物在 dist\
+make dist           :: 交叉编译 4 个平台（先 vite build 再 go build）
+make clean          :: 清掉 dist\ 与 build\bin\
 ```
 
 `make build` 和 `scripts\build.cmd` 做的是同一件事（没装 make 时用后者）。
@@ -44,7 +44,7 @@ scripts\build.cmd v0.1.0
 
 | 文件 | 说明 |
 | --- | --- |
-| `fireneb-router.exe` | 主程序，统计面板页面已内嵌，不需要额外的静态文件 |
+| `fireneb-router.exe` | Wails 桌面程序：内嵌统计/设置面板，后台跑本地代理 |
 | `config.json` | 配置文件，本地已有则自动复制；没有时先运行 `dist\fireneb-router.exe gen-config` 生成 |
 | `claude-fireneb-router.cmd`、`claude-fireneb-router.json` | Claude Code 启动器与 settings |
 | `codex-fireneb-router.cmd` | Codex 启动器 |
@@ -57,7 +57,11 @@ scripts\build.cmd v0.1.0
 
 ```
 fireneb-router/
-├── cmd/ccproxy/          命令行入口（源码目录名历史保留；产物为 fireneb-router）
+├── main.go / app.go      Wails 入口与应用生命周期（代理 + 桌面窗 + 托盘）
+├── cmd_*.go              CLI 子命令（stats / config / web 等）
+├── frontend/             桌面面板（Vue 3 + Element Plus + ECharts + Vite）
+├── build/                Wails 打包资源（图标、Windows manifest）
+├── wails.json
 ├── internal/
 │   ├── brand/            产品名与标识常量
 │   ├── config/           配置结构、加载校验、热重载、选路
@@ -67,13 +71,13 @@ fireneb-router/
 │   ├── proxy/            反向代理、协议识别、路径映射、token 用量
 │   ├── stats/            调用记录读写与聚合
 │   ├── tray/             Windows 系统托盘（打开面板 / 开机自启 / 退出）
-│   └── web/              统计面板（assets/ 下是页面与图表库）
+│   └── web/              面板 HTTP API（浏览器仅提示改用桌面窗）
 ├── scripts/              构建脚本与客户端启动器
 ├── Makefile
 └── dist/                 构建产物（不入库）
 ```
 
-依赖是单向的：`cmd` → 其余包，`proxy` → `config` / `stats` / `logx` / `web`，`web` → `config` / `stats`，`tray` → `daemon` / `brand`，`config` / `daemon` → `brand`。`brand`、`confedit`、`stats`、`logx` 不依赖项目内的其他包。
+依赖是单向的：根目录 main → 其余包，`proxy` → `config` / `stats` / `logx` / `web`，`web` → `config` / `stats`，`tray` → `daemon` / `brand`，`config` / `daemon` → `brand`。`brand`、`confedit`、`stats`、`logx` 不依赖项目内的其他包。
 
 ## 配置
 
@@ -304,17 +308,17 @@ dist\fireneb-router.exe web       :: 独立统计面板
 dist\fireneb-router.exe version   :: 版本号
 ```
 
-Windows 下双击会以后台托盘方式启动并打开浏览器面板（无控制台黑框）；再次双击若已在运行则只打开面板，不会起第二个进程。`run` / `start` 同样会显示托盘图标。可执行文件是桌面子系统，资源里带 exe 图标；托盘图标同为平面几何标（深蓝节点 + 橙黄火焰）。改图标后执行：
+Windows 下双击会启动 Wails 桌面窗口（统计/设置面板）并挂托盘（无控制台黑框）；关闭窗口只是隐藏到托盘，不会停代理。再次双击若已在运行则唤起已有窗口（单实例）。`start` / 开机自启默认隐藏窗口，托盘可随时打开。浏览器仍可访问 `http://127.0.0.1:4169/dashboard/`。改托盘/应用图标后把 `internal/tray/icon.ico` 同步到 `build/windows/icon.ico` 再 `make build`：
 
 ```bat
 go run scripts/gen_tray_icon.go
-go generate ./cmd/ccproxy
+copy /y internal\tray\icon.ico build\windows\icon.ico
 make build
 ```
 
-
-- **左键单击**：打开统计/设置面板
+- **左键单击托盘**：打开桌面面板窗口
 - **右键菜单**：打开面板、开关开机自启、退出
+- **关闭窗口**：隐藏到托盘（代理继续跑）
 
 开机自启写入当前用户的注册表 `HKCU\...\Run`（登录后后台启动），不需要管理员；托盘菜单里也可以随时开关。若以前用过旧的 SYSTEM 计划任务，执行一次 `install` 会迁移并尽量删掉旧任务。
 
@@ -349,43 +353,38 @@ token 用量来自上游响应里的 `usage` 字段：流式响应按 SSE 的 `d
 
 记录文件超过 16 MB 自动轮转（`calls.jsonl` → `calls.jsonl.1`，只留一份备份）。
 
-### Web 面板
+### 桌面面板（Vue）
 
-代理在跑的时候，浏览器打开：
+统计与设置已迁到 Wails 桌面窗口（Vue 3 + Element Plus + ECharts）：
 
-```
-http://127.0.0.1:4169/
-```
-
-会自动跳到 `http://127.0.0.1:4169/dashboard/`。面板挂在代理自己的监听地址下，不需要额外进程。旧地址 `/_fireneb-router/` 会 301 到新路径。
+- 托盘左键 / 再次双击 exe：打开桌面窗口
+- 浏览器访问 `http://127.0.0.1:4169/dashboard/` 仅显示「请用桌面应用」提示；API 仍挂在 `/dashboard/api/*`
+- 旧地址 `/_ccproxy/` 会 301 到 `/dashboard/`
 
 面板有两个页签：
 
-- **统计**：默认每 5 秒刷新。图表用 [Apache ECharts](https://echarts.apache.org/) 绘制，定制构建直接内嵌进二进制，不依赖外网。
+- **统计**：默认每 5 秒刷新
   - **概览**：总调用、错误率、P50 / 平均 / P95 / 最长耗时、总 token、缓存 token、响应总量
   - **图表**：按小时分布、Token 构成、按 provider / 模型 / 协议 / 时段分布、状态码、平均耗时、失败排行等；每张图可切表格视图
   - **最近调用**：明细表；顶部可切时间范围与默认模型
 - **设置**：表单编辑 `config.json` 全部字段（基础、providers、models、windows）。保存后路由相关立即生效；`listen` / `log_file` / `stats_file` 需重启。写配置接口只接受本机请求，改动前留 `config.json.bak`。
 
-图表库是 ECharts 6.1.0 的按需构建（约 547 KiB），产物 `internal/web/assets/echarts.min.js` 已入库。只有升级 ECharts 或要加图表类型时才需要重新构建：
+前端开发：
 
 ```bat
-cd internal\web\assets
-npm install echarts@6.1.0 esbuild --no-save
-npx esbuild echarts.entry.js --bundle --minify --format=iife --outfile=echarts.min.js
-rmdir /s /q node_modules
+cd frontend
+npm install
+npm run dev
+:: 或整应用热重载
+wails dev
 ```
 
-`echarts.entry.js` 是打包入口，列着用到的图表和组件。
-
-代理没跑的时候，用独立命令起面板：
+代理没跑时仍可用独立命令起 API/提示页：
 
 ```bat
 fireneb-router web                      :: 默认 127.0.0.1:4168
 fireneb-router web -addr 127.0.0.1:4170
 ```
-
-独立面板同样能改配置（写的是同一个 `config.json`），但代理没在跑时改配置不会立刻影响已经启动的代理进程。
 
 ### 终端统计
 
@@ -489,7 +488,14 @@ git push origin v0.1.0
 ```bat
 go vet ./...
 go test ./...
+make sync-frontend
 make build
+```
+
+本地开发桌面壳也可用：
+
+```bat
+wails dev
 ```
 
 单元测试覆盖：时间窗口/跨天、按模型名直连与 auto 回退、全局默认模型的选路与配置校验、三种协议的路径识别与映射、provider 级与端点级配置回退、鉴权头替换、model 覆盖、缺失协议端点的错误结构、token 用量的解析（流式与非流式）与聚合、调用记录的读写与聚合、统计面板的页面与接口、面板的模型列表与切换接口、全量配置读写与非法配置还原、根路径/旧前缀跳转、配置热加载、保序 JSON 编辑、TOML 段的增删改。
