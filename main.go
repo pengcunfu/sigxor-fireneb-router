@@ -190,13 +190,14 @@ func cmdRunWails(cfgPath string, guiLaunch bool) error {
 
 	err := wails.Run(&options.App{
 		Title:             brand.Name,
-		Width:             1080,
-		Height:            700,
-		MinWidth:          880,
-		MinHeight:         560,
+		Width:             960,
+		Height:            600,
+		MinWidth:          760,
+		MinHeight:         480,
 		StartHidden:       startHidden,
-		HideWindowOnClose: true,
-		BackgroundColour:  &options.RGBA{R: 243, G: 244, B: 246, A: 255},
+		HideWindowOnClose:              true,
+		EnableDefaultContextMenu:       false,
+		BackgroundColour:               &options.RGBA{R: 243, G: 244, B: 246, A: 255},
 		AssetServer: &assetserver.Options{
 			Assets:     assets,
 			Middleware: app.assetMiddleware,

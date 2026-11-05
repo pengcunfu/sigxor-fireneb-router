@@ -18,7 +18,7 @@ if errorlevel 1 (
 
 if exist dist rmdir /s /q dist
 mkdir dist
-wails build -trimpath -ldflags "-X main.version=%VERSION% -X main.commit=%COMMIT%" -o fireneb-router.exe
+wails build -devtools -trimpath -ldflags "-X main.version=%VERSION% -X main.commit=%COMMIT%" -o fireneb-router.exe
 if errorlevel 1 (
   echo wails build failed, fallback to vite + go build
   goto :gobuild
@@ -39,7 +39,7 @@ call npm run build || exit /b 1
 popd
 if exist dist rmdir /s /q dist
 mkdir dist
-go build -trimpath -ldflags "-H windowsgui -X main.version=%VERSION% -X main.commit=%COMMIT%" -o dist\fireneb-router.exe .
+go build -trimpath -tags devtools -ldflags "-H windowsgui -X main.version=%VERSION% -X main.commit=%COMMIT%" -o dist\fireneb-router.exe .
 if errorlevel 1 (
   echo build failed
   exit /b 1

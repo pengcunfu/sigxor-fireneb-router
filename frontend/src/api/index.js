@@ -1,3 +1,5 @@
+import { loadAbout } from './about'
+
 const API = '/dashboard/api'
 
 async function request(path, options = {}) {
@@ -48,6 +50,10 @@ export function setDefaultModel(model) {
     method: 'POST',
     body: JSON.stringify({ model: model || '' }),
   })
+}
+
+export function fetchAbout() {
+  return loadAbout(request)
 }
 
 export function fetchConfig() {

@@ -2,7 +2,6 @@ package stats
 
 import (
 	"encoding/json"
-	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -130,7 +129,7 @@ func TestAggregateStats(t *testing.T) {
 
 func TestStatsRecorderAppendAndRead(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, "calls.jsonl")
+	path := filepath.Join(dir, "calls.db")
 
 	rec, err := NewStatsRecorder(path)
 	if err != nil {
@@ -163,44 +162,40 @@ func TestStatsRecorderAppendAndRead(t *testing.T) {
 	}
 }
 
-func TestStatsRecorderRotate(t *testing.T) {
+func TestStatsJSONLMigrateToSQLite(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, "calls.jsonl")
-
-	rec, err := NewStatsRecorder(path)
+	jsonl := filepath.Join(dir, "calls.jsonl")
+	legacy, err := openJSONLStore(jsonl)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 把轮转阈值调小，方便测试
-	rec.max = 200
+	legacy.Record(CallRecord{
+		Timestamp: time.Now(),
+		Provider:  "p",
+		Protocol:  "chat",
+		Method:    "POST",
+		Path:      "/v1/chat/completions",
+		Status:    200,
+		LatencyMS: 9,
+	})
+	if err := legacy.Close(); err != nil {
+		t.Fatal(err)
+	}
 
-	for range 20 {
-		rec.Record(CallRecord{
-			Timestamp: time.Now(),
-			Provider:  "p",
-			Protocol:  "chat",
-			Method:    "POST",
-			Path:      "/v1/chat/completions",
-			Status:    200,
-			LatencyMS: 1,
-		})
+	rec, err := NewStatsRecorder(jsonl)
+	if err != nil {
+		t.Fatal(err)
 	}
 	if err := rec.Close(); err != nil {
 		t.Fatal(err)
 	}
 
-	if _, err := os.Stat(path + ".1"); err != nil {
-		t.Fatalf("没有生成轮转备份: %v", err)
-	}
-	records, err := ReadCallRecords(path)
+	records, err := ReadCallRecords(jsonl)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(records) == 0 {
-		t.Fatal("轮转后读不到任何记录")
-	}
-	if len(records) >= 20 {
-		t.Errorf("轮转没有生效，仍有 %d 条记录", len(records))
+	if len(records) != 1 || records[0].LatencyMS != 9 {
+		t.Fatalf("迁移后记录不对: %+v", records)
 	}
 }
 

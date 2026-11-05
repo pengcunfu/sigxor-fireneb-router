@@ -38,7 +38,7 @@ func cmdWeb(cfgPath string, args []string) error {
 	}
 	holder := config.NewConfigHolder(cfgPath, cfg)
 
-	handler, err := web.NewHandler(statsPath, web.WithConfig(holder))
+	handler, err := web.NewHandler(statsPath, web.WithConfig(holder), web.WithAbout(appAboutInfo()))
 	if err != nil {
 		return err
 	}

@@ -1,14 +1,19 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 
-const PROTOS = ['chat', 'anthropic', 'responses']
+const PROTOS = [
+  { key: 'chat', label: 'Chat', hint: 'OpenAI 兼容' },
+  { key: 'anthropic', label: 'Anthropic', hint: 'Claude Code' },
+  { key: 'responses', label: 'Responses', hint: 'Codex' },
+]
 
 const props = defineProps({
   draft: { type: Object, required: true },
 })
 
 const providerNames = computed(() => Object.keys(props.draft.providers || {}))
+const openProviders = ref([])
 
 function addProvider() {
   let i = 1
@@ -24,10 +29,12 @@ function addProvider() {
     protocols: { chat: { base_url: 'https://' } },
   }
   if (!props.draft.default_provider) props.draft.default_provider = name
+  if (!openProviders.value.includes(name)) openProviders.value.push(name)
 }
 
 function removeProvider(name) {
   delete props.draft.providers[name]
+  openProviders.value = openProviders.value.filter((n) => n !== name)
   const left = Object.keys(props.draft.providers)
   if (props.draft.default_provider === name) props.draft.default_provider = left[0] || ''
   Object.values(props.draft.models || {}).forEach((m) => {
@@ -48,6 +55,7 @@ function renameProvider(oldName, newName) {
   props.draft.providers[newName] = props.draft.providers[oldName]
   delete props.draft.providers[oldName]
   if (props.draft.default_provider === oldName) props.draft.default_provider = newName
+  openProviders.value = openProviders.value.map((n) => (n === oldName ? newName : n))
   Object.values(props.draft.models || {}).forEach((m) => {
     if (m && m.provider === oldName) m.provider = newName
   })
@@ -56,120 +64,209 @@ function renameProvider(oldName, newName) {
   })
 }
 
+function isProtoEnabled(name, key) {
+  const ep = props.draft.providers[name]?.protocols?.[key]
+  return !!ep && typeof ep === 'object'
+}
+
 function toggleProto(pname, proto, enabled) {
   const p = props.draft.providers[pname]
   if (!p) return
   p.protocols ||= {}
   if (enabled) {
-    if (!p.protocols[proto]) p.protocols[proto] = { base_url: '' }
+    const cur = p.protocols[proto]
+    if (!cur || typeof cur !== 'object') p.protocols[proto] = { base_url: '' }
   } else {
     delete p.protocols[proto]
   }
 }
+
+function enabledProtos(name) {
+  return PROTOS.filter((p) => isProtoEnabled(name, p.key))
+}
+
+function providerSummary(name) {
+  const p = props.draft.providers[name]
+  if (!p) return ''
+  const protos = enabledProtos(name).map((x) => x.label)
+  const parts = []
+  if (p.model) parts.push(p.model)
+  if (protos.length) parts.push(protos.join(' · '))
+  return parts.join(' · ') || '未填写默认模型'
+}
+
+const advancedOpen = ref({})
+
+function advKey(name, proto) {
+  return `${name}:${proto}`
+}
+
+function isAdvancedOpen(name, proto) {
+  return !!advancedOpen.value[advKey(name, proto)]
+}
+
+function toggleAdvanced(name, proto) {
+  const k = advKey(name, proto)
+  advancedOpen.value[k] = !advancedOpen.value[k]
+}
+
+function hasAdvancedFields(name, proto) {
+  const ep = props.draft.providers[name]?.protocols?.[proto]
+  if (!ep) return false
+  return !!(ep.api_key || ep.model || ep.auth_header || ep.override_model === false)
+}
+
+watch(
+  providerNames,
+  (names) => {
+    if (!names.length) {
+      openProviders.value = []
+      return
+    }
+    if (!openProviders.value.length) openProviders.value = [names[0]]
+    openProviders.value = openProviders.value.filter((n) => names.includes(n))
+    names.forEach((name) => {
+      PROTOS.forEach((p) => {
+        if (hasAdvancedFields(name, p.key)) advancedOpen.value[advKey(name, p.key)] = true
+      })
+    })
+  },
+  { immediate: true },
+)
 </script>
 
 <template>
-  <section class="settings-section">
-    <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 4px">
-      <h2 style="margin: 0">Providers</h2>
-      <span class="spacer" />
-      <el-button @click="addProvider">添加 provider</el-button>
-    </div>
-    <p class="desc">每个厂商可配置 chat / anthropic / responses 三种协议端点；端点字段留空时回退到 provider 默认值。</p>
-
-    <div v-if="!providerNames.length" class="muted" style="padding: 20px; text-align: center">暂无 provider，请添加</div>
-
-    <div v-for="name in providerNames" :key="name" class="provider-card">
-      <el-form label-position="top">
-        <el-row :gutter="12">
-          <el-col :xs="24" :sm="12" :md="6">
-            <el-form-item label="名称">
-              <el-input :model-value="name" @change="(v) => renameProvider(name, v)" />
-            </el-form-item>
-          </el-col>
-          <el-col :xs="24" :sm="12" :md="6">
-            <el-form-item label="api_key">
-              <el-input v-model="draft.providers[name].api_key" show-password />
-            </el-form-item>
-          </el-col>
-          <el-col :xs="24" :sm="12" :md="5">
-            <el-form-item label="model">
-              <el-input v-model="draft.providers[name].model" />
-            </el-form-item>
-          </el-col>
-          <el-col :xs="24" :sm="12" :md="4">
-            <el-form-item label="auth_header">
-              <el-select v-model="draft.providers[name].auth_header" clearable placeholder="默认 bearer" style="width: 100%">
-                <el-option label="bearer" value="bearer" />
-                <el-option label="x-api-key" value="x-api-key" />
-                <el-option label="both" value="both" />
-              </el-select>
-            </el-form-item>
-          </el-col>
-          <el-col :xs="24" :sm="12" :md="3">
-            <el-form-item label=" ">
-              <div style="display: flex; gap: 8px; align-items: center; height: 32px">
-                <el-checkbox v-model="draft.providers[name].override_model">override</el-checkbox>
-                <el-button type="danger" link @click="removeProvider(name)">删除</el-button>
-              </div>
-            </el-form-item>
-          </el-col>
-        </el-row>
-      </el-form>
-
-      <div
-        v-for="proto in PROTOS"
-        :key="proto"
-        class="proto-block"
-        :class="{ disabled: !draft.providers[name].protocols?.[proto] }"
-      >
-        <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 8px">
-          <el-checkbox
-            :model-value="!!draft.providers[name].protocols?.[proto]"
-            @change="(v) => toggleProto(name, proto, v)"
-          >
-            {{ proto }}
-          </el-checkbox>
-        </div>
-        <el-form v-if="draft.providers[name].protocols?.[proto]" label-position="top">
-          <el-row :gutter="12">
-            <el-col :xs="24" :sm="12" :md="8">
-              <el-form-item label="base_url">
-                <el-input v-model="draft.providers[name].protocols[proto].base_url" />
-              </el-form-item>
-            </el-col>
-            <el-col :xs="24" :sm="12" :md="6">
-              <el-form-item label="api_key（可选覆盖）">
-                <el-input v-model="draft.providers[name].protocols[proto].api_key" show-password />
-              </el-form-item>
-            </el-col>
-            <el-col :xs="24" :sm="12" :md="5">
-              <el-form-item label="model（可选覆盖）">
-                <el-input v-model="draft.providers[name].protocols[proto].model" />
-              </el-form-item>
-            </el-col>
-            <el-col :xs="24" :sm="12" :md="5">
-              <el-form-item label="auth_header">
-                <el-select
-                  v-model="draft.providers[name].protocols[proto].auth_header"
-                  clearable
-                  placeholder="继承"
-                  style="width: 100%"
-                >
-                  <el-option label="bearer" value="bearer" />
-                  <el-option label="x-api-key" value="x-api-key" />
-                  <el-option label="both" value="both" />
-                </el-select>
-              </el-form-item>
-            </el-col>
-            <el-col :xs="24" :sm="12" :md="4">
-              <el-form-item label=" ">
-                <el-checkbox v-model="draft.providers[name].protocols[proto].override_model">override_model</el-checkbox>
-              </el-form-item>
-            </el-col>
-          </el-row>
-        </el-form>
+  <section class="settings-section settings-section--flat">
+    <div class="settings-section-head">
+      <div>
+        <h2>上游厂商</h2>
+        <p class="desc">先填 API Key 与默认模型，再按需勾选协议；端点留空会继承厂商默认值。</p>
       </div>
+      <el-button type="primary" size="small" @click="addProvider">添加厂商</el-button>
     </div>
+
+    <div v-if="!providerNames.length" class="settings-empty">暂无厂商，点击右上角添加</div>
+
+    <el-collapse v-else v-model="openProviders" class="provider-collapse">
+      <el-collapse-item v-for="name in providerNames" :key="name" :name="name">
+        <template #title>
+          <div class="provider-collapse-title">
+            <span class="provider-collapse-name">{{ name }}</span>
+            <span class="provider-collapse-meta muted">{{ providerSummary(name) }}</span>
+          </div>
+        </template>
+
+        <div class="provider-card">
+          <el-form label-position="top" size="small" class="settings-form-compact">
+            <el-row :gutter="10">
+              <el-col :xs="24" :sm="8">
+                <el-form-item label="名称">
+                  <el-input :model-value="name" @change="(v) => renameProvider(name, v)" />
+                </el-form-item>
+              </el-col>
+              <el-col :xs="24" :sm="8">
+                <el-form-item label="API Key">
+                  <el-input v-model="draft.providers[name].api_key" show-password placeholder="必填" />
+                </el-form-item>
+              </el-col>
+              <el-col :xs="24" :sm="8">
+                <el-form-item label="默认上游模型">
+                  <el-input v-model="draft.providers[name].model" placeholder="如 deepseek-chat" />
+                </el-form-item>
+              </el-col>
+              <el-col :xs="24" :sm="12">
+                <el-form-item label="认证头">
+                  <el-select
+                    v-model="draft.providers[name].auth_header"
+                    clearable
+                    placeholder="默认 Bearer"
+                    style="width: 100%"
+                  >
+                    <el-option label="Bearer" value="bearer" />
+                    <el-option label="x-api-key" value="x-api-key" />
+                    <el-option label="两者同时" value="both" />
+                  </el-select>
+                </el-form-item>
+              </el-col>
+              <el-col :xs="24" :sm="12">
+                <el-form-item label=" ">
+                  <div class="provider-inline-actions">
+                    <el-checkbox v-model="draft.providers[name].override_model">请求可覆盖模型名</el-checkbox>
+                    <el-button type="danger" link size="small" @click="removeProvider(name)">删除厂商</el-button>
+                  </div>
+                </el-form-item>
+              </el-col>
+            </el-row>
+          </el-form>
+
+          <div class="proto-toolbar">
+            <span class="proto-toolbar-label">协议</span>
+            <el-check-tag
+              v-for="p in PROTOS"
+              :key="p.key"
+              :checked="isProtoEnabled(name, p.key)"
+              class="proto-tag"
+              @change="(v) => toggleProto(name, p.key, v)"
+            >
+              {{ p.label }}
+            </el-check-tag>
+          </div>
+
+          <div v-for="p in enabledProtos(name)" :key="p.key" class="proto-panel">
+            <div class="proto-panel-head">
+              <span class="proto-panel-title">{{ p.label }}</span>
+              <span class="muted">{{ p.hint }}</span>
+            </div>
+            <el-form label-position="top" size="small" class="settings-form-compact">
+              <el-form-item label="Base URL">
+                <el-input
+                  v-model="draft.providers[name].protocols[p.key].base_url"
+                  placeholder="https://api.example.com/v1"
+                />
+              </el-form-item>
+              <button
+                type="button"
+                class="proto-advanced-toggle"
+                :class="{ open: isAdvancedOpen(name, p.key) || hasAdvancedFields(name, p.key) }"
+                @click="toggleAdvanced(name, p.key)"
+              >
+                {{ isAdvancedOpen(name, p.key) ? '收起覆盖项' : '覆盖项（可选）' }}
+              </button>
+              <el-row v-show="isAdvancedOpen(name, p.key)" :gutter="10" class="proto-advanced-fields">
+                <el-col :xs="24" :sm="8">
+                  <el-form-item label="覆盖 API Key">
+                    <el-input v-model="draft.providers[name].protocols[p.key].api_key" show-password />
+                  </el-form-item>
+                </el-col>
+                <el-col :xs="24" :sm="8">
+                  <el-form-item label="覆盖模型">
+                    <el-input v-model="draft.providers[name].protocols[p.key].model" />
+                  </el-form-item>
+                </el-col>
+                <el-col :xs="24" :sm="8">
+                  <el-form-item label="覆盖认证头">
+                    <el-select
+                      v-model="draft.providers[name].protocols[p.key].auth_header"
+                      clearable
+                      placeholder="继承厂商"
+                      style="width: 100%"
+                    >
+                      <el-option label="Bearer" value="bearer" />
+                      <el-option label="x-api-key" value="x-api-key" />
+                      <el-option label="两者同时" value="both" />
+                    </el-select>
+                  </el-form-item>
+                </el-col>
+                <el-col :span="24">
+                  <el-checkbox v-model="draft.providers[name].protocols[p.key].override_model">
+                    允许客户端覆盖该端点模型名
+                  </el-checkbox>
+                </el-col>
+              </el-row>
+            </el-form>
+          </div>
+        </div>
+      </el-collapse-item>
+    </el-collapse>
   </section>
 </template>

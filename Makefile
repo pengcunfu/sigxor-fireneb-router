@@ -61,7 +61,7 @@ build:
 	rm -rf $(DIST_DIR) && mkdir -p $(DIST_DIR) || exit 1; \
 	if command -v wails >/dev/null 2>&1; then \
 	  echo "[build] wails -> $(DIST_DIR)/$(BINARY)$$ext ($$ver)"; \
-	  wails build -trimpath \
+	  wails build -devtools -trimpath \
 	    -ldflags "-X main.version=$$ver -X main.commit=$$commit" \
 	    -o $(BINARY)$$ext || exit 1; \
 	  if [ -f build/bin/$(BINARY)$$ext ]; then cp build/bin/$(BINARY)$$ext $(DIST_DIR)/; \
@@ -73,7 +73,7 @@ build:
 	  ldflags="-X main.version=$$ver -X main.commit=$$commit"; \
 	  [ "$(OS)" = "Windows_NT" ] && ldflags="$$ldflags -H windowsgui"; \
 	  echo "[build] go -> $(DIST_DIR)/$(BINARY)$$ext ($$ver)"; \
-	  go build -trimpath -ldflags "$$ldflags" -o $(DIST_DIR)/$(BINARY)$$ext $(PKG) || exit 1; \
+	  go build -trimpath -tags devtools -ldflags "$$ldflags" -o $(DIST_DIR)/$(BINARY)$$ext $(PKG) || exit 1; \
 	fi; \
 	cp $(SCRIPTS)/claude-fireneb-router.cmd $(SCRIPTS)/claude-fireneb-router.json $(SCRIPTS)/codex-fireneb-router.cmd $(DIST_DIR)/ || exit 1; \
 	if [ -f config.json ]; then cp config.json $(DIST_DIR)/; \

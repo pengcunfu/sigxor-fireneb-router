@@ -31,7 +31,7 @@ func cmdStats(cfgPath string, args []string) error {
 	}
 
 	if flags["clear"] == "true" {
-		return clearStatsFile(statsPath)
+		return clearStatsStore(statsPath)
 	}
 
 	since, err := stats.ParseSince(flags["since"])
@@ -46,11 +46,10 @@ func cmdStats(cfgPath string, args []string) error {
 		}
 	}
 
-	records, err := stats.ReadCallRecords(statsPath)
+	records, err := stats.ReadCallRecordsSince(statsPath, since)
 	if err != nil {
 		return fmt.Errorf("读取调用记录失败: %w", err)
 	}
-	records = stats.FilterSince(records, since)
 	st := stats.AggregateStats(records, 50)
 	if top > 0 {
 		st.ByProvider = stats.LimitBuckets(st.ByProvider, top)
@@ -64,7 +63,7 @@ func cmdStats(cfgPath string, args []string) error {
 		enc.SetIndent("", "  ")
 		return enc.Encode(st)
 	}
-	printStatsText(statsPath, st)
+	printStatsText(stats.StatsStorePath(statsPath), st)
 	return nil
 }
 
@@ -78,14 +77,13 @@ func statsFilePath(cfgPath string) string {
 	return filepath.Join(dir, config.DefaultStatsFileName)
 }
 
-// clearStatsFile 清空调用记录文件。
-func clearStatsFile(path string) error {
-	for _, p := range []string{path + ".1", path} {
-		if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
-			return fmt.Errorf("删除 %s 失败: %w", p, err)
-		}
+// clearStatsStore 清空统计库（不含运行日志）。
+func clearStatsStore(path string) error {
+	storePath := stats.StatsStorePath(path)
+	if err := stats.ClearCallRecords(path); err != nil {
+		return err
 	}
-	fmt.Printf("已清空调用记录: %s\n", path)
+	fmt.Printf("已清空统计数据: %s\n", storePath)
 	return nil
 }
 

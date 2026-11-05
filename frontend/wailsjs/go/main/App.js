@@ -6,6 +6,14 @@ export function DashboardHandler() {
   return window['go']['main']['App']['DashboardHandler']();
 }
 
+export function GetAbout() {
+  return window['go']['main']['App']['GetAbout']();
+}
+
+export function OpenDevTools() {
+  return window['go']['main']['App']['OpenDevTools']();
+}
+
 export function ShowPanel() {
   return window['go']['main']['App']['ShowPanel']();
 }

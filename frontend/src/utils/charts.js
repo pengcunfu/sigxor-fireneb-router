@@ -130,13 +130,13 @@ export function tokenOption(s) {
       textStyle: { color: PAL.text2, fontSize: 12, fontFamily: FONT },
       formatter: (name) => {
         const it = items.find((x) => x.name === name)
-        return `${name}  ${fmtTokens(it.value)}（${pct(it.value, total)}）`
+        return `${name}  ${fmtInt(it.value)}（${pct(it.value, total)}）`
       },
     },
     tooltip: {
       ...TOOLTIP,
       trigger: 'item',
-      formatter: (p) => tipTitle(p.name) + tipRow('token', fmtTokens(p.value)) + tipRow('占比', pct(p.value, total)),
+      formatter: (p) => tipTitle(p.name) + tipRow('token', fmtInt(p.value)) + tipRow('占比', pct(p.value, total)),
     },
     xAxis: { type: 'value', show: false, min: 0, max: total },
     yAxis: { type: 'category', show: false, data: [''] },

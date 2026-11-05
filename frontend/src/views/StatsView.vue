@@ -62,8 +62,8 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div v-loading="loading">
-    <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 16px">
+  <div v-loading="loading" class="stats-page">
+    <div class="stats-toolbar">
       <el-select v-model="range" style="width: 140px">
         <el-option label="全部" value="" />
         <el-option label="近 24 小时" value="24h" />

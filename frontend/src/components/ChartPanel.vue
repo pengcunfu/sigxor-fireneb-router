@@ -7,11 +7,21 @@ import {
   GridComponent,
   TooltipComponent,
   LegendComponent,
+  TitleComponent,
   AriaComponent,
 } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
 
-use([BarChart, LineChart, GridComponent, TooltipComponent, LegendComponent, AriaComponent, CanvasRenderer])
+use([
+  BarChart,
+  LineChart,
+  GridComponent,
+  TooltipComponent,
+  LegendComponent,
+  TitleComponent,
+  AriaComponent,
+  CanvasRenderer,
+])
 
 const props = defineProps({
   title: { type: String, required: true },

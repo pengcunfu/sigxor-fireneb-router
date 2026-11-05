@@ -19,7 +19,7 @@ function bucketRows(buckets, total) {
     ok: fmtInt(b.ok),
     failed: fmtInt(b.failed),
     latency: fmtMs(b.avg_latency_ms),
-    tokens: fmtTokens((b.input_tokens ?? 0) + (b.output_tokens ?? 0)),
+    tokens: fmtInt((b.input_tokens ?? 0) + (b.output_tokens ?? 0)),
   }))
 }
 
@@ -128,12 +128,21 @@ const failureOpt = computed(() =>
 )
 const tokenTable = computed(() => {
   const s = props.stats || {}
-  const total = s.total_tokens ?? 0
+  const consumed = s.total_tokens ?? 0
+  const cacheWhole = (s.cache_read_tokens ?? 0) + (s.cache_write_tokens ?? 0)
   return [
-    { name: '输入', tokens: fmtTokens(s.input_tokens), share: pct(s.input_tokens ?? 0, total) },
-    { name: '输出', tokens: fmtTokens(s.output_tokens), share: pct(s.output_tokens ?? 0, total) },
-    { name: '缓存读', tokens: fmtTokens(s.cache_read_tokens), share: pct(s.cache_read_tokens ?? 0, total) },
-    { name: '缓存写', tokens: fmtTokens(s.cache_write_tokens), share: pct(s.cache_write_tokens ?? 0, total) },
+    { name: '输入', tokens: fmtInt(s.input_tokens), share: pct(s.input_tokens ?? 0, consumed) },
+    { name: '输出', tokens: fmtInt(s.output_tokens), share: pct(s.output_tokens ?? 0, consumed) },
+    {
+      name: '缓存读',
+      tokens: fmtInt(s.cache_read_tokens),
+      share: cacheWhole ? pct(s.cache_read_tokens ?? 0, cacheWhole) : '—',
+    },
+    {
+      name: '缓存写',
+      tokens: fmtInt(s.cache_write_tokens),
+      share: cacheWhole ? pct(s.cache_write_tokens ?? 0, cacheWhole) : '—',
+    },
   ]
 })
 </script>
@@ -150,6 +159,8 @@ const tokenTable = computed(() => {
     />
     <ChartPanel
       title="Token 构成"
+      hint="输入 + 输出 + 缓存（与顶部消耗口径一致）"
+      span="half"
       chart-class="token"
       :option="tokenOpt"
       :table-columns="[
@@ -158,6 +169,21 @@ const tokenTable = computed(() => {
         { prop: 'share', label: '占比', align: 'right' },
       ]"
       :table-data="tokenTable"
+    />
+    <ChartPanel
+      title="Token 用量（按模型）"
+      span="half"
+      :option="modelTokenOpt"
+      :table-columns="[
+        { prop: 'name', label: '模型' },
+        { prop: 'tokens', label: 'token', align: 'right' },
+        { prop: 'count', label: '调用次数', align: 'right' },
+      ]"
+      :table-data="(stats?.by_model || []).map((b) => ({
+        name: b.name,
+        tokens: fmtInt((b.input_tokens ?? 0) + (b.output_tokens ?? 0)),
+        count: fmtInt(b.count),
+      }))"
     />
     <ChartPanel
       title="按状态码分布"
@@ -188,20 +214,6 @@ const tokenTable = computed(() => {
         { prop: 'count', label: '调用次数', align: 'right' },
       ]"
       :table-data="(stats?.by_protocol || []).map((b) => ({ name: b.name, latency: fmtMs(b.avg_latency_ms), count: fmtInt(b.count) }))"
-    />
-    <ChartPanel
-      title="Token 用量（按模型）"
-      :option="modelTokenOpt"
-      :table-columns="[
-        { prop: 'name', label: '模型' },
-        { prop: 'tokens', label: 'token', align: 'right' },
-        { prop: 'count', label: '调用次数', align: 'right' },
-      ]"
-      :table-data="(stats?.by_model || []).map((b) => ({
-        name: b.name,
-        tokens: fmtTokens((b.input_tokens ?? 0) + (b.output_tokens ?? 0)),
-        count: fmtInt(b.count),
-      }))"
     />
     <ChartPanel
       title="失败调用（按 provider）"

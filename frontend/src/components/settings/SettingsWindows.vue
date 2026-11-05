@@ -23,39 +23,41 @@ function removeWindow(idx) {
 </script>
 
 <template>
-  <section class="settings-section">
-    <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 4px">
-      <h2 style="margin: 0">时段 Windows</h2>
-      <span class="spacer" />
-      <el-button @click="addWindow">添加时段</el-button>
+  <section class="settings-section settings-section--flat">
+    <div class="settings-section-head">
+      <div>
+        <h2>时段路由</h2>
+        <p class="desc">在时间段内将 auto 请求路由到指定厂商；结束时间早于开始表示跨天。</p>
+      </div>
+      <el-button type="primary" size="small" @click="addWindow">添加时段</el-button>
     </div>
-    <p class="desc">命中时段时走指定 provider；未命中则用 default_provider。结束早于开始表示跨天。</p>
-    <el-table :data="draft.windows" size="small" empty-text="暂无时段（全部走 default_provider）">
-      <el-table-column label="名称" min-width="120">
+
+    <el-table :data="draft.windows" size="small" class="settings-table" empty-text="未配置时段（全部走默认厂商）">
+      <el-table-column label="名称" min-width="100">
         <template #default="{ row }">
-          <el-input v-model="row.name" />
+          <el-input v-model="row.name" size="small" />
         </template>
       </el-table-column>
-      <el-table-column label="开始" width="120">
+      <el-table-column label="开始" width="100">
         <template #default="{ row }">
-          <el-input v-model="row.start" placeholder="HH:MM" />
+          <el-input v-model="row.start" size="small" placeholder="09:00" />
         </template>
       </el-table-column>
-      <el-table-column label="结束" width="120">
+      <el-table-column label="结束" width="100">
         <template #default="{ row }">
-          <el-input v-model="row.end" placeholder="HH:MM" />
+          <el-input v-model="row.end" size="small" placeholder="18:00" />
         </template>
       </el-table-column>
-      <el-table-column label="Provider" min-width="140">
+      <el-table-column label="厂商" min-width="120">
         <template #default="{ row }">
-          <el-select v-model="row.provider" style="width: 100%">
+          <el-select v-model="row.provider" size="small" style="width: 100%">
             <el-option v-for="n in providerNames" :key="n" :label="n" :value="n" />
           </el-select>
         </template>
       </el-table-column>
-      <el-table-column label="" width="80">
+      <el-table-column label="" width="64" align="right">
         <template #default="{ $index }">
-          <el-button type="danger" link @click="removeWindow($index)">删除</el-button>
+          <el-button type="danger" link size="small" @click="removeWindow($index)">删除</el-button>
         </template>
       </el-table-column>
     </el-table>

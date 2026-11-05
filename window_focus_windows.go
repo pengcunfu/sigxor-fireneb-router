@@ -3,6 +3,7 @@
 package main
 
 import (
+	"fmt"
 	"syscall"
 	"unsafe"
 
@@ -24,21 +25,57 @@ var (
 	procGetWindowThreadProcessId = user32.NewProc("GetWindowThreadProcessId")
 	procAttachThreadInput        = user32.NewProc("AttachThreadInput")
 	procGetCurrentThreadId       = kernel32.NewProc("GetCurrentThreadId")
+	procSendInput                = user32.NewProc("SendInput")
 )
 
 const (
 	swRestore = 9
 	swShow    = 5
+
+	inputKeyboard       = 1
+	keyeventfKeyUp      = 0x0002
+	vkControl           = 0x11
+	vkShift             = 0x10
+	vkF12               = 0x7B
 )
+
+type keyboardInput struct {
+	wVk         uint16
+	wScan       uint16
+	dwFlags     uint32
+	time        uint32
+	dwExtraInfo uintptr
+}
+
+type mouseInput struct {
+	dx          int32
+	dy          int32
+	mouseData   uint32
+	dwFlags     uint32
+	time        uint32
+	dwExtraInfo uintptr
+}
+
+// winInput 必须与 Win32 INPUT 同尺寸（amd64 为 40 字节），union 取最大成员 mouseInput。
+type winInput struct {
+	inputType uint32
+	padding   uint32
+	mi        mouseInput
+}
+
+func mainWindowHwnd() uintptr {
+	title, err := syscall.UTF16PtrFromString(brand.Name)
+	if err != nil {
+		return 0
+	}
+	hwnd, _, _ := procFindWindowW.Call(0, uintptr(unsafe.Pointer(title)))
+	return hwnd
+}
 
 // nativeBringMainWindowToFront 在托盘 / 任务栏二次启动时，把已隐藏或最小化的主窗口强制拉到前台。
 // Wails 的 WindowShow 在无前台权限时可能只恢复而不置顶，这里用 AttachThreadInput 补一刀。
 func nativeBringMainWindowToFront() {
-	title, err := syscall.UTF16PtrFromString(brand.Name)
-	if err != nil {
-		return
-	}
-	hwnd, _, _ := procFindWindowW.Call(0, uintptr(unsafe.Pointer(title)))
+	hwnd := mainWindowHwnd()
 	if hwnd == 0 {
 		return
 	}
@@ -63,4 +100,56 @@ func nativeBringMainWindowToFront() {
 	}
 	procSetForegroundWindow.Call(hwnd)
 	procBringWindowToTop.Call(hwnd)
+}
+
+func keyboardEvent(vk uint16, keyUp bool) winInput {
+	flags := uint32(0)
+	if keyUp {
+		flags = keyeventfKeyUp
+	}
+	var inp winInput
+	inp.inputType = inputKeyboard
+	ki := (*keyboardInput)(unsafe.Pointer(&inp.mi))
+	ki.wVk = vk
+	ki.dwFlags = flags
+	return inp
+}
+
+func sendKeyboardEvents(events []winInput) error {
+	if len(events) == 0 {
+		return nil
+	}
+	n, _, err := procSendInput.Call(
+		uintptr(len(events)),
+		uintptr(unsafe.Pointer(&events[0])),
+		uintptr(unsafe.Sizeof(events[0])),
+	)
+	if n != uintptr(len(events)) {
+		if err != nil && err.Error() != "The operation completed successfully." {
+			return fmt.Errorf("SendInput: %v", err)
+		}
+		return fmt.Errorf("SendInput: sent %d of %d events", n, len(events))
+	}
+	return nil
+}
+
+// openApplicationDevTools 发送 Ctrl+Shift+F12，与 Wails WebView2 内置快捷键一致。
+func openApplicationDevTools() error {
+	hwnd := mainWindowHwnd()
+	if hwnd == 0 {
+		return fmt.Errorf("找不到主窗口")
+	}
+	nativeBringMainWindowToFront()
+	events := []winInput{
+		keyboardEvent(vkControl, false),
+		keyboardEvent(vkShift, false),
+		keyboardEvent(vkF12, false),
+		keyboardEvent(vkF12, true),
+		keyboardEvent(vkShift, true),
+		keyboardEvent(vkControl, true),
+	}
+	if err := sendKeyboardEvents(events); err != nil {
+		return err
+	}
+	return nil
 }

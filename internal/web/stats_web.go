@@ -11,9 +11,17 @@ import (
 	"strings"
 	"time"
 
+	"ccproxy/internal/brand"
 	"ccproxy/internal/config"
 	"ccproxy/internal/stats"
 )
+
+// AboutInfo 是「关于 / 版本」面板展示用的构建信息。
+type AboutInfo struct {
+	Name    string `json:"name"`
+	Version string `json:"version"`
+	Tagline string `json:"tagline"`
+}
 
 // Prefix 是统计面板在代理上的挂载前缀。
 const Prefix = "/dashboard/"
@@ -61,6 +69,7 @@ type dashOption func(*dashOptions)
 // dashOptions 汇总统计面板的可选项。
 type dashOptions struct {
 	holder *config.ConfigHolder
+	about  AboutInfo
 }
 
 // WithConfig 让面板能读写模型选择与完整配置。
@@ -68,10 +77,14 @@ func WithConfig(h *config.ConfigHolder) dashOption {
 	return func(o *dashOptions) { o.holder = h }
 }
 
+// WithAbout 注入版本号等产品信息；未设置时 version 为 dev。
+func WithAbout(info AboutInfo) dashOption {
+	return func(o *dashOptions) { o.about = info }
+}
+
 // NewHandler 返回统计面板的 HTTP handler。
 //
-// statsPath 是调用记录文件路径，面板每次请求都重新读盘，
-// 所以代理运行中产生的记录能立刻看到。
+// statsPath 是统计库路径（SQLite）；每次请求查库，与 log_file 无关。
 func NewHandler(statsPath string, opts ...dashOption) (http.Handler, error) {
 	page, err := assetsFS.ReadFile("assets/index.html")
 	if err != nil {
@@ -89,6 +102,20 @@ func NewHandler(statsPath string, opts ...dashOption) (http.Handler, error) {
 
 	mux.HandleFunc("GET /dashboard/api/health", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	})
+
+	mux.HandleFunc("GET /dashboard/api/about", func(w http.ResponseWriter, r *http.Request) {
+		info := o.about
+		if info.Name == "" {
+			info.Name = brand.Name
+		}
+		if info.Version == "" {
+			info.Version = "dev"
+		}
+		if info.Tagline == "" {
+			info.Tagline = "本地多协议代理"
+		}
+		writeJSON(w, http.StatusOK, info)
 	})
 
 	mux.HandleFunc("GET /dashboard/api/models", func(w http.ResponseWriter, r *http.Request) {
@@ -173,17 +200,16 @@ func NewHandler(statsPath string, opts ...dashOption) (http.Handler, error) {
 		if cfg := o.currentConfig(); cfg != nil && strings.TrimSpace(cfg.StatsFile) != "" {
 			path = cfg.StatsFile
 		}
-		records, err := stats.ReadCallRecords(path)
-		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
-			return
-		}
 		since, err := stats.ParseSince(r.URL.Query().Get("since"))
 		if err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 			return
 		}
-		records = stats.FilterSince(records, since)
+		records, err := stats.ReadCallRecordsSince(path, since)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+			return
+		}
 		top := queryInt(r, "top", 20)
 		st := stats.AggregateStats(records, queryInt(r, "recent", 50))
 		if top > 0 {
@@ -201,21 +227,25 @@ func NewHandler(statsPath string, opts ...dashOption) (http.Handler, error) {
 		if cfg := o.currentConfig(); cfg != nil && strings.TrimSpace(cfg.StatsFile) != "" {
 			path = cfg.StatsFile
 		}
-		records, err := stats.ReadCallRecords(path)
-		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
-			return
-		}
 		since, err := stats.ParseSince(r.URL.Query().Get("since"))
 		if err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 			return
 		}
-		records = stats.FilterSince(records, since)
+		records, err := stats.ReadCallRecordsSince(path, since)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+			return
+		}
 		writeJSON(w, http.StatusOK, stats.RecentCalls(records, queryInt(r, "limit", 100)))
 	})
 
 	mux.HandleFunc("GET /dashboard/", func(w http.ResponseWriter, r *http.Request) {
+		// 未实现的 /dashboard/api/* 必须返回 JSON 404，不能回落到 index.html（否则前端 JSON 解析会得到 null）。
+		if strings.HasPrefix(r.URL.Path, "/dashboard/api/") {
+			writeJSON(w, http.StatusNotFound, map[string]any{"error": "接口不存在"})
+			return
+		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
 		_, _ = w.Write(page)

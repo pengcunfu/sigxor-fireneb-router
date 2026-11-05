@@ -1,3 +1,5 @@
+const U = '\u00A0' // 数字与单位之间不换行
+
 export function fmtInt(n) {
   return (n ?? 0).toLocaleString('zh-CN')
 }
@@ -22,16 +24,16 @@ export function fmtTokens(n) {
 
 export function fmtMs(n) {
   n = n ?? 0
-  if (n < 1000) return n + ' ms'
-  if (n < 60000) return (n / 1000).toFixed(1) + ' s'
-  return (n / 60000).toFixed(1) + ' min'
+  if (n < 1000) return n + U + 'ms'
+  if (n < 60000) return (n / 1000).toFixed(1) + U + 's'
+  return (n / 60000).toFixed(1) + U + 'min'
 }
 
 export function fmtBytes(n) {
   n = n ?? 0
-  if (n < 1024) return n + ' B'
-  if (n < 1048576) return (n / 1024).toFixed(1) + ' KB'
-  return (n / 1048576).toFixed(1) + ' MB'
+  if (n < 1024) return n + U + 'B'
+  if (n < 1048576) return (n / 1024).toFixed(1) + U + 'KB'
+  return (n / 1048576).toFixed(1) + U + 'MB'
 }
 
 export function fmtTime(iso) {
@@ -40,6 +42,28 @@ export function fmtTime(iso) {
   if (Number.isNaN(d.getTime())) return '-'
   const p = (x) => String(x).padStart(2, '0')
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`
+}
+
+/** 表格用短 time：当天只显示 HH:mm:ss，否则 MM-DD HH:mm */
+export function fmtTimeShort(iso) {
+  if (!iso) return '-'
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return '-'
+  const p = (x) => String(x).padStart(2, '0')
+  const now = new Date()
+  const sameDay =
+    d.getFullYear() === now.getFullYear() &&
+    d.getMonth() === now.getMonth() &&
+    d.getDate() === now.getDate()
+  if (sameDay) return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`
+  return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
+}
+
+export function fmtMsShort(n) {
+  n = n ?? 0
+  if (n < 1000) return n + 'ms'
+  if (n < 60000) return (n / 1000).toFixed(1) + 's'
+  return (n / 60000).toFixed(1) + 'm'
 }
 
 export function pct(part, whole) {

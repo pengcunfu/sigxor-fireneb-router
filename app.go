@@ -37,8 +37,9 @@ type App struct {
 	rec      *stats.StatsRecorder
 	pidFile  string
 	myPID    int
-	errCh    chan error
-	quitting bool
+	errCh        chan error
+	quitting     bool
+	windowPlaced bool
 }
 
 // NewApp 创建应用实例。
@@ -112,6 +113,16 @@ func (a *App) requestQuit() {
 	}
 }
 
+// OpenDevTools 打开 WebView2 开发者工具（构建需带 devtools，见 wails build -devtools）。
+// GetAbout 返回产品名与构建版本（与 GET /dashboard/api/about 一致）。
+func (a *App) GetAbout() web.AboutInfo {
+	return appAboutInfo()
+}
+
+func (a *App) OpenDevTools() error {
+	return openApplicationDevTools()
+}
+
 // ShowPanel 显示并聚焦主窗口（托盘单击 / 任务栏 Dock 二次启动调用）。
 // 通过事件抛到 Wails 主循环，避免托盘 OS 线程直接调 Window API 无效。
 func (a *App) ShowPanel() {
@@ -122,7 +133,21 @@ func (a *App) ShowPanel() {
 	runtime.EventsEmit(a.ctx, eventShowPanel)
 }
 
+func (a *App) ensureWindowCentered() {
+	a.mu.Lock()
+	if a.windowPlaced {
+		a.mu.Unlock()
+		return
+	}
+	a.windowPlaced = true
+	a.mu.Unlock()
+	if a.ctx != nil {
+		runtime.WindowCenter(a.ctx)
+	}
+}
+
 func (a *App) showPanelNow() {
+	a.ensureWindowCentered()
 	if a.ctx != nil {
 		runtime.WindowShow(a.ctx)
 		runtime.WindowUnminimise(a.ctx)
@@ -157,7 +182,7 @@ func (a *App) startProxy() error {
 	}
 
 	holder := config.NewConfigHolder(a.cfgPath, cfg)
-	dash, err := web.NewHandler(cfg.StatsFile, web.WithConfig(holder))
+	dash, err := web.NewHandler(cfg.StatsFile, web.WithConfig(holder), web.WithAbout(appAboutInfo()))
 	if err != nil {
 		lg.Printf("警告: 初始化统计面板失败: %v", err)
 	}

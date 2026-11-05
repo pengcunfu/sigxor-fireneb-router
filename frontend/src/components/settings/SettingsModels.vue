@@ -56,34 +56,50 @@ function removeModel(name) {
 </script>
 
 <template>
-  <section class="settings-section">
-    <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 4px">
-      <h2 style="margin: 0">Models</h2>
-      <span class="spacer" />
-      <el-button @click="addModel">添加模型</el-button>
+  <section class="settings-section settings-section--flat">
+    <div class="settings-section-head">
+      <div>
+        <h2>模型映射</h2>
+        <p class="desc">客户端写死的模型名会直连到对应厂商；留空上游模型则使用厂商默认模型。</p>
+      </div>
+      <el-button type="primary" size="small" @click="addModel">添加映射</el-button>
     </div>
-    <p class="desc">客户端模型名到 provider 的直连映射。名称不能与 auto / auto_model 冲突。</p>
-    <el-table :data="modelRows" size="small" empty-text="暂无模型映射">
-      <el-table-column label="客户端模型名" min-width="160">
+
+    <el-table :data="modelRows" size="small" class="settings-table" empty-text="暂无映射（仅 auto / 时段路由生效）">
+      <el-table-column label="客户端模型名" min-width="140">
         <template #default="{ row }">
-          <el-input :model-value="row.name" @change="(v) => updateModelRow(row.name, 'name', v)" />
+          <el-input
+            size="small"
+            :model-value="row.name"
+            @change="(v) => updateModelRow(row.name, 'name', v)"
+          />
         </template>
       </el-table-column>
-      <el-table-column label="Provider" min-width="140">
+      <el-table-column label="厂商" width="140">
         <template #default="{ row }">
-          <el-select :model-value="row.provider" style="width: 100%" @change="(v) => updateModelRow(row.name, 'provider', v)">
+          <el-select
+            size="small"
+            :model-value="row.provider"
+            style="width: 100%"
+            @change="(v) => updateModelRow(row.name, 'provider', v)"
+          >
             <el-option v-for="n in providerNames" :key="n" :label="n" :value="n" />
           </el-select>
         </template>
       </el-table-column>
-      <el-table-column label="上游模型（可选）" min-width="160">
+      <el-table-column label="上游模型（可选）" min-width="140">
         <template #default="{ row }">
-          <el-input :model-value="row.model" placeholder="可选" @change="(v) => updateModelRow(row.name, 'model', v)" />
+          <el-input
+            size="small"
+            :model-value="row.model"
+            placeholder="继承厂商默认"
+            @change="(v) => updateModelRow(row.name, 'model', v)"
+          />
         </template>
       </el-table-column>
-      <el-table-column label="" width="80">
+      <el-table-column label="" width="64" align="right">
         <template #default="{ row }">
-          <el-button type="danger" link @click="removeModel(row.name)">删除</el-button>
+          <el-button type="danger" link size="small" @click="removeModel(row.name)">删除</el-button>
         </template>
       </el-table-column>
     </el-table>

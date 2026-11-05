@@ -2,7 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { fetchCalls } from '../api'
-import { fmtBytes, fmtMs, fmtTime } from '../utils/format'
+import { fmtBytes, fmtInt, fmtMsShort, fmtTime } from '../utils/format'
 
 const props = defineProps({
   active: { type: Boolean, default: true },
@@ -20,11 +20,13 @@ let timer = null
 const rows = computed(() =>
   (calls.value || []).map((c) => ({
     ...c,
-    time: fmtTime(c.ts),
+    timeLabel: fmtTime(c.ts),
     modelLabel: c.model || '透传',
-    pathLabel: `${c.method} ${c.path}`,
-    latencyLabel: fmtMs(c.latency_ms),
+    pathLabel: `${c.method || 'GET'} ${c.path || ''}`.trim(),
+    latencyLabel: fmtMsShort(c.latency_ms),
     bytesLabel: fmtBytes(c.bytes),
+    tokenIn: fmtInt(c.input_tokens),
+    tokenOut: fmtInt(c.output_tokens),
     ok: c.status >= 200 && c.status < 400,
   })),
 )
@@ -73,51 +75,70 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div v-loading="loading">
-    <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 16px">
-      <el-select v-model="range" style="width: 140px">
+  <div v-loading="loading" class="calls-page">
+    <div class="calls-toolbar">
+      <el-select v-model="range" size="small" style="width: 108px">
         <el-option label="全部" value="" />
-        <el-option label="近 24 小时" value="24h" />
-        <el-option label="近 7 天" value="7d" />
-        <el-option label="近 30 天" value="30d" />
-        <el-option label="按日期…" value="custom" />
+        <el-option label="24 小时" value="24h" />
+        <el-option label="7 天" value="7d" />
+        <el-option label="30 天" value="30d" />
+        <el-option label="按日" value="custom" />
       </el-select>
       <el-date-picker
         v-if="range === 'custom'"
         v-model="customDay"
         type="date"
+        size="small"
         value-format="YYYY-MM-DD"
-        placeholder="选择日期"
+        placeholder="日期"
+        style="width: 128px"
       />
-      <el-select v-model="limit" style="width: 120px">
-        <el-option :value="50" label="最近 50 条" />
-        <el-option :value="100" label="最近 100 条" />
-        <el-option :value="200" label="最近 200 条" />
-        <el-option :value="500" label="最近 500 条" />
+      <el-select v-model="limit" size="small" style="width: 96px">
+        <el-option :value="50" label="50 条" />
+        <el-option :value="100" label="100 条" />
+        <el-option :value="200" label="200 条" />
+        <el-option :value="500" label="500 条" />
       </el-select>
-      <el-switch v-model="autoRefresh" active-text="自动刷新" />
-      <el-button @click="load">刷新</el-button>
-      <span class="muted">共 {{ rows.length }} 条</span>
+      <el-switch v-model="autoRefresh" size="small" inline-prompt active-text="自动" inactive-text="手动" />
+      <el-button size="small" @click="load">刷新</el-button>
+      <span class="muted">{{ rows.length }} 条</span>
     </div>
 
-    <section class="chart-card full" style="padding-bottom: 14px">
-      <el-table :data="rows" size="small" stripe height="calc(100vh - 180px)" empty-text="暂无数据">
-        <el-table-column prop="time" label="时间" min-width="160" fixed />
-        <el-table-column prop="provider" label="Provider" min-width="100" />
-        <el-table-column prop="window" label="时段" min-width="100" />
-        <el-table-column prop="modelLabel" label="模型" min-width="120" />
-        <el-table-column prop="protocol" label="协议" width="100" />
-        <el-table-column prop="pathLabel" label="路径" min-width="180" show-overflow-tooltip />
-        <el-table-column label="状态" width="80" align="right">
-          <template #default="{ row }">
-            <span :style="{ color: row.ok ? 'var(--fn-good)' : 'var(--fn-critical)' }">{{ row.status }}</span>
-          </template>
-        </el-table-column>
-        <el-table-column prop="latencyLabel" label="耗时" width="90" align="right" />
-        <el-table-column prop="input_tokens" label="输入" width="80" align="right" />
-        <el-table-column prop="output_tokens" label="输出" width="80" align="right" />
-        <el-table-column prop="bytesLabel" label="字节" width="90" align="right" />
-      </el-table>
+    <section class="calls-panel">
+      <div v-if="!rows.length" class="calls-empty">暂无数据</div>
+      <div v-else class="calls-scroll">
+        <div class="calls-list-head" aria-hidden="true">
+          <span>时间 / 状态 / 厂商 / 时段 / 协议 / 耗时 / 字节</span>
+          <span>模型 · 路径 · Token</span>
+        </div>
+        <article v-for="(row, idx) in rows" :key="idx" class="call-row" :class="{ 'call-row--alt': idx % 2 === 1 }">
+          <p class="call-line call-line--meta">
+            <time>{{ row.timeLabel }}</time>
+            <span class="call-sep">·</span>
+            <span class="call-status" :class="{ ok: row.ok, bad: !row.ok }">{{ row.status }}</span>
+            <span class="call-sep">·</span>
+            <span>{{ row.provider || '—' }}</span>
+            <span class="call-sep">·</span>
+            <span>{{ row.window || '—' }}</span>
+            <span class="call-sep">·</span>
+            <span>{{ row.protocol || '—' }}</span>
+            <span class="call-sep">·</span>
+            <span>{{ row.latencyLabel }}</span>
+            <span class="call-sep">·</span>
+            <span>{{ row.bytesLabel }}</span>
+          </p>
+          <p class="call-line call-line--detail">
+            <span class="call-label">模型</span>
+            <span class="call-val">{{ row.modelLabel }}</span>
+            <span class="call-sep">·</span>
+            <span class="call-label">路径</span>
+            <span class="call-val">{{ row.pathLabel }}</span>
+            <span class="call-sep">·</span>
+            <span class="call-label">Token</span>
+            <span class="call-val">{{ row.tokenIn }}/{{ row.tokenOut }}</span>
+          </p>
+        </article>
+      </div>
     </section>
   </div>
 </template>

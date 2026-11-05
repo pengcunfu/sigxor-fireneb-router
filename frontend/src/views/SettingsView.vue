@@ -1,17 +1,40 @@
 <script setup>
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import SettingsBasic from '../components/settings/SettingsBasic.vue'
 import SettingsProviders from '../components/settings/SettingsProviders.vue'
 import SettingsModels from '../components/settings/SettingsModels.vue'
 import SettingsWindows from '../components/settings/SettingsWindows.vue'
 import { fetchConfig, saveConfig } from '../api'
+import { openDevTools } from '../utils/devtools'
 
 const emit = defineEmits(['models-updated'])
 
 const loading = ref(false)
 const saving = ref(false)
 const restartHint = ref('')
+const settingsTab = ref('basic')
+const configRevision = ref(0)
+const visitedTabs = reactive({
+  basic: true,
+  providers: false,
+  models: false,
+  windows: false,
+})
+
+const panelsEl = ref(null)
+
+watch(settingsTab, (tab) => {
+  visitedTabs[tab] = true
+  panelsEl.value?.scrollTo({ top: 0 })
+})
+
+const tabItems = computed(() => [
+  { id: 'basic', label: '基础' },
+  { id: 'providers', label: '上游厂商', count: Object.keys(draft.providers || {}).length },
+  { id: 'models', label: '模型映射', count: Object.keys(draft.models || {}).length },
+  { id: 'windows', label: '时段路由', count: (draft.windows || []).length },
+])
 const draft = reactive({
   listen: '',
   log_file: '',
@@ -33,26 +56,47 @@ function normalizeConfig(data) {
     const v = cfg.models[k]
     if (typeof v === 'string') cfg.models[k] = { provider: v }
   })
+  Object.values(cfg.providers).forEach((p) => {
+    if (!p || typeof p !== 'object') return
+    if (!p.protocols || typeof p.protocols !== 'object') {
+      p.protocols = {}
+      return
+    }
+    Object.keys(p.protocols).forEach((proto) => {
+      const ep = p.protocols[proto]
+      if (!ep || typeof ep !== 'object') delete p.protocols[proto]
+      else if (ep.base_url == null) ep.base_url = ''
+    })
+  })
   return cfg
 }
 
+function syncRecord(target, source) {
+  for (const key of Object.keys(target)) {
+    if (!(key in source)) delete target[key]
+  }
+  Object.assign(target, source)
+}
+
 function applyDraft(cfg) {
-  draft.listen = cfg.listen || ''
-  draft.log_file = cfg.log_file || ''
-  draft.stats_file = cfg.stats_file || ''
-  draft.default_provider = cfg.default_provider || ''
-  draft.auto_model = cfg.auto_model || 'auto'
-  draft.default_model = cfg.default_model || ''
-  draft.providers = cfg.providers || {}
-  draft.models = cfg.models || {}
-  draft.windows = cfg.windows || []
+  const n = normalizeConfig(cfg)
+  draft.listen = n.listen || ''
+  draft.log_file = n.log_file || ''
+  draft.stats_file = n.stats_file || ''
+  draft.default_provider = n.default_provider || ''
+  draft.auto_model = n.auto_model || 'auto'
+  draft.default_model = n.default_model || ''
+  syncRecord(draft.providers, n.providers || {})
+  syncRecord(draft.models, n.models || {})
+  draft.windows.splice(0, draft.windows.length, ...(n.windows || []))
+  configRevision.value += 1
 }
 
 async function load() {
   loading.value = true
   restartHint.value = ''
   try {
-    applyDraft(normalizeConfig(await fetchConfig()))
+    applyDraft(await fetchConfig())
   } catch (e) {
     ElMessage.error('加载配置失败：' + e.message)
   } finally {
@@ -105,29 +149,56 @@ async function save() {
   }
 }
 
-onMounted(load)
+load()
+
+onBeforeUnmount(() => {
+  loading.value = false
+})
 </script>
 
 <template>
-  <div v-loading="loading">
+  <div v-loading="loading" class="settings-page">
     <el-alert
       v-if="restartHint"
       :title="restartHint"
       type="warning"
       show-icon
       :closable="false"
-      style="margin-bottom: 16px"
+      class="settings-alert"
     />
 
     <div class="settings-bar">
-      <el-button type="primary" :loading="saving" @click="save">保存</el-button>
-      <el-button @click="load">重新加载</el-button>
-      <span class="muted">保存后路由相关立即生效；listen / log_file / stats_file 需重启进程</span>
+      <el-button size="small" text @click="openDevTools">开发者工具</el-button>
+      <span class="muted settings-bar-hint">路由相关保存即生效；监听与日志路径需重启</span>
+      <span class="spacer" />
+      <div class="settings-bar-actions">
+        <el-button size="small" :loading="loading" @click="load">重新加载</el-button>
+        <el-button type="primary" size="small" :loading="saving" @click="save">保存</el-button>
+      </div>
     </div>
 
-    <SettingsBasic :draft="draft" />
-    <SettingsProviders :draft="draft" />
-    <SettingsModels :draft="draft" />
-    <SettingsWindows :draft="draft" />
+    <section :key="configRevision" class="settings-tabs">
+      <div class="settings-tab-bar" role="tablist" aria-label="设置分类">
+        <button
+          v-for="tab in tabItems"
+          :key="tab.id"
+          type="button"
+          role="tab"
+          class="settings-tab"
+          :class="{ active: settingsTab === tab.id }"
+          :aria-selected="settingsTab === tab.id"
+          @click="settingsTab = tab.id"
+        >
+          <span class="settings-tab-text">{{ tab.label }}</span>
+          <span v-if="tab.count" class="settings-tab-count">{{ tab.count }}</span>
+        </button>
+      </div>
+      <div ref="panelsEl" class="settings-tab-panels">
+        <SettingsBasic v-if="visitedTabs.basic" v-show="settingsTab === 'basic'" :draft="draft" />
+        <SettingsProviders v-if="visitedTabs.providers" v-show="settingsTab === 'providers'" :draft="draft" />
+        <SettingsModels v-if="visitedTabs.models" v-show="settingsTab === 'models'" :draft="draft" />
+        <SettingsWindows v-if="visitedTabs.windows" v-show="settingsTab === 'windows'" :draft="draft" />
+      </div>
+    </section>
   </div>
 </template>

@@ -8,6 +8,14 @@ import './styles.css'
 
 document.documentElement.classList.remove('dark')
 
+document.addEventListener(
+  'contextmenu',
+  (e) => {
+    e.preventDefault()
+  },
+  { capture: true },
+)
+
 const app = createApp(App)
 for (const [key, component] of Object.entries(ElementPlusIconsVue)) {
   app.component(key, component)

@@ -4,17 +4,20 @@ import { DataAnalysis, List, Setting } from '@element-plus/icons-vue'
 import StatsView from './views/StatsView.vue'
 import CallsView from './views/CallsView.vue'
 import SettingsView from './views/SettingsView.vue'
-import { fetchModels, setDefaultModel } from './api'
+import AboutView from './views/AboutView.vue'
+import { fetchAbout, fetchModels, setDefaultModel } from './api'
 import { ElMessage } from 'element-plus'
 
 const page = ref('stats')
 const modelState = ref({ current: '', models: [], window: {}, auto_model: 'auto' })
 const modelLoading = ref(false)
 const updatedAt = ref('')
+const appVersion = ref('…')
 
 const pageTitle = computed(() => {
   if (page.value === 'calls') return '最近调用'
   if (page.value === 'settings') return '设置'
+  if (page.value === 'about') return '关于'
   return '调用统计'
 })
 
@@ -70,11 +73,32 @@ function onModelsUpdated(state) {
   else loadModels()
 }
 
+const mainEl = ref(null)
+
+function onPageSelect(key) {
+  page.value = key
+  requestAnimationFrame(() => {
+    mainEl.value?.scrollTo({ top: 0, left: 0 })
+  })
+}
+
+async function loadAppVersion() {
+  try {
+    const info = await fetchAbout()
+    appVersion.value = info?.version || 'dev'
+  } catch {
+    appVersion.value = 'dev'
+  }
+}
+
 watch(page, (p) => {
   if (p === 'stats') loadModels()
 })
 
-onMounted(loadModels)
+onMounted(() => {
+  loadModels()
+  loadAppVersion()
+})
 </script>
 
 <template>
@@ -82,9 +106,9 @@ onMounted(loadModels)
     <aside class="app-aside">
       <div class="brand">
         <h1>Fireneb Router</h1>
-        <span class="sub">本地多协议代理</span>
+        <span class="sub">本地多协议代理 · {{ appVersion }}</span>
       </div>
-      <el-menu :default-active="page" @select="(key) => (page = key)">
+      <el-menu class="aside-menu-main" :default-active="page" @select="onPageSelect">
         <el-menu-item index="stats">
           <el-icon><DataAnalysis /></el-icon>
           <span>统计</span>
@@ -98,6 +122,17 @@ onMounted(loadModels)
           <span>设置</span>
         </el-menu-item>
       </el-menu>
+      <div class="aside-footer">
+        <button
+          type="button"
+          class="aside-text-btn"
+          :class="{ active: page === 'about' }"
+          @click="onPageSelect('about')"
+        >
+          关于
+        </button>
+        <span class="aside-version">{{ appVersion }}</span>
+      </div>
     </aside>
 
     <div class="app-body">
@@ -120,16 +155,24 @@ onMounted(loadModels)
           </el-select>
         </template>
         <span class="spacer" />
-        <span class="muted">{{ updatedAt }}</span>
+        <span class="muted topbar-version">{{ appVersion }}</span>
+        <span v-if="updatedAt" class="muted">{{ updatedAt }}</span>
       </header>
 
-      <main class="app-main">
-        <template v-if="page === 'stats'">
+      <main ref="mainEl" class="app-main">
+        <div v-if="page === 'stats'" key="page-stats" class="page-root">
           <p class="route-info" v-html="routeText" />
           <StatsView :active="true" @updated="onUpdated" />
-        </template>
-        <CallsView v-else-if="page === 'calls'" :active="true" @updated="onUpdated" />
-        <SettingsView v-else @models-updated="onModelsUpdated" />
+        </div>
+        <div v-else-if="page === 'calls'" key="page-calls" class="page-root">
+          <CallsView :active="true" @updated="onUpdated" />
+        </div>
+        <div v-else-if="page === 'settings'" key="page-settings" class="page-root page-root--scroll-pane">
+          <SettingsView @models-updated="onModelsUpdated" />
+        </div>
+        <div v-else-if="page === 'about'" key="page-about" class="page-root">
+          <AboutView :version="appVersion" />
+        </div>
       </main>
     </div>
   </div>

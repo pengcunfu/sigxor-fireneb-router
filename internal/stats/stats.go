@@ -5,16 +5,11 @@ import (
 	"fmt"
 	"math"
 	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 )
-
-// statsMaxBytes 是调用记录文件的轮转阈值，超过后把当前文件改名为 .1。
-const statsMaxBytes = 16 << 20 // 16 MB
 
 // CallRecord 是一次上游转发的结构化记录。
 //
@@ -40,122 +35,68 @@ type CallRecord struct {
 	CacheWriteTokens int64 `json:"cache_write_tokens,omitempty"`
 }
 
-// StatsRecorder 把调用记录追加写入 JSONL 文件。
-//
-// 每次转发一条，字段固定，便于事后用任意工具分析。
+// StatsRecorder 实时写入统计库（默认 SQLite），与 log_file 完全分离。
 type StatsRecorder struct {
-	mu   sync.Mutex
-	path string
-	f    *os.File
-	size int64
-	max  int64
+	path  string
+	store store
 }
 
-// NewStatsRecorder 打开（或创建）调用记录文件。
-// path 为空时返回 nil，表示不记录调用。
+// NewStatsRecorder 打开统计存储。path 为空时返回 nil，表示不记录调用。
+// 配置仍为 *.jsonl 时会自动改用同名 .db，并一次性迁移旧 jsonl。
 func NewStatsRecorder(path string) (*StatsRecorder, error) {
 	if strings.TrimSpace(path) == "" {
 		return nil, nil
 	}
-	dir := filepath.Dir(path)
-	if dir != "" {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return nil, fmt.Errorf("创建调用记录目录失败: %w", err)
-		}
-	}
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	st, err := openStore(path)
 	if err != nil {
-		return nil, fmt.Errorf("打开调用记录文件失败: %w", err)
+		return nil, err
 	}
-	var size int64
-	if st, err := f.Stat(); err == nil {
-		size = st.Size()
-	}
-	return &StatsRecorder{path: path, f: f, size: size, max: statsMaxBytes}, nil
+	return &StatsRecorder{path: path, store: st}, nil
 }
 
 // Record 追加一条调用记录。nil 接收者表示关闭了记录，直接忽略。
 func (r *StatsRecorder) Record(rec CallRecord) {
-	if r == nil {
+	if r == nil || r.store == nil {
 		return
 	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.f == nil {
-		return
-	}
-	line, err := json.Marshal(rec)
-	if err != nil {
-		return
-	}
-	line = append(line, '\n')
-	if r.max > 0 && r.size+int64(len(line)) > r.max {
-		r.rotateLocked()
-		if r.f == nil {
-			return
-		}
-	}
-	n, err := r.f.Write(line)
-	if err != nil {
-		return
-	}
-	r.size += int64(n)
+	_ = r.store.Record(rec)
 }
 
-// rotateLocked 轮转记录文件：当前文件改名为 .1，只保留一份备份。
-// 调用方必须持有 r.mu。
-func (r *StatsRecorder) rotateLocked() {
-	_ = r.f.Close()
-	r.f = nil
-	_ = os.Remove(r.path + ".1")
-	if err := os.Rename(r.path, r.path+".1"); err != nil {
-		// 轮转失败就继续写原文件，不丢数据
-		if f, err2 := os.OpenFile(r.path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644); err2 == nil {
-			r.f = f
-			if st, err3 := f.Stat(); err3 == nil {
-				r.size = st.Size()
-			}
-		}
-		return
-	}
-	f, err := os.OpenFile(r.path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
-	if err != nil {
-		return
-	}
-	r.f = f
-	r.size = 0
-}
-
-// Close 关闭调用记录文件。
+// Close 关闭统计存储。
 func (r *StatsRecorder) Close() error {
-	if r == nil {
+	if r == nil || r.store == nil {
 		return nil
 	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.f == nil {
-		return nil
-	}
-	err := r.f.Close()
-	r.f = nil
+	err := r.store.Close()
+	r.store = nil
 	return err
 }
 
-// ReadCallRecords 读取调用记录，包含轮转出来的 .1 备份（按时间从旧到新）。
+// StatsStorePath 返回实际读写统计数据的文件路径（用于展示）。
+func StatsStorePath(path string) string {
+	dbPath, _ := resolveStorePaths(path)
+	return dbPath
+}
+
+// ReadCallRecords 读取全部调用记录（按时间从旧到新）。
 func ReadCallRecords(path string) ([]CallRecord, error) {
+	return ReadCallRecordsSince(path, time.Time{})
+}
+
+// ReadCallRecordsSince 读取 since 之后的调用记录。
+func ReadCallRecordsSince(path string, since time.Time) ([]CallRecord, error) {
 	if strings.TrimSpace(path) == "" {
 		return nil, nil
 	}
-	var out []CallRecord
-	for _, p := range []string{path + ".1", path} {
-		if err := readCallRecordsFile(p, &out); err != nil {
-			if os.IsNotExist(err) {
-				continue
-			}
-			return nil, err
-		}
+	return readFromStore(path, since)
+}
+
+// ClearCallRecords 清空统计数据（不含 log_file）。
+func ClearCallRecords(path string) error {
+	if strings.TrimSpace(path) == "" {
+		return nil
 	}
-	return out, nil
+	return clearStore(path)
 }
 
 // readCallRecordsFile 把一个 JSONL 文件的记录追加到 out。
