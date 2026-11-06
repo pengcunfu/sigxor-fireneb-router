@@ -8,6 +8,7 @@ import AboutView from './views/AboutView.vue'
 import { fetchAbout, fetchModels, setDefaultModel } from './api'
 import { ElMessage } from 'element-plus'
 
+const messageConfig = { placement: 'bottom', offset: 24 }
 const page = ref('stats')
 const modelState = ref({ current: '', models: [], window: {}, auto_model: 'auto' })
 const modelLoading = ref(false)
@@ -102,78 +103,80 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="app-shell">
-    <aside class="app-aside">
-      <div class="brand">
-        <h1>Fireneb Router</h1>
-        <span class="sub">本地多协议代理 · {{ appVersion }}</span>
-      </div>
-      <el-menu class="aside-menu-main" :default-active="page" @select="onPageSelect">
-        <el-menu-item index="stats">
-          <el-icon><DataAnalysis /></el-icon>
-          <span>统计</span>
-        </el-menu-item>
-        <el-menu-item index="calls">
-          <el-icon><List /></el-icon>
-          <span>最近调用</span>
-        </el-menu-item>
-        <el-menu-item index="settings">
-          <el-icon><Setting /></el-icon>
-          <span>设置</span>
-        </el-menu-item>
-      </el-menu>
-      <div class="aside-footer">
-        <button
-          type="button"
-          class="aside-text-btn"
-          :class="{ active: page === 'about' }"
-          @click="onPageSelect('about')"
-        >
-          关于
-        </button>
-        <span class="aside-version">{{ appVersion }}</span>
-      </div>
-    </aside>
-
-    <div class="app-body">
-      <header class="app-topbar">
-        <h2>{{ pageTitle }}</h2>
-        <template v-if="page === 'stats'">
-          <el-select
-            :model-value="modelState.current || ''"
-            :loading="modelLoading"
-            style="width: 260px"
-            placeholder="默认模型"
-            @change="onModelChange"
+  <el-config-provider :message="messageConfig">
+    <div class="app-shell">
+      <aside class="app-aside">
+        <div class="brand">
+          <h1>Fireneb Router</h1>
+          <span class="sub">本地多协议代理 · {{ appVersion }}</span>
+        </div>
+        <el-menu class="aside-menu-main" :default-active="page" @select="onPageSelect">
+          <el-menu-item index="stats">
+            <el-icon><DataAnalysis /></el-icon>
+            <span>统计</span>
+          </el-menu-item>
+          <el-menu-item index="calls">
+            <el-icon><List /></el-icon>
+            <span>最近调用</span>
+          </el-menu-item>
+          <el-menu-item index="settings">
+            <el-icon><Setting /></el-icon>
+            <span>设置</span>
+          </el-menu-item>
+        </el-menu>
+        <div class="aside-footer">
+          <button
+            type="button"
+            class="aside-text-btn"
+            :class="{ active: page === 'about' }"
+            @click="onPageSelect('about')"
           >
-            <el-option
-              v-for="opt in modelOptions"
-              :key="opt.value || '__auto__'"
-              :label="opt.label"
-              :value="opt.value"
-            />
-          </el-select>
-        </template>
-        <span class="spacer" />
-        <span class="muted topbar-version">{{ appVersion }}</span>
-        <span v-if="updatedAt" class="muted">{{ updatedAt }}</span>
-      </header>
+            关于
+          </button>
+          <span class="aside-version">{{ appVersion }}</span>
+        </div>
+      </aside>
 
-      <main ref="mainEl" class="app-main">
-        <div v-if="page === 'stats'" key="page-stats" class="page-root">
-          <p class="route-info" v-html="routeText" />
-          <StatsView :active="true" @updated="onUpdated" />
-        </div>
-        <div v-else-if="page === 'calls'" key="page-calls" class="page-root">
-          <CallsView :active="true" @updated="onUpdated" />
-        </div>
-        <div v-else-if="page === 'settings'" key="page-settings" class="page-root page-root--scroll-pane">
-          <SettingsView @models-updated="onModelsUpdated" />
-        </div>
-        <div v-else-if="page === 'about'" key="page-about" class="page-root">
-          <AboutView :version="appVersion" />
-        </div>
-      </main>
+      <div class="app-body">
+        <header class="app-topbar">
+          <h2>{{ pageTitle }}</h2>
+          <template v-if="page === 'stats'">
+            <el-select
+              :model-value="modelState.current || ''"
+              :loading="modelLoading"
+              style="width: 260px"
+              placeholder="默认模型"
+              @change="onModelChange"
+            >
+              <el-option
+                v-for="opt in modelOptions"
+                :key="opt.value || '__auto__'"
+                :label="opt.label"
+                :value="opt.value"
+              />
+            </el-select>
+          </template>
+          <span class="spacer" />
+          <span class="muted topbar-version">{{ appVersion }}</span>
+          <span v-if="updatedAt" class="muted">{{ updatedAt }}</span>
+        </header>
+
+        <main ref="mainEl" class="app-main">
+          <div v-if="page === 'stats'" key="page-stats" class="page-root">
+            <p class="route-info" v-html="routeText" />
+            <StatsView :active="true" @updated="onUpdated" />
+          </div>
+          <div v-else-if="page === 'calls'" key="page-calls" class="page-root">
+            <CallsView :active="true" @updated="onUpdated" />
+          </div>
+          <div v-else-if="page === 'settings'" key="page-settings" class="page-root page-root--scroll-pane">
+            <SettingsView @models-updated="onModelsUpdated" />
+          </div>
+          <div v-else-if="page === 'about'" key="page-about" class="page-root">
+            <AboutView :version="appVersion" />
+          </div>
+        </main>
+      </div>
     </div>
-  </div>
+  </el-config-provider>
 </template>

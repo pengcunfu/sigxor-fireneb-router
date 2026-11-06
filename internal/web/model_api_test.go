@@ -142,4 +142,25 @@ func TestDashboardModelAPI(t *testing.T) {
 			t.Errorf("状态码 = %d, want 403", rr.Code)
 		}
 	})
+
+	t.Run("桌面壳请求被放行", func(t *testing.T) {
+		// Wails AssetServer 会把进程内请求的 RemoteAddr 伪造成 192.0.2.1，
+		// 中间件用 WithLocalRequest 打标后应放行。
+		req := httptest.NewRequest("POST", "/dashboard/api/model",
+			strings.NewReader(`{"model":"minimax-m3"}`))
+		req.RemoteAddr = "192.0.2.1:1234"
+		req = req.WithContext(WithLocalRequest(req.Context()))
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, req)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("状态码 = %d, want 200: %s", rr.Code, rr.Body.String())
+		}
+		var st modelState
+		if err := json.NewDecoder(rr.Body).Decode(&st); err != nil {
+			t.Fatal(err)
+		}
+		if st.Current != "minimax-m3" {
+			t.Errorf("切换后默认模型 = %q, want minimax-m3", st.Current)
+		}
+	})
 }

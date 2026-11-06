@@ -335,7 +335,9 @@ func (a *App) assetMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if web.HandlesPath(r.URL.Path) {
 			if h := a.DashboardHandler(); h != nil {
-				h.ServeHTTP(w, r)
+				// Wails 会把进程内请求的 RemoteAddr 伪造成 192.0.2.1，
+				// 这里显式打标，面板才能放行切换模型、保存配置。
+				h.ServeHTTP(w, r.WithContext(web.WithLocalRequest(r.Context())))
 				return
 			}
 			http.Error(w, "dashboard unavailable", http.StatusServiceUnavailable)

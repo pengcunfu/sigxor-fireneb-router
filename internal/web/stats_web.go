@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"embed"
 	"encoding/json"
 	"fmt"
@@ -349,11 +350,32 @@ func buildModelState(cfg *config.Config) modelState {
 	return st
 }
 
+// localRequestKey 是请求上下文里「来自桌面壳」的标记键。
+type localRequestKey struct{}
+
+// WithLocalRequest 把请求标记为来自本机桌面壳（Wails AssetServer 中间件）。
+//
+// Wails 的 AssetServer 会把进程内请求的 RemoteAddr 伪造成 192.0.2.1:1234
+// （RFC 5737 TEST-NET），靠地址判断会把桌面窗口错当成远程请求拒掉，
+// 所以由中间件显式打标，不再依赖 RemoteAddr 猜。
+func WithLocalRequest(ctx context.Context) context.Context {
+	return context.WithValue(ctx, localRequestKey{}, true)
+}
+
+// isLocalRequest 判断请求是否被 WithLocalRequest 标记过。
+func isLocalRequest(r *http.Request) bool {
+	if r == nil {
+		return true
+	}
+	marked, _ := r.Context().Value(localRequestKey{}).(bool)
+	return marked
+}
+
 // isLoopbackRequest 判断请求是否来自本机。
-// 切换模型要改配置文件，所以只放行本机发起的请求。
-// RemoteAddr 为空时视为进程内调用（Wails AssetServer 中间件），同样放行。
+// 切换模型 / 保存配置要改配置文件，所以只放行本机发起的请求。
+// RemoteAddr 为空（进程内调用）或带本机标记（桌面壳）时同样放行。
 func isLoopbackRequest(r *http.Request) bool {
-	if r == nil || strings.TrimSpace(r.RemoteAddr) == "" {
+	if r == nil || strings.TrimSpace(r.RemoteAddr) == "" || isLocalRequest(r) {
 		return true
 	}
 	host := r.RemoteAddr
