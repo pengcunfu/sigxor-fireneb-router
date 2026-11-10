@@ -54,6 +54,7 @@ function renameProvider(oldName, newName) {
   }
   props.draft.providers[newName] = props.draft.providers[oldName]
   delete props.draft.providers[oldName]
+  clearDraftEdit('provider', oldName)
   if (props.draft.default_provider === oldName) props.draft.default_provider = newName
   openProviders.value = openProviders.value.map((n) => (n === oldName ? newName : n))
   Object.values(props.draft.models || {}).forEach((m) => {
@@ -85,6 +86,30 @@ function enabledProtos(name) {
   return PROTOS.filter((p) => isProtoEnabled(name, p.key))
 }
 
+// 名称类字段（对象 key）用本地草稿编辑，避免受控 :model-value 一输入就被打回。
+const renameDrafts = ref({})
+
+function draftEditKey(kind, id) {
+  return kind + ':' + id
+}
+
+function getDraftEdit(kind, id, fallback = '') {
+  const k = draftEditKey(kind, id)
+  return Object.prototype.hasOwnProperty.call(renameDrafts.value, k) ? renameDrafts.value[k] : fallback
+}
+
+function setDraftEdit(kind, id, value) {
+  renameDrafts.value[draftEditKey(kind, id)] = value
+}
+
+function clearDraftEdit(kind, id) {
+  delete renameDrafts.value[draftEditKey(kind, id)]
+}
+
+function isDraftModelKey(name) {
+  return String(name || '').startsWith('__draft_')
+}
+
 function modelsForProvider(provider) {
   return Object.keys(props.draft.models || {})
     .filter((name) => (props.draft.models[name]?.provider || '') === provider)
@@ -97,37 +122,49 @@ function modelsForProvider(provider) {
 function addModel(provider) {
   props.draft.models ||= {}
   let i = 1
-  let name = 'model-' + i
+  let name = '__draft_' + i
   while (props.draft.models[name]) {
     i++
-    name = 'model-' + i
+    name = '__draft_' + i
   }
   props.draft.models[name] = { provider }
+  setDraftEdit('model', name, '')
   if (!openProviders.value.includes(provider)) openProviders.value.push(provider)
 }
 
-function updateModelRow(provider, oldName, field, value) {
-  if (field === 'name') {
-    const next = (value || '').trim()
-    if (!next || next === oldName) return
-    if (props.draft.models[next]) {
-      ElMessage.error('模型名已存在：' + next)
-      return
-    }
-    props.draft.models[next] = props.draft.models[oldName]
-    delete props.draft.models[oldName]
-    if (props.draft.default_model === oldName) props.draft.default_model = next
+function commitProviderName(oldName, value) {
+  clearDraftEdit('provider', oldName)
+  renameProvider(oldName, value)
+}
+
+function commitModelClientName(provider, oldName, value) {
+  const next = (value || '').trim()
+  if (!next) {
+    if (isDraftModelKey(oldName)) setDraftEdit('model', oldName, '')
+    else clearDraftEdit('model', oldName)
     return
   }
-  const row = props.draft.models[oldName]
-  if (!row || row.provider !== provider) return
-  if (field === 'model') {
-    if (value) row.model = value
-    else delete row.model
+  clearDraftEdit('model', oldName)
+  if (next === oldName) return
+  if (props.draft.models[next]) {
+    ElMessage.error('模型名已存在：' + next)
+    if (isDraftModelKey(oldName)) setDraftEdit('model', oldName, '')
+    return
   }
+  props.draft.models[next] = props.draft.models[oldName]
+  delete props.draft.models[oldName]
+  if (props.draft.default_model === oldName) props.draft.default_model = next
+}
+
+function setUpstreamModel(clientName, value) {
+  const row = props.draft.models[clientName]
+  if (!row) return
+  if (value) row.model = value
+  else delete row.model
 }
 
 function removeModel(name) {
+  clearDraftEdit('model', name)
   delete props.draft.models[name]
   if (props.draft.default_model === name) props.draft.default_model = ''
 }
@@ -136,7 +173,7 @@ function providerSummary(name) {
   const p = props.draft.providers[name]
   if (!p) return ''
   const protos = enabledProtos(name).map((x) => x.label)
-  const mapCount = modelsForProvider(name).length
+  const mapCount = modelsForProvider(name).filter((row) => !isDraftModelKey(row.name)).length
   const parts = []
   if (p.model) parts.push(p.model)
   if (protos.length) parts.push(protos.join(' · '))
@@ -209,7 +246,11 @@ watch(
             <el-row :gutter="10">
               <el-col :xs="24" :sm="8">
                 <el-form-item label="名称">
-                  <el-input :model-value="name" @change="(v) => renameProvider(name, v)" />
+                  <el-input
+                    :model-value="getDraftEdit('provider', name, name)"
+                    @update:model-value="(v) => setDraftEdit('provider', name, v)"
+                    @change="(v) => commitProviderName(name, v)"
+                  />
                 </el-form-item>
               </el-col>
               <el-col :xs="24" :sm="8">
@@ -332,8 +373,10 @@ watch(
                 <template #default="{ row }">
                   <el-input
                     size="small"
-                    :model-value="row.name"
-                    @change="(v) => updateModelRow(name, row.name, 'name', v)"
+                    :model-value="getDraftEdit('model', row.name, isDraftModelKey(row.name) ? '' : row.name)"
+                    placeholder="客户端模型名"
+                    @update:model-value="(v) => setDraftEdit('model', row.name, v)"
+                    @change="(v) => commitModelClientName(name, row.name, v)"
                   />
                 </template>
               </el-table-column>
@@ -343,7 +386,7 @@ watch(
                     size="small"
                     :model-value="row.model"
                     placeholder="继承厂商默认"
-                    @change="(v) => updateModelRow(name, row.name, 'model', v)"
+                    @update:model-value="(v) => setUpstreamModel(row.name, v)"
                   />
                 </template>
               </el-table-column>

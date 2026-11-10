@@ -308,11 +308,10 @@ dist\fireneb-router.exe web       :: 独立统计面板
 dist\fireneb-router.exe version   :: 版本号
 ```
 
-Windows 下双击会启动 Wails 桌面窗口（统计/设置面板）并挂托盘（无控制台黑框）；关闭窗口只是隐藏到托盘，不会停代理。再次双击若已在运行则唤起已有窗口（单实例）。`start` / 开机自启默认隐藏窗口，托盘可随时打开。浏览器仍可访问 `http://127.0.0.1:4169/dashboard/`。改托盘/应用图标后把 `internal/tray/icon.ico` 同步到 `build/windows/icon.ico` 再 `make build`：
+Windows 下双击会启动 Wails 桌面窗口（统计/设置面板）并挂托盘（无控制台黑框）；关闭窗口只是隐藏到托盘，不会停代理。再次双击若已在运行则唤起已有窗口（单实例）。`start` / 开机自启默认隐藏窗口，托盘可随时打开。浏览器仍可访问 `http://127.0.0.1:4169/dashboard/`。图标源自 `frontend/public/favicon.svg`，改完后重新生成并构建：
 
 ```bat
 go run scripts/gen_tray_icon.go
-copy /y internal\tray\icon.ico build\windows\icon.ico
 make build
 ```
 

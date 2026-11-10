@@ -6,7 +6,11 @@ const props = defineProps({
 })
 
 const providerNames = computed(() => Object.keys(props.draft.providers || {}).sort())
-const modelNames = computed(() => Object.keys(props.draft.models || {}).sort())
+const modelNames = computed(() =>
+  Object.keys(props.draft.models || {})
+    .filter((k) => !String(k).startsWith('__draft_'))
+    .sort(),
+)
 </script>
 
 <template>

@@ -122,6 +122,10 @@ function collect() {
     if (typeof p.override_model !== 'boolean') delete p.override_model
   })
   if (!body.default_model) delete body.default_model
+  // 丢掉尚未填写客户端模型名的临时映射行。
+  Object.keys(body.models || {}).forEach((k) => {
+    if (String(k).startsWith('__draft_')) delete body.models[k]
+  })
   return body
 }
 
