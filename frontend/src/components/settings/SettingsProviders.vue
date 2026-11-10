@@ -85,13 +85,62 @@ function enabledProtos(name) {
   return PROTOS.filter((p) => isProtoEnabled(name, p.key))
 }
 
+function modelsForProvider(provider) {
+  return Object.keys(props.draft.models || {})
+    .filter((name) => (props.draft.models[name]?.provider || '') === provider)
+    .map((name) => ({
+      name,
+      model: props.draft.models[name]?.model || '',
+    }))
+}
+
+function addModel(provider) {
+  props.draft.models ||= {}
+  let i = 1
+  let name = 'model-' + i
+  while (props.draft.models[name]) {
+    i++
+    name = 'model-' + i
+  }
+  props.draft.models[name] = { provider }
+  if (!openProviders.value.includes(provider)) openProviders.value.push(provider)
+}
+
+function updateModelRow(provider, oldName, field, value) {
+  if (field === 'name') {
+    const next = (value || '').trim()
+    if (!next || next === oldName) return
+    if (props.draft.models[next]) {
+      ElMessage.error('模型名已存在：' + next)
+      return
+    }
+    props.draft.models[next] = props.draft.models[oldName]
+    delete props.draft.models[oldName]
+    if (props.draft.default_model === oldName) props.draft.default_model = next
+    return
+  }
+  const row = props.draft.models[oldName]
+  if (!row || row.provider !== provider) return
+  if (field === 'model') {
+    if (value) row.model = value
+    else delete row.model
+  }
+}
+
+function removeModel(name) {
+  delete props.draft.models[name]
+  if (props.draft.default_model === name) props.draft.default_model = ''
+}
+
 function providerSummary(name) {
   const p = props.draft.providers[name]
   if (!p) return ''
   const protos = enabledProtos(name).map((x) => x.label)
+  const mapCount = modelsForProvider(name).length
   const parts = []
   if (p.model) parts.push(p.model)
   if (protos.length) parts.push(protos.join(' · '))
+  if (mapCount) parts.push(mapCount + ' 映射')
   return parts.join(' · ') || '未填写默认模型'
 }
 
@@ -123,7 +172,6 @@ watch(
       openProviders.value = []
       return
     }
-    if (!openProviders.value.length) openProviders.value = [names[0]]
     openProviders.value = openProviders.value.filter((n) => names.includes(n))
     names.forEach((name) => {
       PROTOS.forEach((p) => {
@@ -140,7 +188,7 @@ watch(
     <div class="settings-section-head">
       <div>
         <h2>上游厂商</h2>
-        <p class="desc">先填 API Key 与默认模型，再按需勾选协议；端点留空会继承厂商默认值。</p>
+        <p class="desc">先填 API Key 与默认模型，再按需勾选协议并配置客户端模型映射；端点留空会继承厂商默认值。</p>
       </div>
       <el-button type="primary" size="small" @click="addProvider">添加厂商</el-button>
     </div>
@@ -264,6 +312,47 @@ watch(
                 </el-col>
               </el-row>
             </el-form>
+          </div>
+
+          <div class="provider-models">
+            <div class="provider-models-head">
+              <div>
+                <h3>模型映射</h3>
+                <p class="desc">客户端写死的模型名直连到本厂商；上游模型留空则用厂商默认。</p>
+              </div>
+              <el-button type="primary" link size="small" @click="addModel(name)">添加映射</el-button>
+            </div>
+            <el-table
+              :data="modelsForProvider(name)"
+              size="small"
+              class="settings-table"
+              empty-text="暂无映射"
+            >
+              <el-table-column label="客户端模型名" min-width="140">
+                <template #default="{ row }">
+                  <el-input
+                    size="small"
+                    :model-value="row.name"
+                    @change="(v) => updateModelRow(name, row.name, 'name', v)"
+                  />
+                </template>
+              </el-table-column>
+              <el-table-column label="上游模型（可选）" min-width="140">
+                <template #default="{ row }">
+                  <el-input
+                    size="small"
+                    :model-value="row.model"
+                    placeholder="继承厂商默认"
+                    @change="(v) => updateModelRow(name, row.name, 'model', v)"
+                  />
+                </template>
+              </el-table-column>
+              <el-table-column label="" width="64" align="right">
+                <template #default="{ row }">
+                  <el-button type="danger" link size="small" @click="removeModel(row.name)">删除</el-button>
+                </template>
+              </el-table-column>
+            </el-table>
           </div>
         </div>
       </el-collapse-item>

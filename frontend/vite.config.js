@@ -10,6 +10,7 @@ export default defineConfig({
     },
   },
   server: {
+    port: 38417,
     strictPort: true,
   },
   build: {

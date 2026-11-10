@@ -23,6 +23,7 @@ const rows = computed(() =>
     timeLabel: fmtTime(c.ts),
     modelLabel: c.model || '透传',
     pathLabel: `${c.method || 'GET'} ${c.path || ''}`.trim(),
+    upstreamLabel: c.upstream || `${c.method || 'GET'} ${c.path || ''}`.trim() || '—',
     latencyLabel: fmtMsShort(c.latency_ms),
     bytesLabel: fmtBytes(c.bytes),
     tokenIn: fmtInt(c.input_tokens),
@@ -109,7 +110,7 @@ onUnmounted(() => {
       <div v-else class="calls-scroll">
         <div class="calls-list-head" aria-hidden="true">
           <span>时间 / 状态 / 厂商 / 时段 / 协议 / 耗时 / 字节</span>
-          <span>模型 · 路径 · Token</span>
+          <span>模型 · 上游 · Token</span>
         </div>
         <article v-for="(row, idx) in rows" :key="idx" class="call-row" :class="{ 'call-row--alt': idx % 2 === 1 }">
           <p class="call-line call-line--meta">
@@ -131,8 +132,8 @@ onUnmounted(() => {
             <span class="call-label">模型</span>
             <span class="call-val">{{ row.modelLabel }}</span>
             <span class="call-sep">·</span>
-            <span class="call-label">路径</span>
-            <span class="call-val">{{ row.pathLabel }}</span>
+            <span class="call-label">上游</span>
+            <span class="call-val" :title="row.upstreamLabel">{{ row.upstreamLabel }}</span>
             <span class="call-sep">·</span>
             <span class="call-label">Token</span>
             <span class="call-val">{{ row.tokenIn }}/{{ row.tokenOut }}</span>

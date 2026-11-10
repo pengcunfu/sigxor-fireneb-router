@@ -37,17 +37,22 @@ endif
 VERSION ?= $(shell git describe --tags --always --dirty)
 COMMIT  ?= $(shell git rev-parse --short HEAD)
 
-.PHONY: help build dist clean sync-frontend
+.PHONY: help run build dist clean sync-frontend
 
 help:
 	@echo "Fireneb Router - available commands"
 	@echo ""
+	@echo "  make run             wails dev (hot reload desktop + frontend)"
 	@echo "  make build           build $(DIST_DIR)/$(BINARY) (Wails desktop) with launchers"
 	@echo "  make sync-frontend   copy internal/web/assets -> frontend/dist"
 	@echo "  make dist            cross-compile $(words $(PLATFORMS)) platforms into $(DIST_DIR)/"
 	@echo "  make clean           remove $(DIST_DIR)/ and build/bin/"
 	@echo ""
 	@echo "  variables: VERSION=$(VERSION) COMMIT=$(COMMIT)"
+
+run:
+	@command -v wails >/dev/null 2>&1 || { echo "[error] wails not found"; exit 1; }; \
+	wails dev
 
 sync-frontend:
 	@echo "[ok] frontend is built by Vite (wails build / npm run build)"

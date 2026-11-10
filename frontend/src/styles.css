@@ -909,6 +909,34 @@ body,
   padding: 4px 0 8px;
 }
 
+.provider-models {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--fn-border);
+}
+
+.provider-models-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.provider-models-head h3 {
+  margin: 0 0 2px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--fn-text-2);
+}
+
+.provider-models-head .desc {
+  margin: 0;
+  color: var(--fn-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
 .provider-inline-actions {
   display: flex;
   align-items: center;

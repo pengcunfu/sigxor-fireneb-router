@@ -3,7 +3,6 @@ import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import SettingsBasic from '../components/settings/SettingsBasic.vue'
 import SettingsProviders from '../components/settings/SettingsProviders.vue'
-import SettingsModels from '../components/settings/SettingsModels.vue'
 import SettingsWindows from '../components/settings/SettingsWindows.vue'
 import { fetchConfig, saveConfig } from '../api'
 import { openDevTools } from '../utils/devtools'
@@ -18,7 +17,6 @@ const configRevision = ref(0)
 const visitedTabs = reactive({
   basic: true,
   providers: false,
-  models: false,
   windows: false,
 })
 
@@ -32,7 +30,6 @@ watch(settingsTab, (tab) => {
 const tabItems = computed(() => [
   { id: 'basic', label: '基础' },
   { id: 'providers', label: '上游厂商', count: Object.keys(draft.providers || {}).length },
-  { id: 'models', label: '模型映射', count: Object.keys(draft.models || {}).length },
   { id: 'windows', label: '时段路由', count: (draft.windows || []).length },
 ])
 const draft = reactive({
@@ -105,7 +102,8 @@ async function load() {
 }
 
 function collect() {
-  const body = structuredClone(draft)
+  // Vue reactive Proxy 不能 structuredClone，先走 JSON 得到纯对象。
+  const body = JSON.parse(JSON.stringify(draft))
   body.providers ||= {}
   Object.values(body.providers).forEach((p) => {
     if (!p.protocols) return
@@ -196,7 +194,6 @@ onBeforeUnmount(() => {
       <div ref="panelsEl" class="settings-tab-panels">
         <SettingsBasic v-if="visitedTabs.basic" v-show="settingsTab === 'basic'" :draft="draft" />
         <SettingsProviders v-if="visitedTabs.providers" v-show="settingsTab === 'providers'" :draft="draft" />
-        <SettingsModels v-if="visitedTabs.models" v-show="settingsTab === 'models'" :draft="draft" />
         <SettingsWindows v-if="visitedTabs.windows" v-show="settingsTab === 'windows'" :draft="draft" />
       </div>
     </section>
