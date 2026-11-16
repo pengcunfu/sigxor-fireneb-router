@@ -102,7 +102,10 @@ function draftEditKey(kind, id) {
 
 function getDraftEdit(kind, id, fallback = '') {
   const k = draftEditKey(kind, id)
-  return Object.prototype.hasOwnProperty.call(renameDrafts.value, k) ? renameDrafts.value[k] : fallback
+  // 必须真实读取该键，草稿首次写入才能触发重渲染；
+  // 用 hasOwnProperty 判断会让这次读取不被依赖收集，输入框会被打回旧值。
+  const draft = renameDrafts.value[k]
+  return draft === undefined ? fallback : draft
 }
 
 function setDraftEdit(kind, id, value) {
