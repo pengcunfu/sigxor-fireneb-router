@@ -1,5 +1,6 @@
 <script setup>
 import { computed } from 'vue'
+import InlineSelect from '../InlineSelect.vue'
 
 const props = defineProps({
   draft: { type: Object, required: true },
@@ -47,9 +48,12 @@ const modelNames = computed(() =>
         <el-row :gutter="10">
           <el-col :xs="24" :sm="8">
             <el-form-item label="默认厂商">
-              <el-select v-model="draft.default_provider" style="width: 100%" placeholder="未命中时段时使用">
-                <el-option v-for="n in providerNames" :key="n" :label="n" :value="n" />
-              </el-select>
+              <InlineSelect
+                v-model="draft.default_provider"
+                style="width: 100%"
+                placeholder="未命中时段时使用"
+                :options="providerNames.map((n) => ({ label: n, value: n }))"
+              />
             </el-form-item>
           </el-col>
           <el-col :xs="24" :sm="8">
@@ -59,9 +63,13 @@ const modelNames = computed(() =>
           </el-col>
           <el-col :xs="24" :sm="8">
             <el-form-item label="默认直连模型">
-              <el-select v-model="draft.default_model" clearable placeholder="留空 = 按时段路由" style="width: 100%">
-                <el-option v-for="n in modelNames" :key="n" :label="n" :value="n" />
-              </el-select>
+              <InlineSelect
+                v-model="draft.default_model"
+                clearable
+                placeholder="留空 = 按时段路由"
+                style="width: 100%"
+                :options="modelNames.map((n) => ({ label: n, value: n }))"
+              />
             </el-form-item>
           </el-col>
         </el-row>

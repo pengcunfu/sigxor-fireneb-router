@@ -9,4 +9,6 @@ export function GetAbout():Promise<web.AboutInfo>;
 
 export function OpenDevTools():Promise<void>;
 
+export function QuitApp():Promise<void>;
+
 export function ShowPanel():Promise<void>;

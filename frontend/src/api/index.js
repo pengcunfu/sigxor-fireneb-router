@@ -66,3 +66,18 @@ export function saveConfig(body) {
     body: JSON.stringify(body),
   })
 }
+
+export function fetchAgentConfigs() {
+  return request('/agent-configs')
+}
+
+export function fetchAgentConfig(target, file) {
+  return request(`/agent-configs/${encodeURIComponent(target)}/${encodeURIComponent(file)}`)
+}
+
+export function saveAgentConfig(target, file, content) {
+  return request(`/agent-configs/${encodeURIComponent(target)}/${encodeURIComponent(file)}`, {
+    method: 'PUT',
+    body: JSON.stringify({ content }),
+  })
+}

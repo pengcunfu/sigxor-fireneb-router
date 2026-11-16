@@ -90,7 +90,8 @@ func (a *App) shutdown(_ context.Context) {
 	a.stopProxy()
 }
 
-// beforeClose 点窗口关闭时隐藏到托盘；托盘「退出」时放行真正关闭。
+// beforeClose 点窗口关闭时隐藏到后台；真正退出使用侧边栏「退出」按钮。
+// 非 Windows 平台没有托盘，隐藏后可从应用菜单再次启动唤回窗口（单实例锁）。
 func (a *App) beforeClose(ctx context.Context) (prevent bool) {
 	a.mu.Lock()
 	quit := a.quitting
@@ -100,6 +101,11 @@ func (a *App) beforeClose(ctx context.Context) (prevent bool) {
 	}
 	runtime.WindowHide(ctx)
 	return true
+}
+
+// QuitApp 供前端「退出」按钮调用：标记退出并关闭应用。
+func (a *App) QuitApp() {
+	a.requestQuit()
 }
 
 // requestQuit 标记退出并关闭 Wails（供托盘菜单调用）。
@@ -151,8 +157,6 @@ func (a *App) showPanelNow() {
 	if a.ctx != nil {
 		runtime.WindowShow(a.ctx)
 		runtime.WindowUnminimise(a.ctx)
-		runtime.WindowSetAlwaysOnTop(a.ctx, true)
-		runtime.WindowSetAlwaysOnTop(a.ctx, false)
 	}
 	nativeBringMainWindowToFront()
 }

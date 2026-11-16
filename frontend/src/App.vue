@@ -1,8 +1,9 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
-import { DataAnalysis, List, Setting } from '@element-plus/icons-vue'
+import { Cpu, DataAnalysis, Document, List, Setting } from '@element-plus/icons-vue'
 import StatsView from './views/StatsView.vue'
 import CallsView from './views/CallsView.vue'
+import AgentConfigView from './views/AgentConfigView.vue'
 import SettingsView from './views/SettingsView.vue'
 import AboutView from './views/AboutView.vue'
 import { fetchAbout, fetchModels, setDefaultModel } from './api'
@@ -12,11 +13,14 @@ const messageConfig = { placement: 'bottom', offset: 24 }
 const page = ref('stats')
 const modelState = ref({ current: '', models: [], window: {}, auto_model: 'auto' })
 const modelLoading = ref(false)
+const modelOpen = ref(false)
 const updatedAt = ref('')
 const appVersion = ref('…')
 
 const pageTitle = computed(() => {
   if (page.value === 'calls') return '最近调用'
+  if (page.value === 'claude') return 'Claude Code 配置'
+  if (page.value === 'codex') return 'Codex 配置'
   if (page.value === 'settings') return '设置'
   if (page.value === 'about') return '关于'
   return '调用统计'
@@ -31,6 +35,13 @@ const modelOptions = computed(() => [
       : `${m.name}（${m.provider}）`,
   })),
 ])
+
+const currentModelLabel = computed(() => {
+  const cur = modelState.value.current || ''
+  if (!cur) return '按时段自动路由'
+  const hit = modelOptions.value.find((o) => o.value === cur)
+  return hit ? hit.label : cur
+})
 
 const routeText = computed(() => {
   const cur = modelState.value.current || ''
@@ -50,6 +61,12 @@ async function loadModels() {
   } finally {
     modelLoading.value = false
   }
+}
+
+async function chooseModel(val) {
+  modelOpen.value = false
+  if ((modelState.value.current || '') === (val || '')) return
+  await onModelChange(val)
 }
 
 async function onModelChange(val) {
@@ -72,6 +89,16 @@ function onUpdated(iso) {
 function onModelsUpdated(state) {
   if (state) modelState.value = state
   else loadModels()
+}
+
+const isDesktop = typeof window !== 'undefined' && !!(window.runtime && window.runtime.Quit)
+
+function quitApp() {
+  if (window.go?.main?.App?.QuitApp) {
+    window.go.main.App.QuitApp()
+    return
+  }
+  if (window.runtime?.Quit) window.runtime.Quit()
 }
 
 const mainEl = ref(null)
@@ -119,20 +146,33 @@ onMounted(() => {
             <el-icon><List /></el-icon>
             <span>最近调用</span>
           </el-menu-item>
+          <el-menu-item index="claude">
+            <el-icon><Cpu /></el-icon>
+            <span>Claude Code</span>
+          </el-menu-item>
+          <el-menu-item index="codex">
+            <el-icon><Document /></el-icon>
+            <span>Codex</span>
+          </el-menu-item>
           <el-menu-item index="settings">
             <el-icon><Setting /></el-icon>
             <span>设置</span>
           </el-menu-item>
         </el-menu>
         <div class="aside-footer">
-          <button
-            type="button"
-            class="aside-text-btn"
-            :class="{ active: page === 'about' }"
-            @click="onPageSelect('about')"
-          >
-            关于
-          </button>
+          <div class="aside-footer-links">
+            <button
+              type="button"
+              class="aside-text-btn"
+              :class="{ active: page === 'about' }"
+              @click="onPageSelect('about')"
+            >
+              关于
+            </button>
+            <button v-if="isDesktop" type="button" class="aside-text-btn" @click="quitApp">
+              退出
+            </button>
+          </div>
           <span class="aside-version">{{ appVersion }}</span>
         </div>
       </aside>
@@ -141,20 +181,29 @@ onMounted(() => {
         <header class="app-topbar">
           <h2>{{ pageTitle }}</h2>
           <template v-if="page === 'stats'">
-            <el-select
-              :model-value="modelState.current || ''"
-              :loading="modelLoading"
-              style="width: 260px"
-              placeholder="默认模型"
-              @change="onModelChange"
-            >
-              <el-option
-                v-for="opt in modelOptions"
-                :key="opt.value || '__auto__'"
-                :label="opt.label"
-                :value="opt.value"
-              />
-            </el-select>
+            <div class="model-picker">
+              <button
+                type="button"
+                class="model-picker-btn"
+                :disabled="modelLoading"
+                :title="currentModelLabel"
+                @click="modelOpen = !modelOpen"
+              >
+                <span class="model-picker-label">{{ currentModelLabel }}</span>
+                <span class="model-picker-arrow">▾</span>
+              </button>
+              <div v-if="modelOpen" class="model-picker-mask" @click="modelOpen = false" />
+              <ul v-if="modelOpen" class="model-picker-list">
+                <li
+                  v-for="opt in modelOptions"
+                  :key="opt.value || '__auto__'"
+                  :class="{ active: (modelState.current || '') === opt.value }"
+                  @click="chooseModel(opt.value)"
+                >
+                  {{ opt.label }}
+                </li>
+              </ul>
+            </div>
           </template>
           <span class="spacer" />
           <span class="muted topbar-version">{{ appVersion }}</span>
@@ -168,6 +217,20 @@ onMounted(() => {
           </div>
           <div v-else-if="page === 'calls'" key="page-calls" class="page-root">
             <CallsView :active="true" @updated="onUpdated" />
+          </div>
+          <div
+            v-else-if="page === 'claude'"
+            key="page-claude"
+            class="page-root page-root--scroll-pane"
+          >
+            <AgentConfigView target="claude" />
+          </div>
+          <div
+            v-else-if="page === 'codex'"
+            key="page-codex"
+            class="page-root page-root--scroll-pane"
+          >
+            <AgentConfigView target="codex" />
           </div>
           <div v-else-if="page === 'settings'" key="page-settings" class="page-root page-root--scroll-pane">
             <SettingsView @models-updated="onModelsUpdated" />

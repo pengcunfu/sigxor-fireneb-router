@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { fetchCalls } from '../api'
+import InlineSelect from '../components/InlineSelect.vue'
 import { fmtBytes, fmtInt, fmtMsShort, fmtTime } from '../utils/format'
 
 const props = defineProps({
@@ -78,13 +79,18 @@ onUnmounted(() => {
 <template>
   <div v-loading="loading" class="calls-page">
     <div class="calls-toolbar">
-      <el-select v-model="range" size="small" style="width: 108px">
-        <el-option label="全部" value="" />
-        <el-option label="24 小时" value="24h" />
-        <el-option label="7 天" value="7d" />
-        <el-option label="30 天" value="30d" />
-        <el-option label="按日" value="custom" />
-      </el-select>
+      <InlineSelect
+        v-model="range"
+        size="small"
+        style="width: 108px"
+        :options="[
+          { label: '全部', value: '' },
+          { label: '24 小时', value: '24h' },
+          { label: '7 天', value: '7d' },
+          { label: '30 天', value: '30d' },
+          { label: '按日', value: 'custom' },
+        ]"
+      />
       <el-date-picker
         v-if="range === 'custom'"
         v-model="customDay"
@@ -94,12 +100,17 @@ onUnmounted(() => {
         placeholder="日期"
         style="width: 128px"
       />
-      <el-select v-model="limit" size="small" style="width: 96px">
-        <el-option :value="50" label="50 条" />
-        <el-option :value="100" label="100 条" />
-        <el-option :value="200" label="200 条" />
-        <el-option :value="500" label="500 条" />
-      </el-select>
+      <InlineSelect
+        v-model="limit"
+        size="small"
+        style="width: 96px"
+        :options="[
+          { label: '50 条', value: 50 },
+          { label: '100 条', value: 100 },
+          { label: '200 条', value: 200 },
+          { label: '500 条', value: 500 },
+        ]"
+      />
       <el-switch v-model="autoRefresh" size="small" inline-prompt active-text="自动" inactive-text="手动" />
       <el-button size="small" @click="load">刷新</el-button>
       <span class="muted">{{ rows.length }} 条</span>

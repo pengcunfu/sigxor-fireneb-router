@@ -14,6 +14,10 @@ export function OpenDevTools() {
   return window['go']['main']['App']['OpenDevTools']();
 }
 
+export function QuitApp() {
+  return window['go']['main']['App']['QuitApp']();
+}
+
 export function ShowPanel() {
   return window['go']['main']['App']['ShowPanel']();
 }

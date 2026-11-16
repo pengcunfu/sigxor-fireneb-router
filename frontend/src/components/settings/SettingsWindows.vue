@@ -1,5 +1,6 @@
 <script setup>
 import { computed } from 'vue'
+import InlineSelect from '../InlineSelect.vue'
 
 const props = defineProps({
   draft: { type: Object, required: true },
@@ -50,9 +51,12 @@ function removeWindow(idx) {
       </el-table-column>
       <el-table-column label="厂商" min-width="120">
         <template #default="{ row }">
-          <el-select v-model="row.provider" size="small" style="width: 100%">
-            <el-option v-for="n in providerNames" :key="n" :label="n" :value="n" />
-          </el-select>
+          <InlineSelect
+            v-model="row.provider"
+            size="small"
+            style="width: 100%"
+            :options="providerNames.map((n) => ({ label: n, value: n }))"
+          />
         </template>
       </el-table-column>
       <el-table-column label="" width="64" align="right">

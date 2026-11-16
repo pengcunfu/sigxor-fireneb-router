@@ -1,6 +1,13 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
+import InlineSelect from '../InlineSelect.vue'
+
+const AUTH_OPTIONS = [
+  { label: 'Bearer', value: 'bearer' },
+  { label: 'x-api-key', value: 'x-api-key' },
+  { label: '两者同时', value: 'both' },
+]
 
 const PROTOS = [
   { key: 'chat', label: 'Chat', hint: 'OpenAI 兼容' },
@@ -265,16 +272,13 @@ watch(
               </el-col>
               <el-col :xs="24" :sm="12">
                 <el-form-item label="认证头">
-                  <el-select
+                  <InlineSelect
                     v-model="draft.providers[name].auth_header"
                     clearable
                     placeholder="默认 Bearer"
                     style="width: 100%"
-                  >
-                    <el-option label="Bearer" value="bearer" />
-                    <el-option label="x-api-key" value="x-api-key" />
-                    <el-option label="两者同时" value="both" />
-                  </el-select>
+                    :options="AUTH_OPTIONS"
+                  />
                 </el-form-item>
               </el-col>
               <el-col :xs="24" :sm="12">
@@ -334,16 +338,13 @@ watch(
                 </el-col>
                 <el-col :xs="24" :sm="8">
                   <el-form-item label="覆盖认证头">
-                    <el-select
+                    <InlineSelect
                       v-model="draft.providers[name].protocols[p.key].auth_header"
                       clearable
                       placeholder="继承厂商"
                       style="width: 100%"
-                    >
-                      <el-option label="Bearer" value="bearer" />
-                      <el-option label="x-api-key" value="x-api-key" />
-                      <el-option label="两者同时" value="both" />
-                    </el-select>
+                      :options="AUTH_OPTIONS"
+                    />
                   </el-form-item>
                 </el-col>
                 <el-col :span="24">
