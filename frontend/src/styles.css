@@ -1255,6 +1255,50 @@ body,
   word-break: break-word;
 }
 
+.agent-setup {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 7px 10px;
+  background: var(--fn-surface);
+  border: 1px solid var(--fn-border);
+  border-radius: 8px;
+  font-size: 12px;
+}
+
+.agent-setup.integrated {
+  border-color: color-mix(in srgb, var(--fn-good) 38%, var(--fn-border));
+}
+
+.agent-setup .spacer {
+  flex: 1;
+  min-width: 8px;
+}
+
+.agent-setup .el-button {
+  margin: 0;
+}
+
+.agent-setup-current {
+  min-width: 0;
+  max-width: 36%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-setup-endpoint {
+  font-family: ui-monospace, Consolas, monospace;
+}
+
+@media (max-width: 900px) {
+  .agent-setup-current {
+    max-width: 100%;
+  }
+}
+
 @media (max-width: 900px) {
   .agent-config-path {
     max-width: 100%;

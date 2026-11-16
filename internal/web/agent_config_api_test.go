@@ -124,3 +124,110 @@ func putAgentConfig(t *testing.T, base, target, file, content string) *http.Resp
 	}
 	return res
 }
+
+func TestAgentSetupAPI(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
+	cfgPath := filepath.Join(home, ".codex", "config.toml")
+	original := "model = \"gpt-5\"\nmodel_provider = \"other\"\n\n[model_providers.other]\nname = \"Other\"\nbase_url = \"https://other.example/v1\"\n"
+	if err := os.MkdirAll(filepath.Dir(cfgPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cfgPath, []byte(original), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	handler, err := NewHandler(filepath.Join(home, "stats.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(handler)
+	defer srv.Close()
+
+	type status struct {
+		Integrated bool   `json:"integrated"`
+		Endpoint   string `json:"endpoint"`
+		CanRestore bool   `json:"can_restore"`
+		Current    string `json:"current"`
+	}
+
+	readStatus := func(t *testing.T) status {
+		t.Helper()
+		res, err := http.Get(srv.URL + "/dashboard/api/agent-setup/codex")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		if res.StatusCode != http.StatusOK {
+			t.Fatalf("状态码 = %d", res.StatusCode)
+		}
+		var st status
+		if err := json.NewDecoder(res.Body).Decode(&st); err != nil {
+			t.Fatal(err)
+		}
+		return st
+	}
+
+	st := readStatus(t)
+	if st.Integrated || st.CanRestore || !strings.Contains(st.Current, "other") {
+		t.Fatalf("初始状态 = %+v", st)
+	}
+	if st.Endpoint != "http://127.0.0.1:4169" {
+		t.Fatalf("接入地址 = %q", st.Endpoint)
+	}
+
+	res, err := http.Post(srv.URL+"/dashboard/api/agent-setup/codex/apply", "application/json", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(res.Body)
+		t.Fatalf("接入状态码 = %d: %s", res.StatusCode, body)
+	}
+
+	st = readStatus(t)
+	if !st.Integrated || !st.CanRestore {
+		t.Fatalf("接入后状态 = %+v", st)
+	}
+	data, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), `model_provider = "fireneb-router"`) {
+		t.Fatalf("接入后配置 = %s", data)
+	}
+
+	res2, err := http.Post(srv.URL+"/dashboard/api/agent-setup/codex/restore", "application/json", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res2.Body.Close()
+	if res2.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(res2.Body)
+		t.Fatalf("还原状态码 = %d: %s", res2.StatusCode, body)
+	}
+	restored, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(restored) != original {
+		t.Fatalf("还原后配置 = %s", restored)
+	}
+	st = readStatus(t)
+	if st.Integrated || st.CanRestore {
+		t.Fatalf("还原后状态 = %+v", st)
+	}
+
+	// 重复还原应返回 400，而不是 200 空操作。
+	res3, err := http.Post(srv.URL+"/dashboard/api/agent-setup/codex/restore", "application/json", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res3.Body.Close()
+	if res3.StatusCode != http.StatusBadRequest {
+		t.Fatalf("重复还原状态码 = %d", res3.StatusCode)
+	}
+}

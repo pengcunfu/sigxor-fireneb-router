@@ -223,8 +223,8 @@ func NewHandler(statsPath string, opts ...dashOption) (http.Handler, error) {
 		writeJSON(w, http.StatusOK, st)
 	})
 
-	// Claude Code / Codex 配置文件读写。
-	registerAgentConfigRoutes(mux)
+	// Claude Code / Codex 配置文件读写与一键接入。
+	registerAgentConfigRoutes(mux, &o)
 
 	mux.HandleFunc("GET /dashboard/api/calls", func(w http.ResponseWriter, r *http.Request) {
 		path := statsPath

@@ -1,7 +1,14 @@
 <script setup>
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { fetchAgentConfig, fetchAgentConfigs, saveAgentConfig } from '../api'
+import {
+  applyAgentSetup,
+  fetchAgentConfig,
+  fetchAgentConfigs,
+  fetchAgentSetup,
+  restoreAgentSetup,
+  saveAgentConfig,
+} from '../api'
 import { fmtBytes, fmtTime } from '../utils/format'
 import CodeEditor from '../components/CodeEditor.vue'
 
@@ -17,6 +24,11 @@ const saving = ref(false)
 const loadError = ref('')
 const files = ref({})
 const activeId = ref('')
+const setup = ref(null)
+const applying = ref(false)
+const restoring = ref(false)
+
+const targetLabel = computed(() => (props.target === 'claude' ? 'Claude Code' : 'Codex'))
 
 const fileList = computed(() => Object.values(files.value))
 const active = computed(() => files.value[activeId.value] || null)
@@ -100,6 +112,7 @@ async function loadTarget() {
 }
 
 function restoreOrLoad() {
+  loadSetup()
   const cached = draftCache.get(props.target)
   if (cached) {
     files.value = cached.files
@@ -107,6 +120,76 @@ function restoreOrLoad() {
     return
   }
   loadTarget()
+}
+
+async function loadSetup() {
+  try {
+    setup.value = await fetchAgentSetup(props.target)
+  } catch {
+    setup.value = null
+  }
+}
+
+// refreshFromDisk 放弃本地草稿，重新读取磁盘内容与接入状态。
+async function refreshFromDisk() {
+  draftCache.delete(props.target)
+  await Promise.all([loadTarget(), loadSetup()])
+}
+
+async function applySetup() {
+  const endpoint = setup.value?.endpoint || ''
+  const lines = []
+  if (anyDirty.value) {
+    lines.push('当前有未保存的修改，接入后会从磁盘重新加载，未保存内容将丢失。')
+  }
+  lines.push(
+    `将把 ${targetLabel.value} 的配置指向 Fireneb Router（${endpoint || '本机代理'}），并保存接入前的配置快照，之后可一键还原。`,
+  )
+  if (setup.value?.current) lines.push(`当前配置：${setup.value.current}`)
+  try {
+    await ElMessageBox.confirm(lines.join('\n\n'), '一键接入', {
+      confirmButtonText: '接入',
+      cancelButtonText: '取消',
+      type: 'warning',
+    })
+  } catch {
+    return
+  }
+  applying.value = true
+  try {
+    const res = await applyAgentSetup(props.target)
+    if (res?.status) setup.value = res.status
+    const count = (res?.changed || []).length
+    ElMessage.success(count ? `已接入，更新 ${count} 个文件` : '配置已是接入状态')
+    await refreshFromDisk()
+  } catch (e) {
+    ElMessage.error('接入失败：' + e.message)
+  } finally {
+    applying.value = false
+  }
+}
+
+async function restoreSetup() {
+  try {
+    await ElMessageBox.confirm(
+      `将恢复 ${targetLabel.value} 接入前的配置，当前的 Fireneb Router 接入设置会被覆盖。`,
+      '还原原配置',
+      { confirmButtonText: '还原', cancelButtonText: '取消', type: 'warning' },
+    )
+  } catch {
+    return
+  }
+  restoring.value = true
+  try {
+    const res = await restoreAgentSetup(props.target)
+    if (res?.status) setup.value = res.status
+    ElMessage.success('已还原原配置')
+    await refreshFromDisk()
+  } catch (e) {
+    ElMessage.error('还原失败：' + e.message)
+  } finally {
+    restoring.value = false
+  }
 }
 
 async function reload() {
@@ -142,6 +225,7 @@ async function save() {
     if (res?.unchanged) ElMessage.info('内容与磁盘一致，未写入')
     else if (res?.backup) ElMessage.success('已保存，原文件已备份')
     else ElMessage.success('已保存')
+    await loadSetup()
   } catch (e) {
     ElMessage.error('保存失败：' + e.message)
   } finally {
@@ -204,6 +288,28 @@ restoreOrLoad()
           保存
         </el-button>
       </div>
+    </div>
+
+    <div v-if="setup" class="agent-setup" :class="{ integrated: setup.integrated }">
+      <span class="agent-badge" :class="setup.integrated ? 'ok' : 'warn'">
+        {{ setup.integrated ? '已接入 Fireneb Router' : '未接入 Fireneb Router' }}
+      </span>
+      <span class="muted agent-setup-current" :title="setup.current">
+        当前：{{ setup.current || '未配置' }}
+      </span>
+      <span class="muted agent-setup-endpoint">接入地址：{{ setup.endpoint }}</span>
+      <span class="spacer" />
+      <el-button
+        size="small"
+        :type="setup.integrated ? 'default' : 'primary'"
+        :loading="applying"
+        @click="applySetup"
+      >
+        {{ setup.integrated ? '更新接入' : '一键接入' }}
+      </el-button>
+      <el-button v-if="setup.can_restore" size="small" :loading="restoring" @click="restoreSetup">
+        还原原配置
+      </el-button>
     </div>
 
     <el-alert

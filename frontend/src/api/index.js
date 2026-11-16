@@ -81,3 +81,15 @@ export function saveAgentConfig(target, file, content) {
     body: JSON.stringify({ content }),
   })
 }
+
+export function fetchAgentSetup(target) {
+  return request(`/agent-setup/${encodeURIComponent(target)}`)
+}
+
+export function applyAgentSetup(target) {
+  return request(`/agent-setup/${encodeURIComponent(target)}/apply`, { method: 'POST' })
+}
+
+export function restoreAgentSetup(target) {
+  return request(`/agent-setup/${encodeURIComponent(target)}/restore`, { method: 'POST' })
+}
