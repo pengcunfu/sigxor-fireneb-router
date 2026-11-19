@@ -14,6 +14,7 @@ import (
 
 	"ccproxy/internal/brand"
 	"ccproxy/internal/config"
+	"ccproxy/internal/daemon"
 	"ccproxy/internal/stats"
 )
 
@@ -69,8 +70,9 @@ type dashOption func(*dashOptions)
 
 // dashOptions 汇总统计面板的可选项。
 type dashOptions struct {
-	holder *config.ConfigHolder
-	about  AboutInfo
+	holder       *config.ConfigHolder
+	about        AboutInfo
+	autostartCfg string
 }
 
 // WithConfig 让面板能读写模型选择与完整配置。
@@ -81,6 +83,12 @@ func WithConfig(h *config.ConfigHolder) dashOption {
 // WithAbout 注入版本号等产品信息；未设置时 version 为 dev。
 func WithAbout(info AboutInfo) dashOption {
 	return func(o *dashOptions) { o.about = info }
+}
+
+// WithAutostart 让面板能查看并切换当前用户的开机自启。
+// cfgPath 会写进自启命令，供登录后以同一份配置后台启动；为空时面板视为不支持。
+func WithAutostart(cfgPath string) dashOption {
+	return func(o *dashOptions) { o.autostartCfg = cfgPath }
 }
 
 // NewHandler 返回统计面板的 HTTP handler。
@@ -196,6 +204,40 @@ func NewHandler(statsPath string, opts ...dashOption) (http.Handler, error) {
 		})
 	})
 
+	mux.HandleFunc("GET /dashboard/api/autostart", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, o.autostartState())
+	})
+
+	mux.HandleFunc("POST /dashboard/api/autostart", func(w http.ResponseWriter, r *http.Request) {
+		// 会写当前用户注册表，只允许本机操作。
+		if !isLoopbackRequest(r) {
+			writeJSON(w, http.StatusForbidden, map[string]any{"error": "只允许本机修改开机自启"})
+			return
+		}
+		if !o.autostartAvailable() {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "当前平台或运行方式不支持开机自启"})
+			return
+		}
+		var body struct {
+			Enabled bool `json:"enabled"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "请求体不是合法 JSON: " + err.Error()})
+			return
+		}
+		var err error
+		if body.Enabled {
+			err = daemon.Install(o.autostartCfg)
+		} else {
+			err = daemon.Uninstall(o.autostartCfg)
+		}
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, o.autostartState())
+	})
+
 	mux.HandleFunc("GET /dashboard/api/stats", func(w http.ResponseWriter, r *http.Request) {
 		path := statsPath
 		if cfg := o.currentConfig(); cfg != nil && strings.TrimSpace(cfg.StatsFile) != "" {
@@ -291,6 +333,24 @@ func (o *dashOptions) currentConfig() *config.Config {
 		return nil
 	}
 	return o.holder.Get()
+}
+
+// autostartState 是设置页「开机自启」开关需要的状态。
+type autostartState struct {
+	Supported bool `json:"supported"`
+	Enabled   bool `json:"enabled"`
+}
+
+// autostartAvailable 表示面板能否切换开机自启：平台支持且已注入配置路径。
+func (o *dashOptions) autostartAvailable() bool {
+	return daemon.AutostartSupported() && o.autostartCfg != ""
+}
+
+func (o *dashOptions) autostartState() autostartState {
+	return autostartState{
+		Supported: o.autostartAvailable(),
+		Enabled:   o.autostartAvailable() && daemon.AutostartEnabled(),
+	}
 }
 
 // modelInfo 是面板里可选的一个模型。

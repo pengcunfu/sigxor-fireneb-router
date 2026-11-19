@@ -29,14 +29,14 @@ type App struct {
 	startHidden bool
 	showOnReady bool
 
-	mu       sync.Mutex
-	holder   *config.ConfigHolder
-	dash     http.Handler
-	server   *http.Server
-	lg       *logx.Logger
-	rec      *stats.StatsRecorder
-	pidFile  string
-	myPID    int
+	mu           sync.Mutex
+	holder       *config.ConfigHolder
+	dash         http.Handler
+	server       *http.Server
+	lg           *logx.Logger
+	rec          *stats.StatsRecorder
+	pidFile      string
+	myPID        int
 	errCh        chan error
 	quitting     bool
 	windowPlaced bool
@@ -186,7 +186,7 @@ func (a *App) startProxy() error {
 	}
 
 	holder := config.NewConfigHolder(a.cfgPath, cfg)
-	dash, err := web.NewHandler(cfg.StatsFile, web.WithConfig(holder), web.WithAbout(appAboutInfo()))
+	dash, err := web.NewHandler(cfg.StatsFile, web.WithConfig(holder), web.WithAbout(appAboutInfo()), web.WithAutostart(a.cfgPath))
 	if err != nil {
 		lg.Printf("警告: 初始化统计面板失败: %v", err)
 	}

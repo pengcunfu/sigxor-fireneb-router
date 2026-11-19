@@ -2,6 +2,9 @@
 
 package daemon
 
+// AutostartSupported 在非 Windows 上为 false。
+func AutostartSupported() bool { return false }
+
 // AutostartEnabled 在非 Windows 上始终为 false。
 func AutostartEnabled() bool { return false }
 

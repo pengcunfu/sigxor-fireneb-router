@@ -126,7 +126,25 @@ function modelsForProvider(provider) {
     .map((name) => ({
       name,
       model: props.draft.models[name]?.model || '',
+      context_length: props.draft.models[name]?.context_length || null,
     }))
+}
+
+// 上下文长度单位是 tokens；留空表示继承厂商（映射行）或客户端默认（厂商行）。
+const CONTEXT_MAX = 10000000
+
+function setModelContextLength(name, value) {
+  const row = props.draft.models[name]
+  if (!row) return
+  if (typeof value === 'number' && value > 0) row.context_length = value
+  else delete row.context_length
+}
+
+function fmtContextLength(n) {
+  if (!n) return ''
+  if (n >= 1000000 && n % 100000 === 0) return n / 1000000 + 'M'
+  if (n >= 1000 && n % 1000 === 0) return n / 1000 + 'k'
+  return String(n)
 }
 
 function addModel(provider) {
@@ -186,6 +204,7 @@ function providerSummary(name) {
   const mapCount = modelsForProvider(name).filter((row) => !isDraftModelKey(row.name)).length
   const parts = []
   if (p.model) parts.push(p.model)
+  if (p.context_length) parts.push(fmtContextLength(p.context_length) + ' 上下文')
   if (protos.length) parts.push(protos.join(' · '))
   if (mapCount) parts.push(mapCount + ' 映射')
   return parts.join(' · ') || '未填写默认模型'
@@ -235,7 +254,9 @@ watch(
     <div class="settings-section-head">
       <div>
         <h2>上游厂商</h2>
-        <p class="desc">先填 API Key 与默认模型，再按需勾选协议并配置客户端模型映射；端点留空会继承厂商默认值。</p>
+        <p class="desc">
+          先填 API Key、默认模型与上下文长度，再按需勾选协议并配置客户端模型映射；端点留空会继承厂商默认值。
+        </p>
       </div>
       <el-button type="primary" size="small" @click="addProvider">添加厂商</el-button>
     </div>
@@ -254,7 +275,7 @@ watch(
         <div class="provider-card">
           <el-form label-position="top" size="small" class="settings-form-compact">
             <el-row :gutter="10">
-              <el-col :xs="24" :sm="8">
+              <el-col :xs="24" :sm="6">
                 <el-form-item label="名称">
                   <el-input
                     :model-value="getDraftEdit('provider', name, name)"
@@ -263,14 +284,27 @@ watch(
                   />
                 </el-form-item>
               </el-col>
-              <el-col :xs="24" :sm="8">
+              <el-col :xs="24" :sm="6">
                 <el-form-item label="API Key">
                   <el-input v-model="draft.providers[name].api_key" show-password placeholder="必填" />
                 </el-form-item>
               </el-col>
-              <el-col :xs="24" :sm="8">
+              <el-col :xs="24" :sm="6">
                 <el-form-item label="默认上游模型">
                   <el-input v-model="draft.providers[name].model" placeholder="如 deepseek-chat" />
+                </el-form-item>
+              </el-col>
+              <el-col :xs="24" :sm="6">
+                <el-form-item label="上下文长度（tokens）">
+                  <el-input-number
+                    v-model="draft.providers[name].context_length"
+                    :min="0"
+                    :max="CONTEXT_MAX"
+                    :step="1000"
+                    :controls="false"
+                    placeholder="留空 = 客户端默认"
+                    style="width: 100%"
+                  />
                 </el-form-item>
               </el-col>
               <el-col :xs="24" :sm="12">
@@ -363,7 +397,9 @@ watch(
             <div class="provider-models-head">
               <div>
                 <h3>模型映射</h3>
-                <p class="desc">客户端写死的模型名直连到本厂商；上游模型留空则用厂商默认。</p>
+                <p class="desc">
+                  客户端写死的模型名直连到本厂商；上游模型留空则用厂商默认；上下文长度留空继承厂商。
+                </p>
               </div>
               <el-button type="primary" link size="small" @click="addModel(name)">添加映射</el-button>
             </div>
@@ -391,6 +427,21 @@ watch(
                     :model-value="row.model"
                     placeholder="继承厂商默认"
                     @update:model-value="(v) => setUpstreamModel(row.name, v)"
+                  />
+                </template>
+              </el-table-column>
+              <el-table-column label="上下文长度（tokens）" min-width="140">
+                <template #default="{ row }">
+                  <el-input-number
+                    size="small"
+                    :model-value="row.context_length"
+                    :min="0"
+                    :max="CONTEXT_MAX"
+                    :step="1000"
+                    :controls="false"
+                    placeholder="继承厂商"
+                    style="width: 100%"
+                    @update:model-value="(v) => setModelContextLength(row.name, v)"
                   />
                 </template>
               </el-table-column>

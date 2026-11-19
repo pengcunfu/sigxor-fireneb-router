@@ -1,6 +1,8 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, onMounted, ref } from 'vue'
+import { ElMessage } from 'element-plus'
 import InlineSelect from '../InlineSelect.vue'
+import { fetchAutostart, setAutostart } from '../../api'
 
 const props = defineProps({
   draft: { type: Object, required: true },
@@ -12,6 +14,37 @@ const modelNames = computed(() =>
     .filter((k) => !String(k).startsWith('__draft_'))
     .sort(),
 )
+
+// 开机自启是系统状态而非配置文件字段，切换后立即写入注册表，不走底部「保存」。
+const autostart = ref({ supported: false, enabled: false })
+const autostartLoading = ref(false)
+const autostartSaving = ref(false)
+
+async function loadAutostart() {
+  autostartLoading.value = true
+  try {
+    autostart.value = await fetchAutostart()
+  } catch {
+    autostart.value = { supported: false, enabled: false }
+  } finally {
+    autostartLoading.value = false
+  }
+}
+
+async function toggleAutostart(enabled) {
+  autostartSaving.value = true
+  try {
+    autostart.value = await setAutostart(enabled)
+    ElMessage.success(enabled ? '已开启开机自启，登录后将后台运行' : '已关闭开机自启')
+  } catch (e) {
+    ElMessage.error('设置开机自启失败：' + e.message)
+    await loadAutostart()
+  } finally {
+    autostartSaving.value = false
+  }
+}
+
+onMounted(loadAutostart)
 </script>
 
 <template>
@@ -74,6 +107,23 @@ const modelNames = computed(() =>
           </el-col>
         </el-row>
       </el-form>
+    </div>
+    <div class="settings-subblock">
+      <h3>开机自启</h3>
+      <div class="settings-toggle-row">
+        <el-switch
+          :model-value="autostart.enabled"
+          :loading="autostartLoading || autostartSaving"
+          :disabled="!autostart.supported || autostartSaving"
+          @change="toggleAutostart"
+        />
+        <div class="settings-toggle-text">
+          <p class="desc">登录 Windows 后自动在后台启动（不弹窗），可从托盘图标打开面板；切换后立即生效。</p>
+          <p v-if="!autostart.supported" class="desc">
+            当前平台或运行方式不支持开机自启，请在 Windows 桌面版中设置。
+          </p>
+        </div>
+      </div>
     </div>
   </section>
 </template>

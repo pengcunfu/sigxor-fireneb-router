@@ -133,12 +133,13 @@ func registerAgentConfigRoutes(mux *http.ServeMux, o *dashOptions) {
 	})
 }
 
-// setupOptions 把当前配置里的监听地址与自动模型名转成接入参数。
+// setupOptions 把当前配置里的监听地址、自动模型名与上下文窗口转成接入参数。
 func (o *dashOptions) setupOptions() agentcfg.SetupOptions {
 	opts := agentcfg.SetupOptions{}
 	if cfg := o.currentConfig(); cfg != nil {
 		opts.Listen = cfg.Listen
 		opts.AutoModel = cfg.AutoModel
+		opts.ContextLength = cfg.ClaudeContextLength()
 	}
 	return opts
 }

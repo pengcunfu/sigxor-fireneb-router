@@ -46,8 +46,8 @@ scripts\build.cmd v0.1.0
 | --- | --- |
 | `fireneb-router.exe` | Wails 桌面程序：内嵌统计/设置面板，后台跑本地代理 |
 | `config.json` | 配置文件，本地已有则自动复制；没有时先运行 `dist\fireneb-router.exe gen-config` 生成 |
-| `claude-fireneb-router.cmd`、`claude-fireneb-router.json` | Claude Code 启动器与 settings |
-| `codex-fireneb-router.cmd` | Codex 启动器 |
+
+Claude Code / Codex 的接入不再附带独立启动脚本，直接在面板侧边栏的「Claude Code 配置」「Codex 配置」里点「一键接入」即可（见下文）。
 
 首次运行会在 `config.json` 同目录生成 `fireneb-router.log`、`fireneb-router-calls.jsonl`、`fireneb-router-config.pid`，无需提前准备。
 
@@ -137,9 +137,11 @@ fireneb-router/
 | `default_provider` | 未命中任何时段时使用的 provider |
 | `auto_model` | 触发按时段自动路由的客户端模型名，默认 `auto` |
 | `default_model` | 全局默认模型。客户端没指定可识别的模型时直连它；留空表示按时段自动路由。可在 Web 面板里切换，改动会写回本文件 |
-| `models.<name>` | 客户端模型名到 provider 的直连映射；值可写 provider 字符串或 `{ "provider": "...", "model": "..." }` |
+| `models.<name>` | 客户端模型名到 provider 的直连映射；值可写 provider 字符串或 `{ "provider": "...", "model": "...", "context_length": 200000 }` |
 | `providers.<name>.api_key` | provider 默认 Key，各协议端点可单独覆盖 |
 | `providers.<name>.model` | provider 默认模型，各协议端点可单独覆盖 |
+| `providers.<name>.context_length` | 厂商默认上下文窗口（tokens，如 `128000`、`200000`、`1000000`）。Claude Code 接入时用来声明真实窗口；按时段路由时取相关厂商的最小值 |
+| `models.<name>.context_length` | 可选，客户端直连该模型时的上下文窗口（tokens）；留空继承厂商配置 |
 | `providers.<name>.override_model` | 是否用配置的模型覆盖客户端传来的 model |
 | `providers.<name>.auth_header` | 可选 `bearer`（默认）/ `x-api-key` / `both` |
 | `protocols.<proto>.base_url` | 该协议的上游地址，必填 |
@@ -160,9 +162,11 @@ fireneb-router/
 "models": {
   "deepseek-flash": "deepseek",
   "deepseek-pro": { "provider": "deepseek", "model": "deepseek-pro-0901" },
-  "minimax-m3": { "provider": "minimax" }
+  "minimax-m3": { "provider": "minimax", "context_length": 1000000 }
 }
 ```
+
+上下文长度只影响客户端侧（Claude Code）对窗口的判断，不影响代理转发。厂商级 `context_length` 用于按时段自动路由；映射级 `context_length` 用于客户端显式指定该模型时覆盖厂商值。两者都留空时保持客户端默认。
 
 - 模型名匹配不区分大小写，`MiniMax-M3` 能命中 `minimax-m3`。
 - 直连时上游模型名按 `models.<name>.model` → 该协议端点的 `model` → 客户端原始 model 依次解析。所以省略 `model` 时，同一 provider 在不同协议端点上配置的不同模型名（例如 DeepSeek 官方与火山 Ark）会各自生效。
@@ -214,25 +218,9 @@ fireneb-router/
 
 ## 接入 Claude Code
 
-先把 Fireneb Router 跑起来：
+启动 Fireneb Router 并打开面板（双击 `dist\fireneb-router.exe`），在侧边栏进入「Claude Code 配置」，点「一键接入」。
 
-```bat
-dist\fireneb-router.exe start
-```
-
-然后用项目里的启动脚本（非侵入式，只对本次启动生效）：
-
-```bat
-claude-fireneb-router.cmd
-```
-
-它等价于：
-
-```bat
-claude --settings "dist\claude-fireneb-router.json"
-```
-
-`claude-fireneb-router.json`：
+接入会直接修改全局 `~/.claude/settings.json`，保留其他配置，只补齐 `env`：
 
 ```json
 {
@@ -242,55 +230,62 @@ claude --settings "dist\claude-fireneb-router.json"
     "ANTHROPIC_MODEL": "auto",
     "ANTHROPIC_DEFAULT_HAIKU_MODEL": "auto",
     "ANTHROPIC_DEFAULT_SONNET_MODEL": "auto",
-    "ANTHROPIC_DEFAULT_OPUS_MODEL": "auto"
+    "ANTHROPIC_DEFAULT_OPUS_MODEL": "auto",
+    "CLAUDE_CODE_MAX_CONTEXT_TOKENS": "200000"
   }
 }
 ```
+
+`CLAUDE_CODE_MAX_CONTEXT_TOKENS` 取自面板「上游厂商」里配置的上下文长度：配了 `default_model` 时用该模型的窗口，否则按时段路由取相关厂商的最小值；全部留空时不写入，Claude Code 仍按默认窗口估算。改完上下文长度后重新点一次「一键接入」即可更新。
 
 Claude Code 发来的 `Authorization`/`x-api-key` 会被 Fireneb Router 替换成当前 provider 的 Key。默认模型名写 `auto`，由 Fireneb Router 按时段路由。
 
 想在某次会话里直连某个模型，用 `--model` 覆盖（模型名必须在 `config.json` 的 `models` 中配置）：
 
 ```bat
-claude-fireneb-router.cmd --model deepseek-flash
-claude-fireneb-router.cmd --model minimax-m3
+claude --model deepseek-flash
+claude --model minimax-m3
 ```
 
-Claude Code 会对 `auto` 或自定义模型名打印一条 `[claude-code:unrecognized_model]` 警告，这是它对未知模型名的正常提示，请求仍会成功。不想看到警告的话，删掉 `claude-fireneb-router.json` 里四个模型 env，沿用你全局 settings 的模型名即可（此时会回退到 `auto` 路由）。
+Claude Code 会对 `auto` 或自定义模型名打印一条 `[claude-code:unrecognized_model]` 警告，这是它对未知模型名的正常提示，请求仍会成功。不想看到警告的话，把 `~/.claude/settings.json` 里四个模型 env 删掉，沿用你全局配置的模型名即可（此时会回退到 `auto` 路由）。
+
+面板里可以查看并编辑 `settings.json`；点「还原」会恢复首次接入前自动保存的快照。
 
 ## 接入 Codex
 
-```bat
-codex-fireneb-router.cmd
+在面板侧边栏进入「Codex 配置」，点「一键接入」。接入会修改 `~/.codex/config.toml`，等价于写入：
+
+```toml
+model = "auto"
+model_provider = "fireneb-router"
+
+[model_providers.fireneb-router]
+name = "Fireneb Router"
+base_url = "http://127.0.0.1:4169/v1"
+wire_api = "responses"
+experimental_bearer_token = "fireneb-router-local"
 ```
 
-它等价于给 Codex 传入以下覆盖配置：
-
-```bat
-codex ^
-  -c "model_provider='fireneb-router'" ^
-  -c "model_providers.fireneb-router.name='Fireneb Router'" ^
-  -c "model_providers.fireneb-router.base_url='http://127.0.0.1:4169/v1'" ^
-  -c "model_providers.fireneb-router.wire_api='responses'" ^
-  -c "model_providers.fireneb-router.experimental_bearer_token='fireneb-router-local'"
-```
+同时会把 `~/.codex/models.json` 收敛为只含一个 `auto` 模型条目，并让 `config.toml` 的 `model_catalog_json` 指向它。`auto` 条目的展示名固定为 `auto`、描述为 `Fireneb Router · auto`，不会借用任何上游模型名；`context_window` 会同步成配置里的上下文长度。改写 `models.json` 前会先备份为 `models.json.bak-<时间戳>`，还原接入时会恢复原文件。
 
 Codex 0.146+ 只支持 Responses 协议，Fireneb Router 会把 `/v1/responses` 原样转发到当前 provider 的 `responses` 端点，因此 Codex 的 `apply_patch` 等 custom 工具不受影响。
 
 Codex 的 model 同样参与选路，`auto` 走时段路由，`models` 里的名字直连：
 
 ```bat
-codex-fireneb-router.cmd -m auto
-codex-fireneb-router.cmd -m deepseek-flash
-codex-fireneb-router.cmd -m minimax-m3
+codex -m auto
+codex -m deepseek-flash
+codex -m minimax-m3
 ```
 
-也可以写进 `~/.codex/config.toml`：
+也可以直接改配置或使用命令行：
 
 ```bat
 fireneb-router config codex set model deepseek-flash
 fireneb-router config codex set model auto
 ```
+
+面板里同样可以编辑 `config.toml`、`models.json`；点「还原」会恢复首次接入前的快照。
 
 ## 运行、后台、托盘与开机自启
 
@@ -318,8 +313,9 @@ make build
 - **左键单击托盘**：打开桌面面板窗口
 - **右键菜单**：打开面板、开关开机自启、退出
 - **关闭窗口**：隐藏到托盘（代理继续跑）
+- **设置 → 基础 → 开机自启**：桌面面板与浏览器里的设置页都能直接开关
 
-开机自启写入当前用户的注册表 `HKCU\...\Run`（登录后后台启动），不需要管理员；托盘菜单里也可以随时开关。若以前用过旧的 SYSTEM 计划任务，执行一次 `install` 会迁移并尽量删掉旧任务。
+开机自启写入当前用户的注册表 `HKCU\...\Run`（登录后后台启动），不需要管理员；托盘菜单和设置页里都可以随时开关。若以前用过旧的 SYSTEM 计划任务，执行一次 `install` 会迁移并尽量删掉旧任务。
 
 pid 文件按配置文件名区分（如 `config.json` → `fireneb-router-config.pid`）。
 
@@ -480,7 +476,7 @@ git push origin v0.1.0
    - `ci.yml`：推送到 main 或提交 PR 时，在 Linux 与 Windows 上执行 `go vet` 和测试
    - `release.yml`：推送 `v*` tag 后执行测试，编译 windows/amd64、linux/amd64、darwin/amd64、darwin/arm64，创建 Release 并上传 `SHA256SUMS.txt`
 
-发布包不含 `config.json`。Windows 包内附带 `claude-fireneb-router.cmd`、`claude-fireneb-router.json`、`codex-fireneb-router.cmd`，首次运行用 `fireneb-router gen-config` 生成配置。
+发布包不含 `config.json`，首次运行用 `fireneb-router gen-config` 生成配置。Claude Code / Codex 的接入在面板侧边栏里完成，不再附带独立启动脚本。
 
 ## 开发与测试
 

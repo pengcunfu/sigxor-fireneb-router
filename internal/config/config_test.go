@@ -379,6 +379,16 @@ func TestConfigErrors(t *testing.T) {
 			json: `{"default_provider":"p","providers":{"p":{"base_url":"https://x.example"}},"models":{"M":{"provider":"p"},"m":{"provider":"p"}},"windows":[]}`,
 			want: "重名",
 		},
+		{
+			name: "provider 上下文长度太小",
+			json: `{"default_provider":"p","providers":{"p":{"base_url":"https://x.example","context_length":100}},"windows":[]}`,
+			want: "context_length 应在",
+		},
+		{
+			name: "model 上下文长度为负",
+			json: `{"default_provider":"p","providers":{"p":{"base_url":"https://x.example"}},"models":{"m":{"provider":"p","context_length":-1}},"windows":[]}`,
+			want: "不能为负数",
+		},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -391,6 +401,56 @@ func TestConfigErrors(t *testing.T) {
 				t.Fatalf("错误 = %v, 期望包含 %q", err, c.want)
 			}
 		})
+	}
+}
+
+func TestClaudeContextLength(t *testing.T) {
+	cfg := loadTestConfig(t, `{
+  "default_provider": "a",
+  "providers": {
+    "a": {"base_url": "https://a.example", "context_length": 200000},
+    "b": {"base_url": "https://b.example", "context_length": 128000},
+    "c": {"base_url": "https://c.example"}
+  },
+  "models": {
+    "big": {"provider": "a"},
+    "small": {"provider": "b", "context_length": 64000}
+  },
+  "windows": [
+    {"name": "白天", "start": "09:00", "end": "18:00", "provider": "b"}
+  ]
+}`)
+	if got := cfg.ClaudeContextLength(); got != 128000 {
+		t.Fatalf("时段路由应取厂商最小值 128000，实际 %d", got)
+	}
+
+	cfg.DefaultModel = "big"
+	if got := cfg.ClaudeContextLength(); got != 200000 {
+		t.Fatalf("默认模型应取映射继承的厂商值 200000，实际 %d", got)
+	}
+
+	cfg.DefaultModel = "small"
+	if got := cfg.ClaudeContextLength(); got != 64000 {
+		t.Fatalf("映射级应覆盖厂商值，实际 %d", got)
+	}
+
+	cfg.DefaultModel = ""
+	cfg.Providers["a"].ContextLength = 0
+	cfg.Providers["b"].ContextLength = 0
+	if got := cfg.ClaudeContextLength(); got != 64000 {
+		t.Fatalf("厂商级留空时应退到映射级 64000，实际 %d", got)
+	}
+
+	cfg.Models["small"].ContextLength = 0
+	if got := cfg.ClaudeContextLength(); got != 0 {
+		t.Fatalf("全部未配置上下文长度应返回 0，实际 %d", got)
+	}
+
+	// 默认模型自己没配窗口时，退到其他映射里的已配置值，避免完全丢失声明。
+	cfg.DefaultModel = "big"
+	cfg.Models["small"].ContextLength = 500000
+	if got := cfg.ClaudeContextLength(); got != 500000 {
+		t.Fatalf("默认模型未配置时应回退到全局已配置值 500000，实际 %d", got)
 	}
 }
 

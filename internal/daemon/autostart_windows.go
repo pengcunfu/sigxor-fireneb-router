@@ -37,6 +37,9 @@ func autostartCommand(cfgPath string) (string, error) {
 	return fmt.Sprintf("\"%s\" start -c \"%s\"", exe, cfgPath), nil
 }
 
+// AutostartSupported 表示当前平台支持开机自启。
+func AutostartSupported() bool { return true }
+
 // AutostartEnabled 判断当前用户是否已开启开机自启（新/旧注册表项或旧版计划任务）。
 func AutostartEnabled() bool {
 	return autostartRegistryHas(brand.AutostartKey) ||

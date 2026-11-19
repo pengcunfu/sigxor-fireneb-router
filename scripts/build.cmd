@@ -9,7 +9,7 @@ if not defined VERSION set "VERSION=dev"
 set "COMMIT="
 for /f "delims=" %%c in ('git rev-parse --short HEAD 2^>nul') do set "COMMIT=%%c"
 
-echo [1/3] wails build -^> build\bin\fireneb-router.exe (version %VERSION%)
+echo [1/2] wails build -^> build\bin\fireneb-router.exe (version %VERSION%)
 where wails >nul 2>&1
 if errorlevel 1 (
   echo wails CLI not found, fallback to vite + go build
@@ -46,12 +46,7 @@ if errorlevel 1 (
 )
 
 :afterbuild
-echo [2/3] copy launchers
-copy /y scripts\claude-fireneb-router.cmd dist\ >nul || exit /b 1
-copy /y scripts\claude-fireneb-router.json dist\ >nul || exit /b 1
-copy /y scripts\codex-fireneb-router.cmd dist\ >nul || exit /b 1
-
-echo [3/3] copy config.json
+echo [2/2] copy config.json
 if exist config.json (
   copy /y config.json dist\ >nul
   if exist build\bin\ mkdir build\bin 2>nul

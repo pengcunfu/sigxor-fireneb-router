@@ -4,7 +4,6 @@
 
 BINARY    := fireneb-router
 DIST_DIR  := dist
-SCRIPTS   := scripts
 PKG       := .
 PLATFORMS := windows/amd64 linux/amd64 darwin/amd64 darwin/arm64
 
@@ -43,7 +42,7 @@ help:
 	@echo "Fireneb Router - available commands"
 	@echo ""
 	@echo "  make run             wails dev (hot reload desktop + frontend)"
-	@echo "  make build           build $(DIST_DIR)/$(BINARY) (Wails desktop) with launchers"
+	@echo "  make build           build $(DIST_DIR)/$(BINARY) (Wails desktop) with config"
 	@echo "  make sync-frontend   copy internal/web/assets -> frontend/dist"
 	@echo "  make dist            cross-compile $(words $(PLATFORMS)) platforms into $(DIST_DIR)/"
 	@echo "  make clean           remove $(DIST_DIR)/ and build/bin/"
@@ -57,7 +56,7 @@ run:
 sync-frontend:
 	@echo "[ok] frontend is built by Vite (wails build / npm run build)"
 
-# Local single-platform build with version stamp, plus launchers and config.
+# Local single-platform build with version stamp and config.
 # Prefers wails build; falls back to vite build + go build -H windowsgui.
 build:
 	@ver="$(VERSION)"; [ -n "$$ver" ] || ver=dev; \
@@ -80,7 +79,6 @@ build:
 	  echo "[build] go -> $(DIST_DIR)/$(BINARY)$$ext ($$ver)"; \
 	  go build -trimpath -tags devtools -ldflags "$$ldflags" -o $(DIST_DIR)/$(BINARY)$$ext $(PKG) || exit 1; \
 	fi; \
-	cp $(SCRIPTS)/claude-fireneb-router.cmd $(SCRIPTS)/claude-fireneb-router.json $(SCRIPTS)/codex-fireneb-router.cmd $(DIST_DIR)/ || exit 1; \
 	if [ -f config.json ]; then cp config.json $(DIST_DIR)/; \
 	else echo "[skip] config.json not found: run $(DIST_DIR)/$(BINARY)$$ext gen-config"; fi; \
 	echo "[ok] $(DIST_DIR)/"

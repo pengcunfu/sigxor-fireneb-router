@@ -84,7 +84,6 @@ jobs:
             -ldflags "$ldflags" \
             -o "out/$bin" .
           if [ "$GOOS" = windows ]; then
-            cp scripts/claude-fireneb-router.cmd scripts/claude-fireneb-router.json scripts/codex-fireneb-router.cmd out/
             (cd out && zip -q -r "../$ASSET" .)
           else
             tar -C out -czf "$ASSET" "$bin"

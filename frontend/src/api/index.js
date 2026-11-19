@@ -67,6 +67,17 @@ export function saveConfig(body) {
   })
 }
 
+export function fetchAutostart() {
+  return request('/autostart')
+}
+
+export function setAutostart(enabled) {
+  return request('/autostart', {
+    method: 'POST',
+    body: JSON.stringify({ enabled: !!enabled }),
+  })
+}
+
 export function fetchAgentConfigs() {
   return request('/agent-configs')
 }

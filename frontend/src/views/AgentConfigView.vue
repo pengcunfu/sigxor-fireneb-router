@@ -30,6 +30,13 @@ const restoring = ref(false)
 
 const targetLabel = computed(() => (props.target === 'claude' ? 'Claude Code' : 'Codex'))
 
+function fmtContextLength(n) {
+  if (!n) return ''
+  if (n >= 1000000 && n % 100000 === 0) return n / 1000000 + 'M'
+  if (n >= 1000 && n % 1000 === 0) return n / 1000 + 'k'
+  return String(n)
+}
+
 const fileList = computed(() => Object.values(files.value))
 const active = computed(() => files.value[activeId.value] || null)
 const dirty = computed(() => !!active.value && active.value.content !== active.value.savedContent)
@@ -298,6 +305,9 @@ restoreOrLoad()
         当前：{{ setup.current || '未配置' }}
       </span>
       <span class="muted agent-setup-endpoint">接入地址：{{ setup.endpoint }}</span>
+      <span v-if="setup.context_length" class="muted agent-setup-endpoint">
+        上下文窗口：{{ fmtContextLength(setup.context_length) }}
+      </span>
       <span class="spacer" />
       <el-button
         size="small"

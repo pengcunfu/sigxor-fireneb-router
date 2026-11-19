@@ -30,6 +30,9 @@ type SetupOptions struct {
 	Home      string // 用户目录，空则取 os.UserHomeDir
 	Listen    string // 代理监听地址，例如 127.0.0.1:4169
 	AutoModel string // 自动路由模型名，默认 auto
+	// ContextLength 是接入后声明给客户端的上下文窗口（tokens）；
+	// 0 表示不写 CLAUDE_CODE_MAX_CONTEXT_TOKENS，沿用客户端默认。
+	ContextLength int
 }
 
 // SetupStatus 描述某个客户端当前的接入状态。
@@ -41,6 +44,8 @@ type SetupStatus struct {
 	Model      string     `json:"model"`
 	CanRestore bool       `json:"can_restore"`
 	RestoreAt  *time.Time `json:"restore_at,omitempty"`
+	// ContextLength 是接入时会写入 Claude Code 的上下文窗口（tokens），0 表示沿用默认。
+	ContextLength int `json:"context_length,omitempty"`
 }
 
 // SetupResult 是一次接入或还原的结果。
@@ -98,6 +103,7 @@ func GetSetupStatus(targetID string, opts SetupOptions) (SetupStatus, error) {
 		st.Model = claudeEnv(data, "ANTHROPIC_MODEL")
 		st.Current = describeCurrent(base, st.Model)
 		st.Integrated = endpointMatches(base, st.Endpoint)
+		st.ContextLength = opts.ContextLength
 	case CodexTarget:
 		f := requireFile(target, "config")
 		data, err := readMaybe(f.Path)
@@ -150,7 +156,7 @@ func ApplySetup(targetID string, opts SetupOptions) (SetupResult, error) {
 		if err != nil {
 			return res, err
 		}
-		content, err := buildClaudeConfig(old, endpoint, opts.AutoModel)
+		content, err := buildClaudeConfig(old, endpoint, opts.AutoModel, opts.ContextLength)
 		if err != nil {
 			return res, err
 		}
@@ -170,8 +176,17 @@ func ApplySetup(targetID string, opts SetupOptions) (SetupResult, error) {
 		if err != nil {
 			return res, err
 		}
-		modelsPath := requireFile(target, "models").Path
-		content, err := buildCodexConfig(old, endpoint, opts, modelsPath)
+		// 先补齐 models.json 里客户端会用的 slug，再让 config.toml 指向这份目录。
+		modelsFile := requireFile(target, "models")
+		catalogChanged, catalogSnapshot, err := ensureCodexCatalog(opts, targetID, modelsFile)
+		if err != nil {
+			return res, err
+		}
+		res.Snapshot = res.Snapshot || catalogSnapshot
+		if catalogChanged {
+			res.Changed = append(res.Changed, modelsFile.Label)
+		}
+		content, err := buildCodexConfig(old, endpoint, opts, modelsFile.Path)
 		if err != nil {
 			return res, err
 		}
@@ -320,7 +335,7 @@ func writeChanged(f File, content string, res *SetupResult) error {
 }
 
 // buildClaudeConfig 在原有 settings.json 上补齐接入相关键，保留其他配置。
-func buildClaudeConfig(current, endpoint, model string) (string, error) {
+func buildClaudeConfig(current, endpoint, model string, contextLength int) (string, error) {
 	text := strings.TrimSpace(current)
 	if text == "" {
 		text = "{}"
@@ -350,11 +365,236 @@ func buildClaudeConfig(current, endpoint, model string) (string, error) {
 			return "", err
 		}
 	}
+	// Claude Code 对不认识的模型名默认按 200k 计算上下文；
+	// 配置了真实窗口时显式告知，未配置时清掉旧值，避免沿用上一次的配置。
+	// env 的值统一写成字符串，与 settings.json 里的其他环境变量保持一致。
+	contextKey := []string{"env", "CLAUDE_CODE_MAX_CONTEXT_TOKENS"}
+	if contextLength > 0 {
+		raw, err := confedit.FormatJSONValue(strconv.Itoa(contextLength), "string")
+		if err != nil {
+			return "", err
+		}
+		if err := obj.SetPath(contextKey, raw); err != nil {
+			return "", err
+		}
+	} else {
+		obj.RemovePath(contextKey)
+	}
 	out, err := obj.Marshal()
 	if err != nil {
 		return "", err
 	}
 	return string(out) + "\n", nil
+}
+
+// codexFallbackContextWindow 是 models.json 条目没有配置上下文时的兜底窗口。
+const codexFallbackContextWindow = 200000
+
+// codexCatalogEntry 是 Codex 模型目录里需要存在的一个 slug。
+type codexCatalogEntry struct {
+	Slug    string
+	Context int
+}
+
+// ensureCodexCatalog 保证 models.json 里存在客户端会用的 slug，并同步上下文窗口。
+//
+// Codex 只认模型目录（model_catalog_json）里出现过的 slug。走代理时客户端只需要
+// auto（或配置里的 auto_model），所以这里把目录收敛成只含这些条目；
+// 被移除的其他条目会先备份，接入前的内容可以通过备份或「还原」找回。
+func ensureCodexCatalog(opts SetupOptions, targetID string, f File) (changed, snapshotted bool, err error) {
+	old, existed, err := readForSetup(f.Path)
+	if err != nil {
+		return false, false, err
+	}
+	root := map[string]any{}
+	if strings.TrimSpace(old) != "" {
+		if err := json.Unmarshal([]byte(old), &root); err != nil {
+			return false, false, fmt.Errorf("解析 models.json 失败: %w", err)
+		}
+	}
+	models, _ := root["models"].([]any)
+	bySlug := make(map[string]map[string]any, len(models))
+	for _, m := range models {
+		obj, ok := m.(map[string]any)
+		if !ok {
+			continue
+		}
+		if slug, ok := obj["slug"].(string); ok && slug != "" {
+			bySlug[slug] = obj
+		}
+	}
+	desired := codexCatalogEntries(opts)
+	if codexCatalogMatches(models, desired) {
+		return false, false, nil
+	}
+	template := codexCatalogTemplate(models)
+
+	newModels := make([]any, 0, len(desired))
+	for _, e := range desired {
+		// 优先保留同 slug 的现有条目（通常就是 auto 的完整元数据）。
+		src := bySlug[e.Slug]
+		if src == nil {
+			src = template
+		}
+		obj := cloneJSONMap(src)
+		if obj == nil {
+			obj = map[string]any{}
+		}
+		applyCodexCatalogEntry(obj, e)
+		newModels = append(newModels, obj)
+	}
+
+	root["models"] = newModels
+	out, err := json.MarshalIndent(root, "", "  ")
+	if err != nil {
+		return false, false, err
+	}
+	out = append(out, '\n')
+	snapshotted, err = ensureSnapshot(opts, targetID, f, old, existed)
+	if err != nil {
+		return false, false, err
+	}
+	// Write 会先备份成 models.json.bak-<时间戳> 再原子写入，和配置文件行为一致。
+	if _, err := Write(f, string(out)); err != nil {
+		return false, false, fmt.Errorf("写入 models.json 失败: %w", err)
+	}
+	return true, snapshotted, nil
+}
+
+// codexCatalogMatches 判断目录是否已经只剩需要的条目且上下文一致。
+func codexCatalogMatches(models []any, desired []codexCatalogEntry) bool {
+	if len(models) != len(desired) {
+		return false
+	}
+	for i, e := range desired {
+		obj, ok := models[i].(map[string]any)
+		if !ok {
+			return false
+		}
+		if slug, _ := obj["slug"].(string); slug != e.Slug {
+			return false
+		}
+		if name, _ := obj["display_name"].(string); name != e.Slug {
+			return false
+		}
+		if desc, _ := obj["description"].(string); desc != codexCatalogDescription(e.Slug) {
+			return false
+		}
+		if e.Context > 0 && contextValue(obj["context_window"]) != e.Context {
+			return false
+		}
+	}
+	return true
+}
+
+// codexCatalogEntries 返回 Codex 目录里必须存在的 slug。
+// 代理只需要客户端用 auto 选路，其余直连模型名不是必需项。
+func codexCatalogEntries(opts SetupOptions) []codexCatalogEntry {
+	seen := make(map[string]bool, 2)
+	out := make([]codexCatalogEntry, 0, 2)
+	add := func(slug string, ctx int) {
+		slug = strings.TrimSpace(slug)
+		if slug == "" || seen[slug] {
+			return
+		}
+		seen[slug] = true
+		out = append(out, codexCatalogEntry{Slug: slug, Context: ctx})
+	}
+	add(opts.AutoModel, opts.ContextLength)
+	// auto 在代理里永远是自动路由的保留名，即使用户改了 auto_model 也可以直接写 auto。
+	add("auto", opts.ContextLength)
+	return out
+}
+
+// codexCatalogTemplate 挑一个已有条目作为新条目的元数据模板。
+// 优先选带 base_instructions 的条目，避免新模型完全没有系统提示词。
+func codexCatalogTemplate(models []any) map[string]any {
+	var first map[string]any
+	for _, m := range models {
+		obj, ok := m.(map[string]any)
+		if !ok {
+			continue
+		}
+		if first == nil {
+			first = obj
+		}
+		if s, _ := obj["base_instructions"].(string); strings.TrimSpace(s) != "" {
+			return obj
+		}
+	}
+	return first
+}
+
+// applyCodexCatalogEntry 把 slug 与上下文写入目录条目，缺失的必填字段补默认值。
+// 展示名与描述统一成中性文案，不再借用任何上游模型的名称。
+func applyCodexCatalogEntry(obj map[string]any, e codexCatalogEntry) {
+	obj["slug"] = e.Slug
+	obj["display_name"] = e.Slug
+	obj["description"] = codexCatalogDescription(e.Slug)
+	defaults := map[string]any{
+		"supported_reasoning_levels":   []any{},
+		"shell_type":                   "shell_command",
+		"visibility":                   "list",
+		"supported_in_api":             true,
+		"priority":                     1,
+		"experimental_supported_tools": []any{},
+		"base_instructions":            "",
+		"support_verbosity":            false,
+		"truncation_policy":            map[string]any{"mode": "tokens", "limit": 10000},
+		"supports_parallel_tool_calls": true,
+		"use_responses_lite":           false,
+	}
+	for k, v := range defaults {
+		if _, ok := obj[k]; !ok {
+			obj[k] = v
+		}
+	}
+	ctx := e.Context
+	if ctx > 0 {
+		obj["context_window"] = ctx
+		obj["max_context_window"] = ctx
+		return
+	}
+	if contextValue(obj["context_window"]) <= 0 {
+		obj["context_window"] = codexFallbackContextWindow
+		obj["max_context_window"] = codexFallbackContextWindow
+	}
+}
+
+// codexCatalogDescription 是 Fireneb 生成的模型条目描述。
+func codexCatalogDescription(slug string) string {
+	return brand.Name + " · " + slug
+}
+
+// contextValue 读取目录条目里的 token 数（JSON 解码后是 float64）。
+func contextValue(v any) int {
+	switch n := v.(type) {
+	case float64:
+		return int(n)
+	case int:
+		return n
+	case json.Number:
+		i, _ := n.Int64()
+		return int(i)
+	default:
+		return 0
+	}
+}
+
+// cloneJSONMap 深拷贝一个 JSON 对象，用于复制模型目录条目的元数据。
+func cloneJSONMap(src map[string]any) map[string]any {
+	if src == nil {
+		return nil
+	}
+	data, err := json.Marshal(src)
+	if err != nil {
+		return nil
+	}
+	var out map[string]any
+	if err := json.Unmarshal(data, &out); err != nil {
+		return nil
+	}
+	return out
 }
 
 // buildCodexConfig 在原有 config.toml 上补齐接入相关键，保留注释与其他厂商。
@@ -371,9 +611,7 @@ func buildCodexConfig(current, endpoint string, opts SetupOptions, modelsPath st
 		{[]string{"model_providers", CodexProviderKey, "base_url"}, strings.TrimRight(endpoint, "/") + "/v1"},
 		{[]string{"model_providers", CodexProviderKey, "wire_api"}, "responses"},
 		{[]string{"model_providers", CodexProviderKey, "experimental_bearer_token"}, brand.LocalToken},
-	}
-	if _, err := os.Stat(modelsPath); err == nil {
-		items = append(items, item{[]string{"model_catalog_json"}, modelsPath})
+		{[]string{"model_catalog_json"}, modelsPath},
 	}
 	for _, it := range items {
 		if err := confedit.SetTOMLValue(doc, it.path, it.value, "string"); err != nil {

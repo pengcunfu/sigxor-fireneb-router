@@ -26,6 +26,10 @@ const (
 	// DefaultAutoModel 是客户端选择"自动路由"时使用的模型名。
 	DefaultAutoModel = "auto"
 
+	// 上下文长度（tokens）允许范围：上限对齐 Claude Code 模型目录的 10M。
+	MinContextLength = 1024
+	MaxContextLength = 10_000_000
+
 	// DefaultStatsFileName 是调用记录文件的默认名，与配置文件同目录。
 	DefaultStatsFileName = brand.DefaultStatsFile
 )
@@ -54,6 +58,7 @@ type Provider struct {
 	Model         string               `json:"model,omitempty"`
 	OverrideModel *bool                `json:"override_model,omitempty"`
 	AuthHeader    string               `json:"auth_header,omitempty"`
+	ContextLength int                  `json:"context_length,omitempty"`
 	Protocols     map[string]*Endpoint `json:"protocols,omitempty"`
 
 	endpoints map[string]*Endpoint
@@ -73,6 +78,9 @@ type Provider struct {
 type ModelRoute struct {
 	Provider string `json:"provider"`
 	Model    string `json:"model,omitempty"`
+	// ContextLength 是客户端直连该模型时的上下文窗口（tokens）。
+	// 留空（0）继承 provider 的 context_length。
+	ContextLength int `json:"context_length,omitempty"`
 }
 
 // UnmarshalJSON 允许 models 的值写成 provider 字符串或对象。
@@ -224,6 +232,9 @@ func (c *Config) validate() error {
 		if p == nil {
 			return fmt.Errorf("配置错误: provider %q 为空", name)
 		}
+		if err := validateContextLength("providers."+name, p.ContextLength); err != nil {
+			return err
+		}
 		if err := p.normalize(name); err != nil {
 			return err
 		}
@@ -256,6 +267,9 @@ func (c *Config) validate() error {
 		}
 		if _, ok := c.Providers[r.Provider]; !ok {
 			return fmt.Errorf("配置错误: models.%s 引用了不存在的 provider %q", key, r.Provider)
+		}
+		if err := validateContextLength("models."+key, r.ContextLength); err != nil {
+			return err
 		}
 		lower := strings.ToLower(key)
 		if prev, ok := seenModels[lower]; ok {
@@ -453,6 +467,98 @@ func (c *Config) lookupModelKey(name string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// EffectiveContextLength 返回一个模型映射实际使用的上下文窗口（tokens）。
+// 映射级优先，其次厂商级；都未配置时返回 0。
+func (c *Config) EffectiveContextLength(route *ModelRoute) int {
+	if route == nil {
+		return 0
+	}
+	if route.ContextLength > 0 {
+		return route.ContextLength
+	}
+	if p := c.Providers[route.Provider]; p != nil {
+		return p.ContextLength
+	}
+	return 0
+}
+
+// ClaudeContextLength 返回一键接入 Claude Code 时应声明给客户端的上下文窗口。
+//
+// Claude Code 的 CLAUDE_CODE_MAX_CONTEXT_TOKENS 是进程级全局值，不能按模型区分，
+// 所以按接入后实际会命中的模型取值：
+//   - 配置了 default_model：用该模型（映射级优先，其次厂商级）；
+//   - 否则按时段路由：在默认厂商与所有时段厂商中取最小非零值，
+//     避免某一时段的上游窗口被高估；
+//   - 上述位置都没配时，退到所有厂商与模型映射中的最小非零值。
+func (c *Config) ClaudeContextLength() int {
+	if c.DefaultModel != "" {
+		if r, ok := c.Models[c.DefaultModel]; ok {
+			if n := c.EffectiveContextLength(r); n > 0 {
+				return n
+			}
+		}
+		// 默认模型本身没配窗口时，仍给客户端一个已配置的保守值。
+		return c.minConfiguredContextLength()
+	}
+	seen := make(map[string]bool, len(c.Windows)+1)
+	best := 0
+	consider := func(name string) {
+		if name == "" || seen[name] {
+			return
+		}
+		seen[name] = true
+		p := c.Providers[name]
+		if p == nil || p.ContextLength <= 0 {
+			return
+		}
+		if best == 0 || p.ContextLength < best {
+			best = p.ContextLength
+		}
+	}
+	consider(c.DefaultProvider)
+	for i := range c.Windows {
+		consider(c.Windows[i].Provider)
+	}
+	if best > 0 {
+		return best
+	}
+	return c.minConfiguredContextLength()
+}
+
+// minConfiguredContextLength 返回所有厂商与模型映射中已配置的最小上下文窗口。
+func (c *Config) minConfiguredContextLength() int {
+	best := 0
+	consider := func(n int) {
+		if n > 0 && (best == 0 || n < best) {
+			best = n
+		}
+	}
+	for _, p := range c.Providers {
+		if p != nil {
+			consider(p.ContextLength)
+		}
+	}
+	for _, r := range c.Models {
+		consider(c.EffectiveContextLength(r))
+	}
+	return best
+}
+
+// validateContextLength 校验上下文长度：0 表示未配置，其余按 tokens 计。
+func validateContextLength(where string, n int) error {
+	if n < 0 {
+		return fmt.Errorf("配置错误: %s.context_length 不能为负数: %d", where, n)
+	}
+	if n == 0 {
+		return nil
+	}
+	if n < MinContextLength || n > MaxContextLength {
+		return fmt.Errorf("配置错误: %s.context_length 应在 %d-%d 之间（单位 tokens）: %d",
+			where, MinContextLength, MaxContextLength, n)
+	}
+	return nil
 }
 
 // IsAutoModel 判断客户端模型名是否使用按时段自动路由。

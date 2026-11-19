@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -159,6 +160,54 @@ func TestClaudeSetupApplyAndRestore(t *testing.T) {
 	}
 }
 
+func TestClaudeSetupContextLength(t *testing.T) {
+	home := t.TempDir()
+	path := filepath.Join(home, ".claude", "settings.json")
+	writeTestFile(t, path, `{"env":{"CLAUDE_CODE_MAX_CONTEXT_TOKENS":100000}}`)
+
+	opts := setupOptions(home)
+	opts.ContextLength = 200000
+	if _, err := ApplySetup(ClaudeTarget, opts); err != nil {
+		t.Fatal(err)
+	}
+	if got := readEnvString(t, path, "CLAUDE_CODE_MAX_CONTEXT_TOKENS"); got != "200000" {
+		t.Fatalf("context tokens = %q，期望 \"200000\"", got)
+	}
+
+	// 配置里去掉上下文长度后，再次接入应清掉旧值，避免沿用过期窗口。
+	opts.ContextLength = 0
+	if _, err := ApplySetup(ClaudeTarget, opts); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var root map[string]any
+	if err := json.Unmarshal(data, &root); err != nil {
+		t.Fatal(err)
+	}
+	env, _ := root["env"].(map[string]any)
+	if _, ok := env["CLAUDE_CODE_MAX_CONTEXT_TOKENS"]; ok {
+		t.Fatal("未配置上下文长度时应删除 CLAUDE_CODE_MAX_CONTEXT_TOKENS")
+	}
+}
+
+func readEnvString(t *testing.T, path, key string) string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var root map[string]any
+	if err := json.Unmarshal(data, &root); err != nil {
+		t.Fatal(err)
+	}
+	env, _ := root["env"].(map[string]any)
+	s, _ := env[key].(string)
+	return s
+}
+
 func TestCodexSetupApplyAndRestore(t *testing.T) {
 	home := t.TempDir()
 	path := filepath.Join(home, ".codex", "config.toml")
@@ -177,6 +226,7 @@ sandbox = "unelevated"
 `
 	writeTestFile(t, path, original)
 	opts := setupOptions(home)
+	opts.ContextLength = 1048576
 
 	st, err := GetSetupStatus(CodexTarget, opts)
 	if err != nil {
@@ -225,6 +275,39 @@ sandbox = "unelevated"
 		t.Fatalf("未写入 models.json 目录：\n%s", text)
 	}
 
+	// models.json 只需要补齐 auto 的 slug，并写入上下文窗口。
+	catalog, err := os.ReadFile(modelsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cat struct {
+		Models []struct {
+			Slug          string `json:"slug"`
+			DisplayName   string `json:"display_name"`
+			Description   string `json:"description"`
+			ContextWindow int    `json:"context_window"`
+		} `json:"models"`
+	}
+	if err := json.Unmarshal(catalog, &cat); err != nil {
+		t.Fatal(err)
+	}
+	if len(cat.Models) != 1 || cat.Models[0].Slug != "auto" {
+		t.Fatalf("models.json 应只新增 auto：%+v", cat.Models)
+	}
+	if cat.Models[0].DisplayName != "auto" {
+		t.Fatalf("display_name = %q，期望 auto", cat.Models[0].DisplayName)
+	}
+	if cat.Models[0].Description != "Fireneb Router · auto" {
+		t.Fatalf("description = %q，不能借用上游模型名", cat.Models[0].Description)
+	}
+	if cat.Models[0].ContextWindow != 1048576 {
+		t.Fatalf("models.json auto 上下文 = %d，期望 1048576", cat.Models[0].ContextWindow)
+	}
+	// 覆盖前必须先备份原模型目录。
+	if backups, _ := filepath.Glob(modelsPath + ".bak-*"); len(backups) == 0 {
+		t.Fatal("models.json 修改前没有生成备份")
+	}
+
 	// 再次接入不重复保存快照。
 	res, err = ApplySetup(CodexTarget, opts)
 	if err != nil {
@@ -244,6 +327,69 @@ sandbox = "unelevated"
 	if string(restored) != original {
 		t.Fatalf("还原内容 = %q", restored)
 	}
+	restoredCatalog, err := os.ReadFile(modelsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(restoredCatalog) != `{"models": []}` {
+		t.Fatalf("models.json 未还原 = %q", restoredCatalog)
+	}
+}
+
+func TestCodexSetupPrunesCatalogToAuto(t *testing.T) {
+	home := t.TempDir()
+	cfgPath := filepath.Join(home, ".codex", "config.toml")
+	modelsPath := filepath.Join(home, ".codex", "models.json")
+	writeTestFile(t, cfgPath, "model = \"auto\"\n")
+	original := `{"models":[{"slug":"other","display_name":"Other","context_window":128000},{"slug":"auto","display_name":"auto","context_window":1048576}]}`
+	writeTestFile(t, modelsPath, original)
+
+	opts := setupOptions(home)
+	opts.ContextLength = 1048576
+	res, err := ApplySetup(CodexTarget, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.Snapshot {
+		t.Fatal("改写模型目录前应保存快照")
+	}
+	if !containsString(res.Changed, "models.json") {
+		t.Fatalf("变更列表应包含 models.json：%+v", res.Changed)
+	}
+
+	data, err := os.ReadFile(modelsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cat struct {
+		Models []struct {
+			Slug string `json:"slug"`
+		} `json:"models"`
+	}
+	if err := json.Unmarshal(data, &cat); err != nil {
+		t.Fatal(err)
+	}
+	if len(cat.Models) != 1 || cat.Models[0].Slug != "auto" {
+		t.Fatalf("目录应只剩 auto：%+v", cat.Models)
+	}
+	if backups, _ := filepath.Glob(modelsPath + ".bak-*"); len(backups) == 0 {
+		t.Fatal("models.json 改写前没有生成备份")
+	}
+
+	if _, err := RestoreSetup(CodexTarget, opts); err != nil {
+		t.Fatal(err)
+	}
+	restored, err := os.ReadFile(modelsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(restored) != original {
+		t.Fatalf("还原后 models.json = %q", restored)
+	}
+}
+
+func containsString(list []string, want string) bool {
+	return slices.Contains(list, want)
 }
 
 func TestSetupRestoreDeletesCreatedFile(t *testing.T) {

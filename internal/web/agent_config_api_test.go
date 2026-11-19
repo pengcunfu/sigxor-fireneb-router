@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"ccproxy/internal/config"
 )
 
 func TestAgentConfigAPI(t *testing.T) {
@@ -123,6 +125,157 @@ func putAgentConfig(t *testing.T, base, target, file, content string) *http.Resp
 		t.Fatal(err)
 	}
 	return res
+}
+
+func TestAgentSetupClaudeContextLength(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
+	cfgPath := filepath.Join(home, "config.json")
+	raw := `{
+  "listen": "127.0.0.1:4169",
+  "default_provider": "a",
+  "providers": {
+    "a": {
+      "api_key": "sk-a",
+      "model": "m",
+      "context_length": 200000,
+      "protocols": { "anthropic": { "base_url": "https://a.example" } }
+    }
+  },
+  "windows": []
+}`
+	if err := os.WriteFile(cfgPath, []byte(raw), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.LoadConfig(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler, err := NewHandler(filepath.Join(home, "stats.db"), WithConfig(config.NewConfigHolder(cfgPath, cfg)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(handler)
+	defer srv.Close()
+
+	res, err := http.Get(srv.URL + "/dashboard/api/agent-setup/claude")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var st struct {
+		ContextLength int `json:"context_length"`
+	}
+	if err := json.NewDecoder(res.Body).Decode(&st); err != nil {
+		res.Body.Close()
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if st.ContextLength != 200000 {
+		t.Fatalf("status.context_length = %d，期望 200000", st.ContextLength)
+	}
+
+	res, err = http.Post(srv.URL+"/dashboard/api/agent-setup/claude/apply", "application/json", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(res.Body)
+		t.Fatalf("接入状态码 = %d: %s", res.StatusCode, body)
+	}
+
+	data, err := os.ReadFile(filepath.Join(home, ".claude", "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var root struct {
+		Env map[string]string `json:"env"`
+	}
+	if err := json.Unmarshal(data, &root); err != nil {
+		t.Fatal(err)
+	}
+	if got := root.Env["CLAUDE_CODE_MAX_CONTEXT_TOKENS"]; got != "200000" {
+		t.Fatalf("CLAUDE_CODE_MAX_CONTEXT_TOKENS = %q，期望 \"200000\"", got)
+	}
+}
+
+func TestAgentSetupCodexWritesCatalogSlugs(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
+	cfgPath := filepath.Join(home, "config.json")
+	raw := `{
+  "listen": "127.0.0.1:4169",
+  "default_provider": "a",
+  "providers": {
+    "a": {
+      "api_key": "sk-a",
+      "model": "m",
+      "context_length": 1048576,
+      "protocols": { "responses": { "base_url": "https://a.example" } }
+    }
+  },
+  "models": {
+    "deepseek-flash": { "provider": "a" },
+    "minimax-m3": { "provider": "a", "context_length": 128000 }
+  },
+  "windows": []
+}`
+	if err := os.WriteFile(cfgPath, []byte(raw), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.LoadConfig(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler, err := NewHandler(filepath.Join(home, "stats.db"), WithConfig(config.NewConfigHolder(cfgPath, cfg)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(handler)
+	defer srv.Close()
+
+	res, err := http.Post(srv.URL+"/dashboard/api/agent-setup/codex/apply", "application/json", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(res.Body)
+		t.Fatalf("接入状态码 = %d: %s", res.StatusCode, body)
+	}
+
+	data, err := os.ReadFile(filepath.Join(home, ".codex", "models.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cat struct {
+		Models []struct {
+			Slug          string `json:"slug"`
+			ContextWindow int    `json:"context_window"`
+		} `json:"models"`
+	}
+	if err := json.Unmarshal(data, &cat); err != nil {
+		t.Fatal(err)
+	}
+	got := make(map[string]int, len(cat.Models))
+	for _, m := range cat.Models {
+		got[m.Slug] = m.ContextWindow
+	}
+	if len(cat.Models) != 1 || got["auto"] != 1048576 {
+		t.Errorf("models.json 应只包含 auto（1048576）：%+v", cat.Models)
+	}
+
+	tomlData, err := os.ReadFile(filepath.Join(home, ".codex", "config.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(tomlData), "model_catalog_json") {
+		t.Fatalf("config.toml 未指向 models.json：\n%s", tomlData)
+	}
 }
 
 func TestAgentSetupAPI(t *testing.T) {

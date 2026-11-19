@@ -106,6 +106,9 @@ function collect() {
   const body = JSON.parse(JSON.stringify(draft))
   body.providers ||= {}
   Object.values(body.providers).forEach((p) => {
+    if (!p) return
+    // 0 / null 表示未配置，写进配置会让启动校验把它当成显式值。
+    if (p.context_length == null || p.context_length === 0) delete p.context_length
     if (!p.protocols) return
     Object.keys(p.protocols).forEach((proto) => {
       const ep = p.protocols[proto]
@@ -120,6 +123,9 @@ function collect() {
     })
     if (p.auth_header === '') delete p.auth_header
     if (typeof p.override_model !== 'boolean') delete p.override_model
+  })
+  Object.values(body.models || {}).forEach((m) => {
+    if (m && (m.context_length == null || m.context_length === 0)) delete m.context_length
   })
   if (!body.default_model) delete body.default_model
   // 丢掉尚未填写客户端模型名的临时映射行。
