@@ -44,8 +44,9 @@ scripts\build.cmd v0.1.0
 
 | 文件 | 说明 |
 | --- | --- |
-| `fireneb-router.exe` | Wails 桌面程序：内嵌统计/设置面板，后台跑本地代理 |
-| `config.json` | 配置文件，本地已有则自动复制；没有时先运行 `dist\fireneb-router.exe gen-config` 生成 |
+| `FirenebRouter.exe` | Wails 桌面程序：内嵌统计/设置面板，后台跑本地代理 |
+| `config.json` | 配置文件，本地已有则自动复制；没有时先运行 `dist\FirenebRouter.exe gen-config` 生成 |
+| `CONFIGURATION.md` | 完整配置文档，由 `docs\` 复制到可执行文件同目录 |
 
 Claude Code / Codex 的接入不再附带独立启动脚本，直接在面板侧边栏的「Claude Code 配置」「Codex 配置」里点「一键接入」即可（见下文）。
 
@@ -61,6 +62,7 @@ fireneb-router/
 ├── cmd_*.go              CLI 子命令（stats / config / web 等）
 ├── frontend/             桌面面板（Vue 3 + Element Plus + ECharts + Vite）
 ├── build/                Wails 打包资源（图标、Windows manifest）
+├── docs/                 配置文档（构建时复制到 dist/，与可执行文件同目录）
 ├── wails.json
 ├── internal/
 │   ├── brand/            产品名与标识常量
@@ -81,7 +83,9 @@ fireneb-router/
 
 ## 配置
 
-首次运行 `dist\fireneb-router.exe gen-config` 会生成 `config.json`（已生成，直接填 key 即可）：
+完整的字段说明、选路规则、排错表见 [docs/CONFIGURATION.md](docs/CONFIGURATION.md)；构建时该文档会复制到 `dist\`，与可执行文件同目录。
+
+首次运行 `dist\FirenebRouter.exe gen-config` 会生成 `config.json`（已生成，直接填 key 即可）：
 
 ```json
 {
@@ -218,7 +222,7 @@ fireneb-router/
 
 ## 接入 Claude Code
 
-启动 Fireneb Router 并打开面板（双击 `dist\fireneb-router.exe`），在侧边栏进入「Claude Code 配置」，点「一键接入」。
+启动 Fireneb Router 并打开面板（双击 `dist\FirenebRouter.exe`），在侧边栏进入「Claude Code 配置」，点「一键接入」。
 
 接入会直接修改全局 `~/.claude/settings.json`，保留其他配置，只补齐 `env`：
 
@@ -281,8 +285,8 @@ codex -m minimax-m3
 也可以直接改配置或使用命令行：
 
 ```bat
-fireneb-router config codex set model deepseek-flash
-fireneb-router config codex set model auto
+FirenebRouter config codex set model deepseek-flash
+FirenebRouter config codex set model auto
 ```
 
 面板里同样可以编辑 `config.toml`、`models.json`；点「还原」会恢复首次接入前的快照。
@@ -290,17 +294,17 @@ fireneb-router config codex set model auto
 ## 运行、后台、托盘与开机自启
 
 ```bat
-dist\fireneb-router.exe           :: 双击即可：无黑窗、打开面板、托盘后台、最多一个实例
-dist\fireneb-router.exe run       :: 终端前台运行（保留控制台日志；已在运行则报错）
-dist\fireneb-router.exe start     :: 显式后台启动（无控制台窗口；已在运行则拒绝）
-dist\fireneb-router.exe status    :: 状态 + 当前时段 + 开机自启状态
-dist\fireneb-router.exe stop
-dist\fireneb-router.exe install   :: 开启开机自启（当前用户登录启动，无需管理员）
-dist\fireneb-router.exe uninstall :: 关闭开机自启
-dist\fireneb-router.exe stats     :: 调用统计
-dist\fireneb-router.exe config    :: Claude Code / Codex 的全局配置
-dist\fireneb-router.exe web       :: 独立统计面板
-dist\fireneb-router.exe version   :: 版本号
+dist\FirenebRouter.exe           :: 双击即可：无黑窗、打开面板、托盘后台、最多一个实例
+dist\FirenebRouter.exe run       :: 终端前台运行（保留控制台日志；已在运行则报错）
+dist\FirenebRouter.exe start     :: 显式后台启动（无控制台窗口；已在运行则拒绝）
+dist\FirenebRouter.exe status    :: 状态 + 当前时段 + 开机自启状态
+dist\FirenebRouter.exe stop
+dist\FirenebRouter.exe install   :: 开启开机自启（当前用户登录启动，无需管理员）
+dist\FirenebRouter.exe uninstall :: 关闭开机自启
+dist\FirenebRouter.exe stats     :: 调用统计
+dist\FirenebRouter.exe config    :: Claude Code / Codex 的全局配置
+dist\FirenebRouter.exe web       :: 独立统计面板
+dist\FirenebRouter.exe version   :: 版本号
 ```
 
 Windows 下双击会启动 Wails 桌面窗口（统计/设置面板）并挂托盘（无控制台黑框）；关闭窗口只是隐藏到托盘，不会停代理。再次双击若已在运行则唤起已有窗口（单实例）。`start` / 开机自启默认隐藏窗口，托盘可随时打开。浏览器仍可访问 `http://127.0.0.1:4169/dashboard/`。图标源自 `frontend/public/favicon.svg`，改完后重新生成并构建：
@@ -377,18 +381,18 @@ wails dev
 代理没跑时仍可用独立命令起 API/提示页：
 
 ```bat
-fireneb-router web                      :: 默认 127.0.0.1:4168
-fireneb-router web -addr 127.0.0.1:4170
+FirenebRouter web                      :: 默认 127.0.0.1:4168
+FirenebRouter web -addr 127.0.0.1:4170
 ```
 
 ### 终端统计
 
 ```bat
-fireneb-router stats                    :: 文本报告
-fireneb-router stats --since 24h        ;; 只看近 24 小时
-fireneb-router stats --json             ;; 输出 JSON，方便脚本处理
-fireneb-router stats --top 5            ;; 每个维度只显示前 5 项
-fireneb-router stats --clear            ;; 清空调用记录
+FirenebRouter stats                    :: 文本报告
+FirenebRouter stats --since 24h        ;; 只看近 24 小时
+FirenebRouter stats --json             ;; 输出 JSON，方便脚本处理
+FirenebRouter stats --top 5            ;; 每个维度只显示前 5 项
+FirenebRouter stats --clear            ;; 清空调用记录
 ```
 
 `--since` 支持 `2006-01-02` 和 `24h` / `7d` 两种写法。终端与面板用的是同一套聚合逻辑，数字一致。
@@ -398,18 +402,18 @@ fireneb-router stats --clear            ;; 清空调用记录
 `config` 子命令可以查看和修改 Claude Code 与 Codex 的全局配置：
 
 ```bat
-fireneb-router config claude show                             :: 打印 ~/.claude/settings.json
-fireneb-router config claude get env.ANTHROPIC_BASE_URL
-fireneb-router config claude set env.ANTHROPIC_MODEL deepseek-flash
-fireneb-router config claude unset model
-fireneb-router config claude path                              ;; 打印文件路径
+FirenebRouter config claude show                             :: 打印 ~/.claude/settings.json
+FirenebRouter config claude get env.ANTHROPIC_BASE_URL
+FirenebRouter config claude set env.ANTHROPIC_MODEL deepseek-flash
+FirenebRouter config claude unset model
+FirenebRouter config claude path                              ;; 打印文件路径
 
-fireneb-router config codex show                              :: 打印 ~/.codex/config.toml
-fireneb-router config codex get model_providers.fireneb-router.base_url
-fireneb-router config codex set model_provider fireneb-router
-fireneb-router config codex set model_providers.fireneb-router.base_url http://127.0.0.1:4169/v1
-fireneb-router config codex unset model_providers.ark
-fireneb-router config codex path
+FirenebRouter config codex show                              :: 打印 ~/.codex/config.toml
+FirenebRouter config codex get model_providers.fireneb-router.base_url
+FirenebRouter config codex set model_provider fireneb-router
+FirenebRouter config codex set model_providers.fireneb-router.base_url http://127.0.0.1:4169/v1
+FirenebRouter config codex unset model_providers.ark
+FirenebRouter config codex path
 ```
 
 键路径用点号分隔：`env.ANTHROPIC_BASE_URL`、`permissions.defaultMode`、`model_providers.fireneb-router.base_url`。
@@ -438,7 +442,7 @@ fireneb-router config codex path
 用 `--file <路径>` 可以操作别的文件，方便先在副本上试：
 
 ```bat
-fireneb-router config codex set --file D:\tmp\config.toml model_provider fireneb-router
+FirenebRouter config codex set --file D:\tmp\config.toml model_provider fireneb-router
 ```
 
 ## 使用限制
@@ -459,7 +463,7 @@ fireneb-router config codex set --file D:\tmp\config.toml model_provider fireneb
 
 ## 版本与发布
 
-版本号遵循 `vX.Y.Z`，由 git tag 驱动，构建时通过 `-ldflags -X main.version` 注入，`fireneb-router version` 可查看当前版本。
+版本号遵循 `vX.Y.Z`，由 git tag 驱动，构建时通过 `-ldflags -X main.version` 注入，`FirenebRouter version` 可查看当前版本。
 
 发布步骤：
 
@@ -476,7 +480,7 @@ git push origin v0.1.0
    - `ci.yml`：推送到 main 或提交 PR 时，在 Linux 与 Windows 上执行 `go vet` 和测试
    - `release.yml`：推送 `v*` tag 后执行测试，编译 windows/amd64、linux/amd64、darwin/amd64、darwin/arm64，创建 Release 并上传 `SHA256SUMS.txt`
 
-发布包不含 `config.json`，首次运行用 `fireneb-router gen-config` 生成配置。Claude Code / Codex 的接入在面板侧边栏里完成，不再附带独立启动脚本。
+发布包不含 `config.json`，首次运行用 `FirenebRouter gen-config` 生成配置。Claude Code / Codex 的接入在面板侧边栏里完成，不再附带独立启动脚本。
 
 ## 开发与测试
 

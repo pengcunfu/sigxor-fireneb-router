@@ -31,11 +31,11 @@ func cmdConfig(cfgPath string, args []string) error {
 
 // printConfigUsage 打印 config 子命令的用法。
 func printConfigUsage() {
-	fmt.Print(`fireneb-router config —— 查看与修改 Claude Code / Codex 的全局配置
+	fmt.Print(`FirenebRouter config —— 查看与修改 Claude Code / Codex 的全局配置
 
 用法:
-  fireneb-router config claude <动作> [参数]
-  fireneb-router config codex  <动作> [参数]
+  FirenebRouter config claude <动作> [参数]
+  FirenebRouter config codex  <动作> [参数]
 
 动作:
   show              打印配置文件全文

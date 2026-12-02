@@ -2,6 +2,8 @@
 # go build / wails build 产物
 /ccproxy.exe
 /ccproxy
+/FirenebRouter.exe
+/FirenebRouter
 /fireneb-router.exe
 /fireneb-router
 # 交叉编译 / 打包输出目录

@@ -6,7 +6,7 @@ const (
 	Name = "Fireneb Router"
 
 	// Binary 是可执行文件主名（不含扩展名）。
-	Binary = "fireneb-router"
+	Binary = "FirenebRouter"
 
 	// AutostartKey 是当前用户开机自启注册表项名。
 	AutostartKey = "FirenebRouter"

@@ -2,7 +2,7 @@
 # Keep this file ASCII-only: GNU Make 4.4.1 on Windows misreads UTF-8 comments.
 .DEFAULT_GOAL := help
 
-BINARY    := fireneb-router
+BINARY    := FirenebRouter
 DIST_DIR  := dist
 PKG       := .
 PLATFORMS := windows/amd64 linux/amd64 darwin/amd64 darwin/arm64
@@ -42,7 +42,7 @@ help:
 	@echo "Fireneb Router - available commands"
 	@echo ""
 	@echo "  make run             wails dev (hot reload desktop + frontend)"
-	@echo "  make build           build $(DIST_DIR)/$(BINARY) (Wails desktop) with config"
+	@echo "  make build           build $(DIST_DIR)/$(BINARY) (Wails desktop) with config and docs"
 	@echo "  make sync-frontend   copy internal/web/assets -> frontend/dist"
 	@echo "  make dist            cross-compile $(words $(PLATFORMS)) platforms into $(DIST_DIR)/"
 	@echo "  make clean           remove $(DIST_DIR)/ and build/bin/"
@@ -81,6 +81,8 @@ build:
 	fi; \
 	if [ -f config.json ]; then cp config.json $(DIST_DIR)/; \
 	else echo "[skip] config.json not found: run $(DIST_DIR)/$(BINARY)$$ext gen-config"; fi; \
+	if [ -d docs ]; then cp -R docs/. $(DIST_DIR)/; echo "[ok] docs -> $(DIST_DIR)/"; \
+	else echo "[skip] docs/ not found"; fi; \
 	echo "[ok] $(DIST_DIR)/"
 
 # Cross-compile matrix. Non-Windows targets are headless-capable go builds
@@ -98,6 +100,8 @@ dist:
 	    -ldflags "$$ldflags" \
 	    -o $(DIST_DIR)/$(BINARY)-$$os-$$arch$$ext $(PKG) || exit 1; \
 	done
+	@if [ -d docs ]; then cp -R docs/. $(DIST_DIR)/; echo "[ok] docs -> $(DIST_DIR)/"; \
+	else echo "[skip] docs/ not found"; fi
 	@echo "[ok] $(words $(PLATFORMS)) platforms -> $(DIST_DIR)/"
 
 clean:

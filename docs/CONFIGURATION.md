@@ -1,0 +1,618 @@
+# Fireneb Router 配置文档
+
+本文档面向部署与日常维护，说明 `config.json` 的每个字段、选路规则、协议与路径映射、日志与统计存储、客户端接入以及常见排错。示例中的 API Key 全部是占位符。
+
+> 安全提示：真实的 `config.json` 含 API Key，已被 `.gitignore` 忽略。不要把配置文件、`dist\` 目录或日志外发。
+
+---
+
+## 1. 文件与目录约定
+
+| 文件 | 默认位置 | 说明 |
+| --- | --- | --- |
+| `config.json` | 可执行文件同目录 | 主配置；可用 `-c/--config` 指定其他路径 |
+| `fireneb-router-<配置名>.pid` | 配置文件同目录 | 后台进程 pid，例如 `config.json` → `fireneb-router-config.pid` |
+| 日志 | `log_file` 指定 | 按天切分，见第 8 节 |
+| 调用统计 | `stats_file` 指定 | 默认 SQLite 数据库 `fireneb-router-stats.db` |
+| `config.json.bak` | 配置文件同目录 | 面板保存配置或切换默认模型前的滚动备份（只留一份） |
+
+配置文件里的 `log_file`、`stats_file` 如果是相对路径，**按配置文件所在目录解析**，不是按当前工作目录解析。
+
+首次部署先生成模板：
+
+```bat
+dist\FirenebRouter.exe gen-config
+```
+
+`gen-config` 不会覆盖已经存在的 `config.json`。生成后至少替换 3 个占位 Key：DeepSeek 官方 Key、火山 Ark Key（可选）、MiniMax 订阅 Key。
+
+### 1.1 一份完整示例
+
+```json
+{
+  "listen": "127.0.0.1:4169",
+  "log_file": "fireneb-router.log",
+  "stats_file": "fireneb-router-stats.db",
+  "default_provider": "deepseek",
+  "default_model": "",
+  "auto_model": "auto",
+  "models": {
+    "deepseek-flash": { "provider": "deepseek" },
+    "minimax-m3": { "provider": "minimax" }
+  },
+  "providers": {
+    "deepseek": {
+      "api_key": "sk-请替换为 DeepSeek 官方 Key",
+      "model": "deepseek-flash",
+      "override_model": true,
+      "context_length": 128000,
+      "protocols": {
+        "chat": {
+          "base_url": "https://api.deepseek.com"
+        },
+        "anthropic": {
+          "base_url": "https://api.deepseek.com/anthropic"
+        },
+        "responses": {
+          "base_url": "https://ark.cn-beijing.volces.com/api/coding/v3",
+          "api_key": "ark-请替换为火山 Ark Key",
+          "model": "deepseek-v4-1-flash-260910"
+        }
+      }
+    },
+    "minimax": {
+      "api_key": "sk-cp-请替换为 MiniMax 订阅 Key",
+      "model": "MiniMax-M3",
+      "override_model": true,
+      "context_length": 1000000,
+      "protocols": {
+        "chat": {
+          "base_url": "https://api.minimaxi.com/v1"
+        },
+        "anthropic": {
+          "base_url": "https://api.minimaxi.com/anthropic"
+        },
+        "responses": {
+          "base_url": "https://api.minimax.cn/v1"
+        }
+      }
+    }
+  },
+  "windows": [
+    { "name": "早高峰", "start": "09:00", "end": "12:00", "provider": "minimax" },
+    { "name": "晚高峰", "start": "14:00", "end": "18:00", "provider": "minimax" }
+  ]
+}
+```
+
+不需要 Codex 走 DeepSeek、也没有火山 Ark Key 时，直接删掉 `deepseek.protocols.responses`。此时 Codex 在空闲时段会收到明确的 502，而不会静默走错上游。
+
+---
+
+## 2. 顶层字段
+
+| 字段 | 类型 | 必填 | 默认值 | 说明 |
+| --- | --- | --- | --- | --- |
+| `listen` | string | 否 | `127.0.0.1:4169` | 代理监听地址。改端口只改这里；改完需重启进程 |
+| `log_file` | string | 否 | `fireneb-router.log` | 运行日志基名；相对路径按配置文件目录解析。改完需重启 |
+| `stats_file` | string | 否 | `fireneb-router-stats.db` | 调用统计存储路径；以 `.jsonl` 结尾时自动迁移到同名 `.db`。改完需重启 |
+| `default_provider` | string | **是** | 无 | 未命中任何时段时使用的 provider，必须存在于 `providers` |
+| `default_model` | string | 否 | 空 | 全局默认模型：客户端没指定可识别模型时直连它，留空则按时段路由 |
+| `auto_model` | string | 否 | `auto` | 除内置 `auto` 外的自动路由别名 |
+| `models` | object | 否 | 空 | 客户端模型名到 provider 的直连映射 |
+| `providers` | object | **是** | 无 | 至少一个 provider |
+| `windows` | array | 否 | 空 | 时段路由规则 |
+
+校验在启动和每次配置重载时执行。任何一条不满足都会拒绝配置并给出中文错误，例如：
+
+- `providers` 不能为空
+- `default_provider` 不在 `providers` 中
+- `models.<名称>` 引用了不存在的 provider
+- `default_model` 不在 `models` 中
+- 时段引用了不存在的 provider，或时间不是 `HH:MM`
+- `context_length` 超出 `1024` ~ `10000000`（0 表示未配置）
+
+---
+
+## 3. providers 与协议端点
+
+Fireneb Router 做**协议透传**，不做协议翻译。每个 provider 最多可以配置三种上游协议端点：
+
+| 协议键 | 用途 | 典型客户端 |
+| --- | --- | --- |
+| `anthropic` | Anthropic Messages | Claude Code |
+| `responses` | OpenAI Responses | Codex 0.146+ |
+| `chat` | OpenAI Chat Completions | 其他 OpenAI 兼容客户端 |
+
+### 3.1 Provider 字段
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `api_key` | string | provider 默认 Key；端点可用自己的 `api_key` 覆盖 |
+| `model` | string | provider 默认模型；端点可覆盖 |
+| `override_model` | bool | 是否用配置模型覆盖客户端传来的 `model`；端点可覆盖 |
+| `auth_header` | string | `bearer`（默认）/ `x-api-key` / `both`；端点可覆盖 |
+| `context_length` | int | 厂商上下文窗口（tokens），用于会话窗口声明，不参与请求转发 |
+| `protocols` | object | 协议端点表，键只能是 `chat` / `anthropic` / `responses` |
+
+### 3.2 端点字段
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `base_url` | string | **是** | 上游基地址，只支持 `http` / `https` |
+| `api_key` | string | 否 | 覆盖 provider 级 Key |
+| `model` | string | 否 | 覆盖 provider 级模型 |
+| `override_model` | bool | 否 | 覆盖 provider 级开关 |
+| `auth_header` | string | 否 | 覆盖 provider 级鉴权头写法 |
+
+### 3.3 回退优先级
+
+端点字段留空时依次回退：
+
+1. 端点自身的值；
+2. provider 级的值；
+3. 内置默认值（`auth_header=bearer`）。
+
+`base_url` 也遵循该顺序：端点没写时回退 provider 级 `base_url`（旧版扁平字段），两者都为空则配置校验失败。新配置建议把 `base_url` 直接写在每个协议端点里。
+
+`override_model` 的判定顺序：
+
+1. 端点显式写了 `override_model`；
+2. 否则用 provider 级；
+3. 都没写时，**端点 `model` 非空就默认 `true`**。
+
+如果最终 `override_model=true` 但模型名为空，配置校验会直接报错。
+
+### 3.4 鉴权头
+
+代理在转发前会先删除客户端带来的 `Authorization` 和 `x-api-key`，再写入当前端点的真实 Key：
+
+| `auth_header` | 实际写入 |
+| --- | --- |
+| `bearer`（默认） | `Authorization: Bearer <api_key>` |
+| `x-api-key` | `x-api-key: <api_key>` |
+| `both` | 两个都写 |
+
+所以 Claude Code / Codex 里填的 `fireneb-router-local` 只是占位，不会泄漏到上游。端点没有配置任何 Key 时不会写入鉴权头，上游通常会返回 401。
+
+### 3.5 旧版扁平配置兼容
+
+如果 provider 没有 `protocols`，但写了顶层 `base_url/api_key/model/override_model/auth_header`，加载时会自动归一化为 `protocols.chat`。新配置建议直接使用 `protocols`。
+
+### 3.6 各家端点参考
+
+| Provider | 协议 | base_url | 说明 |
+| --- | --- | --- | --- |
+| DeepSeek | `anthropic` | `https://api.deepseek.com/anthropic` | 官方 Anthropic 兼容入口 |
+| DeepSeek | `chat` | `https://api.deepseek.com` | OpenAI Chat 兼容 |
+| DeepSeek | `responses` | `https://ark.cn-beijing.volces.com/api/coding/v3` | 火山 Ark，需 Ark Key 与对应模型名 |
+| MiniMax | `anthropic` | `https://api.minimaxi.com/anthropic` | 国内区可尝试 `https://api.minimax.cn/anthropic` |
+| MiniMax | `chat` | `https://api.minimaxi.com/v1` | |
+| MiniMax | `responses` | `https://api.minimax.cn/v1` | Codex 使用 |
+
+端点与模型名会随厂商调整，请以你账号的实际控制台为准。
+
+---
+
+## 4. 客户端协议识别与路径映射
+
+### 4.1 客户端填写方式
+
+| 客户端 | 填写的 base URL | 实际请求 | 使用的端点 |
+| --- | --- | --- | --- |
+| Claude Code | `http://127.0.0.1:4169` | `/v1/messages` | `anthropic` |
+| Codex | `http://127.0.0.1:4169/v1` | `/v1/responses` | `responses` |
+| 其他 OpenAI 客户端 | `http://127.0.0.1:4169/v1` | `/v1/chat/completions` | `chat` |
+
+端口以 `listen` 为准，默认 `127.0.0.1:4169`。
+
+### 4.2 协议识别顺序
+
+1. 路径以 `/v1/messages` 或 `/messages` 开头 → `anthropic`；
+2. 路径以 `/v1/responses` 或 `/responses` 开头 → `responses`；
+3. 请求带 `anthropic-version` 或 `anthropic-beta` 头 → `anthropic`；
+4. 其余 → `chat`。
+
+某个 provider 没有配置对应协议的端点时，代理会返回 502，并在错误体里说明缺少哪个端点，不会回退到其他协议。
+
+### 4.3 路径拼接规则
+
+**Anthropic**：保留客户端完整路径，并对 `base_url` 与 `/v1` 去重。
+
+| 端点 `base_url` | 客户端路径 | 上游路径 |
+| --- | --- | --- |
+| `https://api.deepseek.com/anthropic` | `/v1/messages` | `/anthropic/v1/messages` |
+| `https://host/anthropic/v1` | `/v1/messages` | `/anthropic/v1/messages` |
+| `https://host` | `/v1/messages` | `/v1/messages` |
+| 任意 | `/messages` | 先补成 `/v1/messages` 再拼接 |
+
+**Chat / Responses**：先去掉客户端路径的 `/v1` 前缀，再拼到 `base_url` 后。
+
+| 端点 `base_url` | 客户端路径 | 上游路径 |
+| --- | --- | --- |
+| `https://api.minimaxi.com/v1` | `/v1/chat/completions` | `/v1/chat/completions` |
+| `https://api.minimax.cn/v1` | `/v1/responses` | `/v1/responses` |
+| `https://ark.cn-beijing.volces.com/api/coding/v3` | `/v1/responses` | `/api/coding/v3/responses` |
+| `https://host`（无路径） | `/v1/chat/completions` | `/v1/chat/completions` |
+
+query 参数（例如 Claude Code 的 `?beta=true`）原样保留。流式响应（SSE）会立即刷新，不做缓冲。
+
+---
+
+## 5. 选路规则
+
+### 5.1 决策表
+
+客户端请求体顶层的 `model` 参与选路：
+
+| 客户端 `model` | 配置了 `default_model` | 没配置 `default_model` |
+| --- | --- | --- |
+| `auto` / 空 / `auto_model` 别名 | 直连 `default_model` | 按时段自动路由 |
+| 命中 `models` 的名字（不区分大小写） | 直连该名字对应的 provider | 同左 |
+| 未在 `models` 中配置的名字 | 直连 `default_model`，日志提示模型未配置 | 按 `auto` 处理并日志提示 |
+
+要点：
+
+- `auto` 始终是自动路由保留名；`auto_model` 可以再指定一个别名。
+- `auto`、`auto_model` 都不能作为 `models` 的键，模型名也不能与它们同名（不区分大小写）。
+- `models` 内的键不能重名（不区分大小写）。
+- 直连模型时忽略时段；按时段路由时才看 `windows`。
+
+### 5.2 `models` 的两种写法
+
+```json
+"models": {
+  "deepseek-flash": "deepseek",
+  "deepseek-pro": { "provider": "deepseek", "model": "deepseek-pro-0901" },
+  "minimax-m3": { "provider": "minimax", "context_length": 1000000 }
+}
+```
+
+| 字段 | 说明 |
+| --- | --- |
+| `provider` | 必填，必须存在于 `providers` |
+| `model` | 可选，直连时优先用它作为上游模型名 |
+| `context_length` | 可选，客户端直连该模型时声明的窗口；留空继承 provider |
+
+### 5.3 发往上游的最终模型名
+
+**直连模型**（客户端指定或 `default_model`）按以下顺序解析：
+
+1. `models.<名称>.model`
+2. 该协议端点的 `model`
+3. 客户端原始 `model`（走 `default_model` 时用配置里的模型名，不会把 `auto` 发给上游）
+
+**按时段自动路由**：
+
+- 端点或 provider 的 `override_model=true` → 使用配置的 `model`；
+- 显式 `override_model=false` → 透传客户端 `model`；
+- 端点 `model` 为空且未开启覆盖 → 透传。
+
+模型改写只处理 JSON 请求体顶层的 `model` 字段；非 JSON 请求原样透传。
+
+### 5.4 时段 `windows`
+
+```json
+"windows": [
+  { "name": "早高峰", "start": "09:00", "end": "12:00", "provider": "minimax" },
+  { "name": "夜班",   "start": "22:00", "end": "06:00", "provider": "deepseek" }
+]
+```
+
+| 字段 | 说明 |
+| --- | --- |
+| `name` | 时段显示名，写入统计与日志；可省略 |
+| `start` / `end` | `HH:MM`，`HH` 00–24，`MM` 00–59；`24:00` 仅可写作 `24:00` |
+| `provider` | 命中时使用的 provider，必须存在 |
+
+规则：
+
+- 区间为**左闭右开** `[start, end)`，即 `09:00` 属于早高峰，`12:00` 不属于。
+- `end < start` 表示跨天，例如 `22:00`–`06:00`。
+- `start == end` 视为配置错误。
+- 多个时段重叠时，**按数组顺序取第一个命中的**。
+- 未命中任何时段时使用 `default_provider`。
+
+`FirenebRouter status` 会显示当前时段；统计里未命中记为「空闲」。
+
+### 5.5 上下文窗口 `context_length`
+
+只影响客户端侧的窗口判断，不影响代理转发：
+
+- provider 级 `context_length`：按时段自动路由时使用；
+- `models.<名称>.context_length`：客户端显式指定该模型时覆盖 provider 值；
+- 取值范围 0 或 `1024`–`10000000`，0 表示未配置；
+- Claude Code 一键接入时，`CLAUDE_CODE_MAX_CONTEXT_TOKENS` 的取值规则：
+  - 配了 `default_model`：用该模型的窗口（映射级优先，其次厂商级）；
+  - 没配 `default_model`：取 `default_provider` 与所有时段 provider 中的**最小非零值**；
+  - 都没有配置时不写入该变量，沿用 Claude Code 默认估算。
+- Codex 的 `models.json` 会同步该窗口；完全没配置时使用 200000 兜底。
+
+修改上下文长度后，重新点一次「一键接入」即可同步到客户端。
+
+---
+
+## 6. 热加载、保存与校验
+
+### 6.1 哪些改动不用重启
+
+代理每个请求都会检查 `config.json` 的修改时间，发现变化后自动重新读取：
+
+| 字段 | 是否需要重启 |
+| --- | --- |
+| `providers`、`models`、`windows`、`default_model`、`default_provider`、`auto_model` | 否，下一次请求生效 |
+| `listen` | **是** |
+| `log_file` | **是** |
+| `stats_file` | **是** |
+
+手工编辑配置文件同样会热加载。如果新配置校验失败，代理继续使用上一份可用配置，并在日志里留下读取失败信息。
+
+### 6.2 面板保存
+
+桌面面板「设置」页保存配置时：
+
+- 写入前备份为 `config.json.bak`；
+- 规范化缩进后原子写入；
+- 写入后立即校验，失败则还原旧文件并返回错误；
+- 路由相关字段立即生效；`listen / log_file / stats_file` 会在响应里标记为需要重启。
+
+面板顶部「默认模型」切换只改写 `default_model` 一个键，其余字段保持原样。写接口只接受本机回环请求，非本机请求返回 403。
+
+### 6.3 备份与恢复
+
+- `config.json.bak` 是面板保存/切换模型前的上一版配置；
+- `FirenebRouter config claude|codex` 修改客户端配置前会生成 `.bak-<时间戳>`；
+- 客户端一键接入另有快照机制，可在面板里点「还原」。
+
+---
+
+## 7. 运行模式与命令
+
+```bat
+dist\FirenebRouter.exe            :: 双击：桌面面板 + 托盘 + 本地代理（单实例）
+dist\FirenebRouter.exe run        :: 终端前台运行，保留控制台日志
+dist\FirenebRouter.exe start      :: 后台启动（无窗口）
+dist\FirenebRouter.exe stop
+dist\FirenebRouter.exe status     :: 状态、当前时段、开机自启状态
+dist\FirenebRouter.exe install    :: 开启开机自启（HKCU Run，无需管理员）
+dist\FirenebRouter.exe uninstall
+dist\FirenebRouter.exe gen-config :: 生成配置模板（不覆盖已有文件）
+dist\FirenebRouter.exe stats      :: 终端统计
+dist\FirenebRouter.exe config     :: 查看/修改 Claude Code、Codex 全局配置
+dist\FirenebRouter.exe web        :: 代理未运行时单独起统计面板
+dist\FirenebRouter.exe version
+```
+
+通用选项：
+
+```bat
+dist\FirenebRouter.exe -c D:\path\to\config.json status
+dist\FirenebRouter.exe status --config D:\path\to\config.json
+```
+
+`-c/--config` 可以放在命令前后。pid 文件按配置文件名区分，同一目录可以并存多份配置，但 `listen` 端口不能冲突。
+
+### 7.1 统计命令
+
+```bat
+FirenebRouter stats --since 24h
+FirenebRouter stats --since 2026-11-01 --top 5
+FirenebRouter stats --json
+FirenebRouter stats --clear
+FirenebRouter stats --file D:\tmp\other.db
+```
+
+`--since` 支持 `YYYY-MM-DD`、`24h`、`7d`。`--clear` 只清空调用统计，不删运行日志。
+
+### 7.2 客户端配置命令
+
+```bat
+FirenebRouter config claude show
+FirenebRouter config claude get env.ANTHROPIC_BASE_URL
+FirenebRouter config claude set env.ANTHROPIC_MODEL deepseek-flash
+FirenebRouter config claude unset model
+FirenebRouter config claude path
+
+FirenebRouter config codex show
+FirenebRouter config codex get model_providers.fireneb-router.base_url
+FirenebRouter config codex set model_provider fireneb-router
+FirenebRouter config codex set model_providers.fireneb-router.base_url http://127.0.0.1:4169/v1
+FirenebRouter config codex unset model_providers.ark
+FirenebRouter config codex path
+```
+
+键路径用点号分隔。值类型选项：
+
+| 目标 | 选项 | 含义 |
+| --- | --- | --- |
+| `claude` | 默认 | 按 JSON 字符串写入并转义 |
+| `claude` | `--json` | 值本身是 JSON 原文（数字、布尔、对象、数组） |
+| `claude` | `--raw` | 原样写入 |
+| `codex` | 默认 | 按 TOML 基本字符串写入并转义 |
+| `codex` | `--int` / `--bool` | 指定数值类型 |
+| `codex` | `--raw` | 原样写入 |
+
+不指定类型时，Codex 会沿用该键原来的类型。`--file <路径>` 可以操作副本文件，方便预演。
+
+写入采用「备份 + 临时文件 + rename」，Claude 的 JSON 保持字段顺序，Codex 的 TOML 保留注释与行序。
+
+---
+
+## 8. 日志与调用统计
+
+### 8.1 运行日志
+
+`log_file` 是日志基名，实际文件按天切分：
+
+```text
+fireneb-router.log  →  fireneb-router.2026-12-02.log
+```
+
+- 前台 `run`：同时输出到控制台和文件；
+- 后台 `start` / 开机自启 / 托盘：只写文件；
+- 跨天自动切换到新文件；
+- 日志内容包含启动信息、每个请求命中的 provider/时段/协议/上游路径、以及转发错误。
+
+### 8.2 调用统计
+
+`stats_file` 默认是 **SQLite** 数据库（`fireneb-router-stats.db`，WAL 模式）。配置若仍写成 `*.jsonl`，会自动改用同名 `.db`，并在首次打开时把旧 JSONL 一次性迁移进去（仅当新库为空时迁移）。
+
+每条转发记录包含：
+
+| 字段 | 含义 |
+| --- | --- |
+| `ts` | 请求时间 |
+| `provider` | 命中的 provider |
+| `window` | 时段名；未命中为「空闲」，直连模型为「指定模型」，走默认模型为「默认模型」 |
+| `protocol` | `anthropic` / `responses` / `chat` |
+| `model` | 实际发往上游的模型名；透传客户端模型时为空 |
+| `method` / `path` | 客户端请求方法与原始路径 |
+| `upstream` | 实际上游 URL |
+| `status` | 上游状态码；转发失败记 502；2xx/3xx 计为成功 |
+| `latency_ms` | 从收到请求到响应写完的耗时 |
+| `bytes` | 写给客户端的响应体字节数 |
+| `input_tokens` / `output_tokens` | 上游 `usage` 返回的 token 数 |
+| `cache_read_tokens` | Anthropic `cache_read_input_tokens` / OpenAI `cached_tokens` |
+| `cache_write_tokens` | Anthropic `cache_creation_input_tokens` |
+
+token 用量来自上游响应：流式响应逐条解析 SSE `data`，非流式解析整个响应体。上游不返回 `usage` 时这几个字段为 0。各家口径不同，统计不做换算：Anthropic 的 `input_tokens` 不含缓存部分，OpenAI 的 `prompt_tokens` 已包含缓存命中。
+
+---
+
+## 9. 客户端接入
+
+### 9.1 Claude Code
+
+面板侧边栏「Claude Code 配置」→「一键接入」，会修改全局 `~/.claude/settings.json`，保留其他配置，只补齐：
+
+```json
+{
+  "env": {
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:4169",
+    "ANTHROPIC_AUTH_TOKEN": "fireneb-router-local",
+    "ANTHROPIC_MODEL": "auto",
+    "ANTHROPIC_DEFAULT_HAIKU_MODEL": "auto",
+    "ANTHROPIC_DEFAULT_SONNET_MODEL": "auto",
+    "ANTHROPIC_DEFAULT_OPUS_MODEL": "auto",
+    "CLAUDE_CODE_MAX_CONTEXT_TOKENS": "128000"
+  }
+}
+```
+
+- `CLAUDE_CODE_MAX_CONTEXT_TOKENS` 仅在配置了 `context_length` 时写入；
+- 客户端带来的占位 Token 会被替换为当前 provider 的真实 Key；
+- 临时直连某个模型：`claude --model deepseek-flash`（名字必须在 `models` 中）；
+- Claude Code 对 `auto` 或自定义模型名可能打印 `[claude-code:unrecognized_model]` 警告，请求仍会正常走代理。
+
+### 9.2 Codex
+
+面板「Codex 配置」→「一键接入」，会修改 `~/.codex/config.toml`：
+
+```toml
+model = "auto"
+model_provider = "fireneb-router"
+
+[model_providers.fireneb-router]
+name = "Fireneb Router"
+base_url = "http://127.0.0.1:4169/v1"
+wire_api = "responses"
+experimental_bearer_token = "fireneb-router-local"
+```
+
+同时会把 `~/.codex/models.json` 收敛为只含一个 `auto` 条目，并让 `model_catalog_json` 指向它；`context_window` 与配置里的上下文长度同步。改写前备份为 `models.json.bak-<时间戳>`。
+
+Codex 0.146+ 只支持 Responses 协议，代理会把 `/v1/responses` 原样转发到当前 provider 的 `responses` 端点，`apply_patch` 等 custom 工具不受影响。
+
+```bat
+codex -m auto
+codex -m deepseek-flash
+codex -m minimax-m3
+```
+
+### 9.3 还原
+
+两处「还原」都会恢复首次接入前保存的快照：
+
+- Claude Code：恢复 `settings.json`；
+- Codex：恢复 `config.toml` 与 `models.json`。
+
+如果从未接入过，就没有快照可还原。
+
+---
+
+## 10. 面板 HTTP API（自动化参考）
+
+代理运行时，面板 API 挂在 `http://127.0.0.1:4169/dashboard/api/*`。写操作只接受本机回环请求。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/dashboard/api/health` | 健康检查，返回 `{"ok":true}` |
+| GET | `/dashboard/api/about` | 产品名与版本 |
+| GET | `/dashboard/api/models` | 模型列表与当前默认模型 |
+| POST | `/dashboard/api/model` | 切换默认模型，body `{"model":"minimax-m3"}` |
+| GET | `/dashboard/api/config` | 读取配置 JSON 原文 |
+| PUT | `/dashboard/api/config` | 整份覆盖配置；返回 `restart_required` |
+| GET | `/dashboard/api/stats?since=24h` | 聚合统计 |
+| GET | `/dashboard/api/calls?since=...&limit=...` | 最近调用明细 |
+| GET | `/dashboard/api/agent-setup/{target}` | 查询 Claude/Codex 接入状态 |
+| POST | `/dashboard/api/agent-setup/{target}/apply` | 一键接入 |
+| POST | `/dashboard/api/agent-setup/{target}/restore` | 还原接入前配置 |
+| GET | `/dashboard/api/autostart` | 开机自启状态 |
+| POST | `/dashboard/api/autostart` | 开关开机自启，body `{"enabled":true}` |
+
+非本机请求访问写接口会返回 403。`PUT /dashboard/api/config` 会在写入前备份，校验失败自动还原。
+
+---
+
+## 11. 常见问题与排错
+
+| 现象 | 原因 | 处理 |
+| --- | --- | --- |
+| 启动报「配置文件不存在」 | 可执行文件同目录没有 `config.json` | 运行 `FirenebRouter gen-config`，或 `-c` 指定路径 |
+| 启动报 `providers 不能为空` | 配置缺少 providers | 按第 1、3 节补齐 |
+| 启动报 `default_provider ... 不在 providers 中` | 名字拼错或大小写不一致 | provider 名区分大小写，改成完全一致 |
+| 启动报 `default_model ... 不在 models 中` | 默认模型没配置 | 先在 `models` 中加键，或清空 `default_model` |
+| 启动报「时段 ... 的 start 无效」 | 时间不是 `HH:MM` | 使用两位小时与分钟，例如 `09:00` |
+| 请求返回 502「未配置 anthropic 协议端点」 | 该 provider 没有对应协议 | 补 `protocols.anthropic`，或改用其他模型/provider |
+| 请求返回 502「upstream request failed」 | 网络、DNS、上游地址或 Key 错误 | 看日志里的上游 URL 与错误详情 |
+| 上游返回 401 | API Key 缺失或无效 | 检查 provider/端点 `api_key` 与 `auth_header` |
+| 上游模型名不对 | `override_model` 或 `models.*.model` 配置 | 按 5.3 节核对最终模型名 |
+| 改了端口不生效 | `listen` 需重启 | `FirenebRouter stop` 后重新启动 |
+| 改配置后代理还在用旧值 | 新配置校验失败，代理保留旧配置 | 看日志里的配置错误并修正 |
+| 面板切换模型返回 403 | 请求不是本机回环地址 | 从本机打开面板，或检查反向代理是否改写来源 |
+| 端口被占用 / 已有实例 | 单实例或端口冲突 | `FirenebRouter status`、`stop`，或换 `listen` 端口 |
+| 统计为空 | 没有成功转发，或 `stats_file` 路径不对 | 确认请求走的是代理端口；检查统计库路径 |
+| 旧 JSONL 数据看不到 | 已迁移到同名 `.db`，但新库非空时不会迁移 | 用 `--file` 指向旧文件单独查看，或清空新库后重试 |
+| Codex 空闲时段 502 | 没配置 DeepSeek 的 `responses` 端点 | 补端点，或让 `default_provider` 指向有 responses 的 provider |
+
+更多运行日志位于 `log_file` 对应的按天文件；统计可直接用 `FirenebRouter stats --since 1h` 查看。
+
+---
+
+## 12. 安全建议
+
+1. `config.json`、`.bak` 文件都含真实 Key，已被 `.gitignore` 忽略，不要提交或打包外发。
+2. 默认只监听 `127.0.0.1`。改成 `0.0.0.0` 会暴露无鉴权的代理端口，必须在防火墙或反向代理层补访问控制。
+3. 面板写操作只接受本机请求，但读接口（统计等）没有账号体系；不要把面板端口直接暴露到公网。
+4. 一键接入写入的 `fireneb-router-local` 只是本地占位 Token，真实 Key 始终只存在于 `config.json`。
+5. 发布包不应包含 `config.json`；首次运行用 `gen-config` 生成模板。
+
+---
+
+## 13. 构建与文档分发
+
+常用构建命令：
+
+```bat
+make build          :: 本机构建 Wails 桌面程序
+make dist           :: 交叉编译 windows/linux/darwin
+scripts\build.cmd   :: 没装 make 时的 Windows 构建脚本
+```
+
+构建会把以下内容放进 `dist\`，与可执行文件同目录：
+
+- `FirenebRouter.exe`（或平台对应二进制）
+- `config.json`（根目录存在时复制）
+- 本目录下的文档（`docs\*.md`），例如 `dist\CONFIGURATION.md`
+
+GitHub Actions 的发布包同样会把文档放在二进制旁边。分发时可以直接把整个 `dist\` 目录交给使用者；`config.json` 含 Key，发布前请自行移除或替换为模板。

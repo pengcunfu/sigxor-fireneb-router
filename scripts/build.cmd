@@ -9,7 +9,7 @@ if not defined VERSION set "VERSION=dev"
 set "COMMIT="
 for /f "delims=" %%c in ('git rev-parse --short HEAD 2^>nul') do set "COMMIT=%%c"
 
-echo [1/2] wails build -^> build\bin\fireneb-router.exe (version %VERSION%)
+echo [1/3] wails build -^> build\bin\FirenebRouter.exe (version %VERSION%)
 where wails >nul 2>&1
 if errorlevel 1 (
   echo wails CLI not found, fallback to vite + go build
@@ -18,13 +18,13 @@ if errorlevel 1 (
 
 if exist dist rmdir /s /q dist
 mkdir dist
-wails build -devtools -trimpath -ldflags "-X main.version=%VERSION% -X main.commit=%COMMIT%" -o fireneb-router.exe
+wails build -devtools -trimpath -ldflags "-X main.version=%VERSION% -X main.commit=%COMMIT%" -o FirenebRouter.exe
 if errorlevel 1 (
   echo wails build failed, fallback to vite + go build
   goto :gobuild
 )
-if exist build\bin\fireneb-router.exe (
-  copy /y build\bin\fireneb-router.exe dist\fireneb-router.exe >nul || exit /b 1
+if exist build\bin\FirenebRouter.exe (
+  copy /y build\bin\FirenebRouter.exe dist\FirenebRouter.exe >nul || exit /b 1
 ) else (
   echo wails output not found under build\bin
   goto :gobuild
@@ -39,20 +39,28 @@ call npm run build || exit /b 1
 popd
 if exist dist rmdir /s /q dist
 mkdir dist
-go build -trimpath -tags devtools -ldflags "-H windowsgui -X main.version=%VERSION% -X main.commit=%COMMIT%" -o dist\fireneb-router.exe .
+go build -trimpath -tags devtools -ldflags "-H windowsgui -X main.version=%VERSION% -X main.commit=%COMMIT%" -o dist\FirenebRouter.exe .
 if errorlevel 1 (
   echo build failed
   exit /b 1
 )
 
 :afterbuild
-echo [2/2] copy config.json
+echo [2/3] copy config.json
 if exist config.json (
   copy /y config.json dist\ >nul
   if exist build\bin\ mkdir build\bin 2>nul
   if exist build\bin\ copy /y config.json build\bin\ >nul
 ) else (
-  echo   config.json not found: run "dist\fireneb-router.exe gen-config" first
+  echo   config.json not found: run "dist\FirenebRouter.exe gen-config" first
+)
+
+echo [3/3] copy docs
+if exist docs (
+  copy /y docs\*.md dist\ >nul
+  echo   docs\*.md -^> dist\
+) else (
+  echo   docs not found, skipped
 )
 
 echo.
