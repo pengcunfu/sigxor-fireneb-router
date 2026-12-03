@@ -32,6 +32,7 @@
 # ===== 运行产物 =====
 # 日志：ccproxy.log / ccproxy.stderr.log
 *.log
+logs/
 # pid 文件：按配置文件名区分，如 ccproxy-config.pid
 *.pid
 # 调用记录：ccproxy-calls.jsonl 及其轮转备份
