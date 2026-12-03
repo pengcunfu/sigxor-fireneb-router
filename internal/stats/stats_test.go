@@ -258,3 +258,51 @@ func TestFilterSince(t *testing.T) {
 		t.Errorf("零值 since 应该不过滤")
 	}
 }
+
+// TestRecorderSubscribe 验证写入记录会通知订阅者，取消后不再通知。
+func TestRecorderSubscribe(t *testing.T) {
+	rec, err := NewStatsRecorder(filepath.Join(t.TempDir(), "calls.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rec.Close()
+
+	events, cancel := rec.Subscribe()
+	rec.Record(CallRecord{Timestamp: time.Now(), Provider: "p", Status: 200})
+	select {
+	case <-events:
+	case <-time.After(time.Second):
+		t.Fatal("写入记录后没有收到通知")
+	}
+
+	cancel()
+	// 通知是异步丢弃的，这里只验证取消后没有阻塞或 panic。
+	rec.Record(CallRecord{Timestamp: time.Now(), Provider: "p", Status: 200})
+	select {
+	case _, ok := <-events:
+		if ok {
+			t.Fatal("取消后仍收到通知")
+		}
+	case <-time.After(100 * time.Millisecond):
+	}
+}
+
+// TestAggregateBucketCacheTokens 验证分组桶也带上缓存 token，总量口径与顶层一致。
+func TestAggregateBucketCacheTokens(t *testing.T) {
+	records := []CallRecord{
+		{Timestamp: time.Now(), Provider: "p", Status: 200, InputTokens: 10, OutputTokens: 5, CacheReadTokens: 100, CacheWriteTokens: 20},
+	}
+	st := AggregateStats(records, 1)
+	if st.TotalTokens != 135 {
+		t.Errorf("总 token = %d, want 135（输入+输出+缓存读+缓存写）", st.TotalTokens)
+	}
+	if len(st.ByProvider) != 1 {
+		t.Fatalf("provider 分组数 = %d, want 1", len(st.ByProvider))
+	}
+	if got := st.ByProvider[0].TotalTokens(); got != 135 {
+		t.Errorf("分组总 token = %d, want 135", got)
+	}
+	if st.ByProvider[0].CacheReadTokens != 100 || st.ByProvider[0].CacheWriteTokens != 20 {
+		t.Errorf("分组缓存 = %d/%d, want 100/20", st.ByProvider[0].CacheReadTokens, st.ByProvider[0].CacheWriteTokens)
+	}
+}

@@ -130,7 +130,7 @@ type Config struct {
 
 const Template = `{
   "listen": "127.0.0.1:4169",
-  "log_file": "fireneb-router.log",
+  "log_file": "logs/fireneb-router.log",
   "stats_file": "fireneb-router-stats.db",
   "default_provider": "deepseek",
   "auto_model": "auto",

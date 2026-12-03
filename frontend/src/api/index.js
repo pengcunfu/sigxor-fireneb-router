@@ -32,6 +32,102 @@ export function fetchStats(params = {}) {
   return request('/stats' + (qs ? `?${qs}` : ''))
 }
 
+/**
+ * 订阅统计更新，并在推送不可用时自动回退轮询。
+ *
+ * 三种通道按优先级选择：
+ *   1. Wails 事件（桌面窗口）：内嵌窗口的 AssetServer 会缓冲 SSE 响应，只能走事件；
+ *   2. SSE（浏览器）：服务端每写入一条调用记录推一个事件；
+ *   3. 轮询：独立 `web` 命令没有运行中的 recorder，SSE 不可用，退回定时拉取。
+ *
+ * onUpdate 在连接建立后立即调用一次，之后有新数据时触发。返回的 close 会清理全部通道。
+ */
+export function watchStats(onUpdate, { pollInterval = 10000, timeout = 4000 } = {}) {
+  let closed = false
+  let es = null
+  let stopWails = null
+  let pollTimer = null
+  let ready = false
+  let readyTimer = null
+
+  const fire = () => {
+    if (!closed) onUpdate()
+  }
+
+  const startPolling = () => {
+    if (closed || pollTimer) return
+    // 回退到轮询时先立即拉一次，避免首屏空等一个轮询周期。
+    if (!ready) {
+      ready = true
+      fire()
+    }
+    pollTimer = setInterval(fire, pollInterval)
+  }
+
+  const close = () => {
+    if (closed) return
+    closed = true
+    if (typeof stopWails === 'function') stopWails()
+    else if (stopWails) window.runtime?.EventsOff?.('fireneb:stats-updated')
+    stopWails = null
+    es?.close()
+    es = null
+    if (pollTimer) clearInterval(pollTimer)
+    pollTimer = null
+    if (readyTimer) clearTimeout(readyTimer)
+  }
+
+  // 1. 桌面窗口：Wails 事件。
+  if (typeof window !== 'undefined' && window.runtime?.EventsOn) {
+    stopWails = window.runtime.EventsOn('fireneb:stats-updated', fire)
+    fire()
+    return { mode: 'wails', close }
+  }
+
+  // 2. 浏览器：SSE。连接失败或迟迟等不到 ready 时回退轮询。
+  if (typeof EventSource === 'function') {
+    try {
+      es = new EventSource('/dashboard/api/stream')
+      es.addEventListener('ready', () => {
+        ready = true
+        if (readyTimer) {
+          clearTimeout(readyTimer)
+          readyTimer = null
+        }
+        fire()
+      })
+      es.addEventListener('stats', fire)
+      es.onerror = () => {
+        // 连接建立前就失败（独立 web 模式、服务端未启用推送）：直接用轮询。
+        if (!ready) {
+          es?.close()
+          es = null
+          if (readyTimer) {
+            clearTimeout(readyTimer)
+            readyTimer = null
+          }
+          startPolling()
+        }
+        // 已建立过连接则交给 EventSource 自动重连。
+      }
+      readyTimer = setTimeout(() => {
+        if (!ready) {
+          es?.close()
+          es = null
+          startPolling()
+        }
+      }, timeout)
+      return { mode: 'sse', close }
+    } catch {
+      es = null
+    }
+  }
+
+  // 3. 兜底轮询。
+  startPolling()
+  return { mode: 'poll', close }
+}
+
 export function fetchCalls(params = {}) {
   const q = new URLSearchParams()
   Object.entries(params).forEach(([k, v]) => {

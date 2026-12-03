@@ -50,7 +50,7 @@ scripts\build.cmd v0.1.0
 
 Claude Code / Codex 的接入不再附带独立启动脚本，直接在面板侧边栏的「Claude Code 配置」「Codex 配置」里点「一键接入」即可（见下文）。
 
-首次运行会在 `config.json` 同目录生成 `fireneb-router.log`、`fireneb-router-calls.jsonl`、`fireneb-router-config.pid`，无需提前准备。
+首次运行会在 `config.json` 同目录的 `logs\` 下生成 `fireneb-router.log`，并生成 `fireneb-router-calls.jsonl`、`fireneb-router-config.pid`，无需提前准备。
 
 `dist\config.json` 是从根目录原样复制的，里面有真实 API Key，只留作本地运行，不要把这个目录外发或提交。
 
@@ -90,7 +90,7 @@ fireneb-router/
 ```json
 {
   "listen": "127.0.0.1:4169",
-  "log_file": "fireneb-router.log",
+  "log_file": "logs/fireneb-router.log",
   "stats_file": "fireneb-router-calls.jsonl",
   "default_provider": "deepseek",
   "auto_model": "auto",
@@ -341,14 +341,14 @@ pid 文件按配置文件名区分（如 `config.json` → `fireneb-router-confi
 | `status` | 上游返回的状态码（转发失败记 502） |
 | `latency_ms` | 从收到请求到响应写完的耗时 |
 | `bytes` | 写给客户端的响应体字节数 |
-| `input_tokens` | 上游返回的输入 token 数 |
+| `input_tokens` | 上游返回的输入 token 数；已扣除缓存命中 |
 | `output_tokens` | 上游返回的输出 token 数 |
 | `cache_read_tokens` | 缓存命中 token 数（Anthropic 的 `cache_read_input_tokens`、OpenAI 的 `cached_tokens`） |
 | `cache_write_tokens` | 缓存写入 token 数（Anthropic 的 `cache_creation_input_tokens`） |
 
 token 用量来自上游响应里的 `usage` 字段：流式响应按 SSE 的 `data` 逐条解析，非流式响应解析整个响应体。上游没返回 `usage` 时这几个字段就是 0。
 
-各家口径不同，统计时不做换算：Anthropic 的 `input_tokens` 不含缓存部分，缓存单独记在 `cache_read_tokens` / `cache_write_tokens`；OpenAI 的 `prompt_tokens` 已经包含缓存命中的部分。
+统计口径统一为「输入 + 输出 + 缓存读 + 缓存写」互不重叠：Anthropic 的 `input_tokens` 不含缓存；OpenAI 的 `prompt_tokens` 含缓存，解析时会扣掉缓存再落库；流式响应以 `message_delta` / `response.completed` 的终值为准，`message_start` 的估算值会被覆盖。这样不同厂商、不同协议的总量可以直接相加比较。
 
 记录文件超过 16 MB 自动轮转（`calls.jsonl` → `calls.jsonl.1`，只留一份备份）。
 
@@ -362,7 +362,8 @@ token 用量来自上游响应里的 `usage` 字段：流式响应按 SSE 的 `d
 
 面板有两个页签：
 
-- **统计**：默认每 5 秒刷新
+- **统计**：实时推送（有新的调用记录时自动刷新；「实时更新」关掉后只手动刷新）
+  - 桌面窗口走 Wails 事件推送；浏览器走 `/dashboard/api/stream` 的 SSE，连不上时自动退回轮询
   - **概览**：总调用、错误率、P50 / 平均 / P95 / 最长耗时、总 token、缓存 token、响应总量
   - **图表**：按小时分布、Token 构成、按 provider / 模型 / 协议 / 时段分布、状态码、平均耗时、失败排行等；每张图可切表格视图
   - **最近调用**：明细表；顶部可切时间范围与默认模型
@@ -451,6 +452,7 @@ FirenebRouter config codex set --file D:\tmp\config.toml model_provider fireneb-
 - Claude Code 的 `/v1/messages/count_tokens` 也会透传；如果上游不支持，会像直连时一样返回上游错误。
 - 本工具不校验客户端身份，默认只监听 `127.0.0.1`。
 - token 用量取自上游返回的 `usage` 字段。上游不返回 `usage`、或者返回结构不在识别范围内时，这部分统计为 0；统计也不含上游的计费信息。
+- 统计口径按「输入 + 输出 + 缓存读 + 缓存写」统一，Anthropic 与 OpenAI 的缓存重复部分会被扣除；流式响应以最终帧为准。
 - 运行中改 `config.json`（含 `default_model`、API Key、providers 等）会热生效；`listen` / `log_file` / `stats_file` 改完要重启代理才生效。
 
 ## 安全

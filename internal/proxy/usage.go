@@ -5,18 +5,25 @@ import (
 	"compress/gzip"
 	"encoding/json"
 	"io"
+	"strconv"
 	"strings"
 	"sync"
 )
 
-// usageBodyLimit 是非流式响应体参与 token 解析的最大字节数。
-// 超过这个大小的响应体直接放弃解析，避免把大响应整个留在内存里。
-const usageBodyLimit = 4 << 20 // 4 MB
+// usageBodyLimit 是单条响应体参与 token 解析的最大字节数（解压后）。
+// 超过这个大小的响应直接放弃解析，避免把大响应整个留在内存里。
+const usageBodyLimit = 8 << 20 // 8 MB
+
+// usageStreamLineLimit 是 SSE 单行数据的上限。正常的 usage 事件不到 1 KB，
+// 超过这个长度说明这不是 usage 帧，跳过以免异常上游把内存撑爆。
+const usageStreamLineLimit = 1 << 20 // 1 MB
 
 // TokenUsage 是一次调用的 token 用量。
 //
-// 输入与输出按各上游返回的口径统计：Anthropic 的 input_tokens 不含缓存部分，
-// 缓存命中与写入单独记在 CacheRead / CacheWrite 里。
+// 口径统一为：Input 只记「未命中缓存的输入」，CacheRead / CacheWrite 单独记。
+// Anthropic 原生就是这个口径：message_delta 的 input_tokens 是扣掉缓存后的量，
+// cache_read_input_tokens 单独给出。OpenAI 的 prompt_tokens / input_tokens 则
+// 包含缓存命中，解析时会从 Input 扣掉，避免汇总时重复计数。
 type TokenUsage struct {
 	Input      int64 `json:"input_tokens"`
 	Output     int64 `json:"output_tokens"`
@@ -24,27 +31,56 @@ type TokenUsage struct {
 	CacheWrite int64 `json:"cache_write_tokens"`
 }
 
-// Total 返回输入与输出 token 之和，不含缓存部分。
+// Total 返回一次调用的 token 总量。
+//
+// Input 已经扣掉了缓存命中，四个字段直接相加即可，不会重复计数；
+// 这也最接近上游的计费口径。
 func (u TokenUsage) Total() int64 {
-	return u.Input + u.Output
+	return u.Input + u.Output + u.CacheRead + u.CacheWrite
 }
 
-// mergeMax 按字段取较大值合并两份用量。
+// isZero 表示这次调用没有拿到任何用量。
+func (u TokenUsage) isZero() bool {
+	return u == TokenUsage{}
+}
+
+// usagePresence 记录一份 usage 里到底出现了哪些字段。
 //
-// 流式响应的用量分散在多个事件里：Anthropic 的 message_start 给输入 token，
-// message_delta 给输出 token，所以要合并而不是覆盖。
-func (u *TokenUsage) mergeMax(v TokenUsage) {
-	if v.Input > u.Input {
+// 合并时必须知道「这一帧报没报这个字段」，不能只看数值是不是 0：
+// Anthropic 的 message_delta 常常只带 output_tokens，如果拿它整体的 0 值
+// 覆盖输入，就会把 message_start 已经报过的输入抹掉。
+type usagePresence struct {
+	input      bool
+	output     bool
+	cacheRead  bool
+	cacheWrite bool
+}
+
+// merge 把一帧用量合并进累计结果。
+//
+// 流式响应的用量分散在多帧里，且不同帧口径不一样：
+//
+//   - Anthropic 的 message_start.message.usage 是估算值，input_tokens 口径也不稳定；
+//   - message_delta.usage 才是终值：input_tokens 已扣掉缓存，缓存字段单独给出。
+//
+// 所以合并规则是「按字段、后出现的为准」：
+//   - 输入/缓存：哪个字段在这帧出现就覆盖哪个字段（终值覆盖估算值）；
+//   - 输出：取最大值，兼容上游逐帧给累计值与只给终值两种写法。
+//
+// 这样既不会把 message_start 的「含缓存输入」和 message_delta 的缓存重复相加，
+// 也不会因为某一帧只报 output 而把输入清零。
+func (u *TokenUsage) merge(v TokenUsage, p usagePresence) {
+	if p.input {
 		u.Input = v.Input
 	}
-	if v.Output > u.Output {
-		u.Output = v.Output
-	}
-	if v.CacheRead > u.CacheRead {
+	if p.cacheRead {
 		u.CacheRead = v.CacheRead
 	}
-	if v.CacheWrite > u.CacheWrite {
+	if p.cacheWrite {
 		u.CacheWrite = v.CacheWrite
+	}
+	if p.output && v.Output > u.Output {
+		u.Output = v.Output
 	}
 }
 
@@ -55,13 +91,19 @@ func (u *TokenUsage) mergeMax(v TokenUsage) {
 // message.usage（Anthropic 流式的 message_start）、
 // response.usage（Responses 流式的 response.completed）。
 func extractTokenUsage(data []byte) (TokenUsage, bool) {
+	u, _, ok := extractTokenUsagePresence(data)
+	return u, ok
+}
+
+// extractTokenUsagePresence 与 extractTokenUsage 相同，同时返回哪些字段出现过。
+func extractTokenUsagePresence(data []byte) (TokenUsage, usagePresence, bool) {
 	var root map[string]json.RawMessage
 	if err := json.Unmarshal(data, &root); err != nil {
-		return TokenUsage{}, false
+		return TokenUsage{}, usagePresence{}, false
 	}
 	if raw, ok := root["usage"]; ok {
-		if u, ok := parseUsageFields(raw); ok {
-			return u, true
+		if u, p, ok := parseUsageFields(raw); ok {
+			return u, p, true
 		}
 	}
 	for _, key := range []string{"message", "response"} {
@@ -69,48 +111,45 @@ func extractTokenUsage(data []byte) (TokenUsage, bool) {
 		if !ok {
 			continue
 		}
-		if u, ok := findUsage(raw); ok {
-			return u, true
+		obj := map[string]json.RawMessage{}
+		if err := json.Unmarshal(raw, &obj); err != nil {
+			continue
+		}
+		usage, ok := obj["usage"]
+		if !ok {
+			continue
+		}
+		if u, p, ok := parseUsageFields(usage); ok {
+			return u, p, true
 		}
 	}
-	return TokenUsage{}, false
-}
-
-// findUsage 从一个 JSON 对象里找 usage 子对象并解析。
-func findUsage(raw json.RawMessage) (TokenUsage, bool) {
-	var obj map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &obj); err != nil {
-		return TokenUsage{}, false
-	}
-	usage, ok := obj["usage"]
-	if !ok {
-		return TokenUsage{}, false
-	}
-	return parseUsageFields(usage)
+	return TokenUsage{}, usagePresence{}, false
 }
 
 // parseUsageFields 解析 usage 对象里的 token 字段，兼容不同协议的叫法。
-func parseUsageFields(raw json.RawMessage) (TokenUsage, bool) {
+//
+// 统一口径：Input 只记「未命中缓存的输入」，缓存单独记。
+//   - Anthropic：input_tokens 本身不含缓存，缓存字段单独上报，不用扣；
+//   - OpenAI Chat：prompt_tokens 含缓存，缓存命中在 prompt_tokens_details.cached_tokens；
+//   - OpenAI Responses：input_tokens 含缓存，缓存命中在 input_tokens_details.cached_tokens。
+//
+// 返回的 TokenUsage 已统一成「互不重叠」的口径，presence 标记字段是否出现过。
+func parseUsageFields(raw json.RawMessage) (TokenUsage, usagePresence, bool) {
 	var obj map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &obj); err != nil {
-		return TokenUsage{}, false
+		return TokenUsage{}, usagePresence{}, false
 	}
 
 	var u TokenUsage
-	found := false
+	var p usagePresence
 	read := func(keys ...string) (int64, bool) {
 		for _, k := range keys {
 			v, ok := obj[k]
 			if !ok {
 				continue
 			}
-			var n int64
-			if err := json.Unmarshal(v, &n); err == nil {
+			if n, ok := parseInt64(v); ok {
 				return n, true
-			}
-			var f float64
-			if err := json.Unmarshal(v, &f); err == nil {
-				return int64(f), true
 			}
 		}
 		return 0, false
@@ -118,41 +157,114 @@ func parseUsageFields(raw json.RawMessage) (TokenUsage, bool) {
 
 	if n, ok := read("input_tokens", "prompt_tokens"); ok {
 		u.Input = n
-		found = true
+		p.input = true
 	}
 	if n, ok := read("output_tokens", "completion_tokens"); ok {
 		u.Output = n
-		found = true
+		p.output = true
 	}
 	if n, ok := read("cache_read_input_tokens", "cache_read_tokens", "cached_tokens"); ok {
 		u.CacheRead = n
-		found = true
+		p.cacheRead = true
 	}
 	if n, ok := read("cache_creation_input_tokens", "cache_write_tokens"); ok {
 		u.CacheWrite = n
-		found = true
+		p.cacheWrite = true
+	} else if n, ok := cacheCreationTotal(obj); ok {
+		// 新版 Anthropic 与部分中转把缓存写入拆成多个字段。
+		u.CacheWrite = n
+		p.cacheWrite = true
 	}
 
-	// OpenAI 把缓存命中放在 prompt_tokens_details.cached_tokens 里。
-	if details, ok := obj["prompt_tokens_details"]; ok {
+	// OpenAI 口径的输入是否已经包含缓存命中：prompt_tokens（Chat）与
+	// input_tokens_details（Responses）都表示「缓存是输入的一部分」。
+	cacheInInput := false
+	if _, ok := obj["prompt_tokens"]; ok {
+		cacheInInput = true
+	}
+	if _, ok := obj["input_tokens_details"]; ok {
+		cacheInInput = true
+	}
+
+	// OpenAI 把缓存命中放在明细对象里，两种协议的位置不同。
+	for _, key := range []string{"prompt_tokens_details", "input_tokens_details"} {
+		details, ok := obj[key]
+		if !ok {
+			continue
+		}
 		var d struct {
 			CachedTokens int64 `json:"cached_tokens"`
 		}
 		if err := json.Unmarshal(details, &d); err == nil && d.CachedTokens > 0 {
 			u.CacheRead = d.CachedTokens
-			found = true
+			cacheInInput = true
+			p.cacheRead = true
 		}
 	}
-	return u, found
+
+	// 只在上游明确按「含缓存」上报时扣减；扣不动（数据异常）就保持原样。
+	if cacheInInput && u.CacheRead > 0 && u.CacheRead <= u.Input {
+		u.Input -= u.CacheRead
+	}
+	return u, p, p.input || p.output || p.cacheRead || p.cacheWrite
+}
+
+// cacheCreationTotal 汇总各种缓存写入字段。
+//
+// Anthropic 新版可能把 cache_creation_input_tokens 拆成 ephemeral_5m / 1h 明细；
+// 部分中转则直接给 claude_cache_creation_5_m_tokens 这类平铺字段。
+func cacheCreationTotal(obj map[string]json.RawMessage) (int64, bool) {
+	var total int64
+	found := false
+	if raw, ok := obj["cache_creation"]; ok {
+		var d struct {
+			Ephemeral5m int64 `json:"ephemeral_5m_input_tokens"`
+			Ephemeral1h int64 `json:"ephemeral_1h_input_tokens"`
+		}
+		if err := json.Unmarshal(raw, &d); err == nil {
+			total += d.Ephemeral5m + d.Ephemeral1h
+			found = found || d.Ephemeral5m > 0 || d.Ephemeral1h > 0
+		}
+	}
+	for _, key := range []string{"claude_cache_creation_5_m_tokens", "claude_cache_creation_1_h_tokens"} {
+		if raw, ok := obj[key]; ok {
+			if n, ok := parseInt64(raw); ok && n > 0 {
+				total += n
+				found = true
+			}
+		}
+	}
+	return total, found
+}
+
+// parseInt64 解析数字字段兼容整数与浮点，也容忍字符串形式的数字。
+func parseInt64(raw json.RawMessage) (int64, bool) {
+	var n int64
+	if err := json.Unmarshal(raw, &n); err == nil {
+		return n, true
+	}
+	var f float64
+	if err := json.Unmarshal(raw, &f); err == nil {
+		return int64(f), true
+	}
+	var s string
+	if err := json.Unmarshal(raw, &s); err == nil {
+		if v, err := strconv.ParseInt(strings.TrimSpace(s), 10, 64); err == nil {
+			return v, true
+		}
+	}
+	return 0, false
 }
 
 // usageScanner 边转发边从响应体里提取 token 用量。
 //
 // 流式响应按 SSE 的 data 行逐条解析；非流式响应先攒下响应体，结束时整体解析。
+// 上游若以 gzip 压缩返回，会先攒下压缩字节，结束时统一解压再解析。
 type usageScanner struct {
 	mu   sync.Mutex
 	kind usageKind
 	gzip bool
+	// body 保存非流式响应体，或压缩响应的原始字节。
 	body bytes.Buffer
 	line bytes.Buffer
 	use  TokenUsage
@@ -172,6 +284,10 @@ const (
 )
 
 // begin 记录响应头信息，决定后续怎么解析。重复调用只生效一次。
+//
+// 代理透传时客户端一般会发 Accept-Encoding: gzip，上游可能压缩 SSE。
+// 压缩的流式响应无法逐行解析，但也不能当成普通响应体整体解析，
+// 因此 gzip 时一律先攒字节，结束时解压再处理。
 func (s *usageScanner) begin(contentType, contentEncoding string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -196,22 +312,32 @@ func (s *usageScanner) feed(chunk []byte) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.kind != usageStream {
+	if s.gzip {
+		// 压缩响应一律攒到结束再解压；能完整解压才能拿到 usage。
 		if s.body.Len() < usageBodyLimit {
 			s.body.Write(chunk)
 		}
 		return
 	}
-	s.line.Write(chunk)
-	for {
-		text := s.line.String()
-		head, rest, ok := strings.Cut(text, "\n")
-		if !ok {
-			return
+	if s.kind == usageStream {
+		s.line.Write(chunk)
+		for {
+			text := s.line.String()
+			head, rest, ok := strings.Cut(text, "\n")
+			if !ok {
+				// 单行过长且没有换行：多半不是 usage 帧，丢掉避免内存无限增长。
+				if s.line.Len() > usageStreamLineLimit {
+					s.line.Reset()
+				}
+				return
+			}
+			s.line.Reset()
+			s.line.WriteString(rest)
+			s.parseStreamLine(strings.TrimRight(head, "\r"))
 		}
-		s.line.Reset()
-		s.line.WriteString(rest)
-		s.parseStreamLine(strings.TrimRight(head, "\r"))
+	}
+	if s.body.Len() < usageBodyLimit {
+		s.body.Write(chunk)
 	}
 }
 
@@ -225,8 +351,8 @@ func (s *usageScanner) parseStreamLine(line string) {
 	if payload == "" || payload == "[DONE]" {
 		return
 	}
-	if u, ok := extractTokenUsage([]byte(payload)); ok {
-		s.use.mergeMax(u)
+	if u, p, ok := extractTokenUsagePresence([]byte(payload)); ok {
+		s.use.merge(u, p)
 	}
 }
 
@@ -238,7 +364,8 @@ func (s *usageScanner) finish() TokenUsage {
 		return s.use
 	}
 	s.done = true
-	if s.kind != usageBody || s.body.Len() == 0 {
+
+	if s.body.Len() == 0 && s.line.Len() == 0 {
 		return s.use
 	}
 	data := s.body.Bytes()
@@ -254,8 +381,26 @@ func (s *usageScanner) finish() TokenUsage {
 		}
 		data = out
 	}
-	if u, ok := extractTokenUsage(data); ok {
-		s.use.mergeMax(u)
+
+	switch s.kind {
+	case usageStream:
+		// 有些上游的最后一帧没有换行结尾，把残余缓冲也解析掉。
+		text := string(data) + "\n" + s.line.String()
+		for line := range strings.SplitSeq(text, "\n") {
+			s.parseStreamLine(strings.TrimRight(line, "\r"))
+		}
+	case usageBody:
+		if u, p, ok := extractTokenUsagePresence(data); ok {
+			s.use.merge(u, p)
+			return s.use
+		}
+		// 有些上游流式返回却不带 text/event-stream，响应体被当成普通 body 攒下来。
+		// 整体 JSON 解析失败时按 SSE 行再扫一遍，避免这类上游的用量直接丢失。
+		if bytes.Contains(data, []byte("data:")) {
+			for line := range strings.SplitSeq(string(data), "\n") {
+				s.parseStreamLine(strings.TrimRight(line, "\r"))
+			}
+		}
 	}
 	return s.use
 }

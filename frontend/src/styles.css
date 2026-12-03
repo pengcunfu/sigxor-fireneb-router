@@ -682,6 +682,11 @@ body,
   color: var(--fn-text);
 }
 
+.call-token-cache {
+  color: var(--fn-muted);
+  font-size: 11px;
+}
+
 .call-sep {
   margin: 0 4px;
   color: var(--fn-muted);

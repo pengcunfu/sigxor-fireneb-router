@@ -66,7 +66,7 @@ export function hourOption(buckets) {
           tipKey('失败', fmtInt(b.failed), PAL.critical) +
           tipRow('成功', fmtInt(b.ok)) +
           tipRow('平均耗时', fmtMs(b.avg_latency_ms)) +
-          tipRow('token', fmtTokens((b.input_tokens ?? 0) + (b.output_tokens ?? 0)))
+          tipRow('token', fmtTokens((b.input_tokens ?? 0) + (b.output_tokens ?? 0) + (b.cache_read_tokens ?? 0) + (b.cache_write_tokens ?? 0)))
         )
       },
     },

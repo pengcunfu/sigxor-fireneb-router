@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
-import { fetchCalls } from '../api'
+import { fetchCalls, watchStats } from '../api'
 import InlineSelect from '../components/InlineSelect.vue'
 import { fmtBytes, fmtInt, fmtMsShort, fmtTime } from '../utils/format'
 
@@ -16,7 +16,9 @@ const range = ref('24h')
 const customDay = ref('')
 const autoRefresh = ref(true)
 const limit = ref(100)
-let timer = null
+let stopWatch = null
+let reloading = false
+let queued = false
 
 const rows = computed(() =>
   (calls.value || []).map((c) => ({
@@ -29,12 +31,19 @@ const rows = computed(() =>
     bytesLabel: fmtBytes(c.bytes),
     tokenIn: fmtInt(c.input_tokens),
     tokenOut: fmtInt(c.output_tokens),
+    tokenCache: fmtInt((c.cache_read_tokens ?? 0) + (c.cache_write_tokens ?? 0)),
+    hasCache: (c.cache_read_tokens ?? 0) + (c.cache_write_tokens ?? 0) > 0,
     ok: c.status >= 200 && c.status < 400,
   })),
 )
 
 async function load() {
-  loading.value = true
+  if (reloading) {
+    queued = true
+    return
+  }
+  reloading = true
+  loading.value = calls.value.length === 0
   try {
     const params = { limit: limit.value }
     if (range.value === 'custom') {
@@ -47,19 +56,24 @@ async function load() {
   } catch (e) {
     ElMessage.error('加载调用记录失败：' + e.message)
   } finally {
+    reloading = false
     loading.value = false
+    if (queued) {
+      queued = false
+      load()
+    }
   }
 }
 
-function schedule() {
-  if (timer) clearInterval(timer)
-  timer = null
-  if (props.active && autoRefresh.value) {
-    timer = setInterval(load, 5000)
-  }
+function startWatch() {
+  stopWatch?.()
+  stopWatch = null
+  if (!props.active || !autoRefresh.value) return
+  // watchStats 内部会在推送不可用时自动回退轮询。
+  stopWatch = watchStats(load).close
 }
 
-watch([() => props.active, autoRefresh], schedule)
+watch([() => props.active, autoRefresh], startWatch)
 watch([range, limit], () => {
   if (range.value !== 'custom') load()
 })
@@ -68,11 +82,13 @@ watch(customDay, () => {
 })
 
 onMounted(() => {
-  load()
-  schedule()
+  // startWatch 建立连接后会立即触发一次 load，这里不再重复请求。
+  startWatch()
+  if (!autoRefresh.value) load()
 })
 onUnmounted(() => {
-  if (timer) clearInterval(timer)
+  stopWatch?.()
+  stopWatch = null
 })
 </script>
 
@@ -111,7 +127,7 @@ onUnmounted(() => {
           { label: '500 条', value: 500 },
         ]"
       />
-      <el-switch v-model="autoRefresh" size="small" inline-prompt active-text="自动" inactive-text="手动" />
+      <el-switch v-model="autoRefresh" size="small" inline-prompt active-text="实时" inactive-text="手动" />
       <el-button size="small" @click="load">刷新</el-button>
       <span class="muted">{{ rows.length }} 条</span>
     </div>
@@ -147,7 +163,10 @@ onUnmounted(() => {
             <span class="call-val" :title="row.upstreamLabel">{{ row.upstreamLabel }}</span>
             <span class="call-sep">·</span>
             <span class="call-label">Token</span>
-            <span class="call-val">{{ row.tokenIn }}/{{ row.tokenOut }}</span>
+            <span class="call-val">
+              {{ row.tokenIn }}/{{ row.tokenOut }}
+              <span v-if="row.hasCache" class="call-token-cache">· 缓存 {{ row.tokenCache }}</span>
+            </span>
           </p>
         </article>
       </div>

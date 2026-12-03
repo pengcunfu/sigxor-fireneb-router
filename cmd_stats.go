@@ -106,7 +106,7 @@ func printStatsText(path string, st stats.Stats) {
 		formatDuration(st.P95LatencyMS),
 		formatDuration(st.MaxLatencyMS))
 	fmt.Printf("响应总量 %s\n", formatBytes(st.TotalBytes))
-	fmt.Printf("token 用量  输入 %s  输出 %s  合计 %s\n",
+	fmt.Printf("token 用量  输入 %s  输出 %s  合计 %s（含缓存）\n",
 		formatTokens(st.InputTokens), formatTokens(st.OutputTokens), formatTokens(st.TotalTokens))
 	if st.CacheReadTokens > 0 || st.CacheWriteTokens > 0 {
 		fmt.Printf("缓存 token  读 %s  写 %s\n",

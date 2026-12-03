@@ -19,7 +19,7 @@ function bucketRows(buckets, total) {
     ok: fmtInt(b.ok),
     failed: fmtInt(b.failed),
     latency: fmtMs(b.avg_latency_ms),
-    tokens: fmtInt((b.input_tokens ?? 0) + (b.output_tokens ?? 0)),
+    tokens: fmtInt((b.input_tokens ?? 0) + (b.output_tokens ?? 0) + (b.cache_read_tokens ?? 0) + (b.cache_write_tokens ?? 0)),
   }))
 }
 
@@ -44,7 +44,7 @@ const providerOpt = computed(() =>
       tipRow('成功', ti(b.ok)) +
       tipRow('失败', ti(b.failed)) +
       tipRow('平均耗时', tm(b.avg_latency_ms)) +
-      tipRow('token', tt((b.input_tokens ?? 0) + (b.output_tokens ?? 0))),
+      tipRow('token', tt((b.input_tokens ?? 0) + (b.output_tokens ?? 0) + (b.cache_read_tokens ?? 0) + (b.cache_write_tokens ?? 0))),
   }),
 )
 const modelOpt = computed(() =>
@@ -56,7 +56,7 @@ const modelOpt = computed(() =>
       tipRow('成功', ti(b.ok)) +
       tipRow('失败', ti(b.failed)) +
       tipRow('平均耗时', tm(b.avg_latency_ms)) +
-      tipRow('token', tt((b.input_tokens ?? 0) + (b.output_tokens ?? 0))),
+      tipRow('token', tt((b.input_tokens ?? 0) + (b.output_tokens ?? 0) + (b.cache_read_tokens ?? 0) + (b.cache_write_tokens ?? 0))),
   }),
 )
 const protocolOpt = computed(() =>
@@ -105,11 +105,11 @@ const modelTokenOpt = computed(() =>
   distOption(props.stats?.by_model || [], {
     color: PAL.s3,
     emphasisColor: lighten(PAL.s3, 0.16),
-    getValue: (b) => (b.input_tokens ?? 0) + (b.output_tokens ?? 0),
+    getValue: (b) => (b.input_tokens ?? 0) + (b.output_tokens ?? 0) + (b.cache_read_tokens ?? 0) + (b.cache_write_tokens ?? 0),
     seriesName: 'token',
     labelFormatter: (p) => fmtTokens(p.value),
     tipRows: (b) =>
-      tipRow('token', tt((b.input_tokens ?? 0) + (b.output_tokens ?? 0))) +
+      tipRow('token', tt((b.input_tokens ?? 0) + (b.output_tokens ?? 0) + (b.cache_read_tokens ?? 0) + (b.cache_write_tokens ?? 0))) +
       tipRow('调用次数', ti(b.count)) +
       tipRow('输入', tt(b.input_tokens)) +
       tipRow('输出', tt(b.output_tokens)),
@@ -181,7 +181,7 @@ const tokenTable = computed(() => {
       ]"
       :table-data="(stats?.by_model || []).map((b) => ({
         name: b.name,
-        tokens: fmtInt((b.input_tokens ?? 0) + (b.output_tokens ?? 0)),
+        tokens: fmtInt((b.input_tokens ?? 0) + (b.output_tokens ?? 0) + (b.cache_read_tokens ?? 0) + (b.cache_write_tokens ?? 0)),
         count: fmtInt(b.count),
       }))"
     />

@@ -39,7 +39,7 @@ const tiles = computed(() => {
 <template>
   <div class="kpi-panel">
     <section class="kpi-panel-token">
-      <div class="label">消耗 Token<span class="kpi-hero-hint">输入 + 输出</span></div>
+      <div class="label">消耗 Token<span class="kpi-hero-hint">输入 + 输出 + 缓存</span></div>
       <div class="value">{{ stats ? fmtInt(stats.total_tokens) : '—' }}</div>
       <div v-if="stats" class="kpi-token-parts">
         <span><em>输入</em>{{ fmtInt(stats.input_tokens) }}</span>

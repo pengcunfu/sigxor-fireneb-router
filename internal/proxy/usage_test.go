@@ -1,6 +1,8 @@
 package proxy
 
 import (
+	"bytes"
+	"compress/gzip"
 	"fmt"
 	"io"
 	"net/http"
@@ -43,8 +45,24 @@ func TestExtractTokenUsage(t *testing.T) {
 		},
 		{
 			name: "缓存命中放在明细里",
+			// OpenAI 的 prompt_tokens 含缓存命中，统计时从输入扣掉，避免和缓存重复计数。
 			body: `{"usage":{"prompt_tokens":100,"completion_tokens":5,"prompt_tokens_details":{"cached_tokens":64}}}`,
-			want: TokenUsage{Input: 100, Output: 5, CacheRead: 64},
+			want: TokenUsage{Input: 36, Output: 5, CacheRead: 64},
+		},
+		{
+			name: "Responses 缓存明细",
+			body: `{"usage":{"input_tokens":100,"output_tokens":7,"input_tokens_details":{"cached_tokens":40}}}`,
+			want: TokenUsage{Input: 60, Output: 7, CacheRead: 40},
+		},
+		{
+			name: "Anthropic 新版缓存写入明细",
+			body: `{"usage":{"input_tokens":20,"output_tokens":3,"cache_read_input_tokens":10,"cache_creation":{"ephemeral_5m_input_tokens":6,"ephemeral_1h_input_tokens":4}}}`,
+			want: TokenUsage{Input: 20, Output: 3, CacheRead: 10, CacheWrite: 10},
+		},
+		{
+			name: "中转平铺的缓存写入字段",
+			body: `{"usage":{"input_tokens":20,"output_tokens":3,"claude_cache_creation_5_m_tokens":8}}`,
+			want: TokenUsage{Input: 20, Output: 3, CacheWrite: 8},
 		},
 		{
 			name: "没有用量",
@@ -78,6 +96,60 @@ func TestUsageScannerStream(t *testing.T) {
 	want := TokenUsage{Input: 100, Output: 256}
 	if got != want {
 		t.Errorf("流式用量 = %+v, want %+v", got, want)
+	}
+}
+
+// TestUsageScannerAnthropicFinalFrameWins 复现真实上游的行为：
+//
+// message_start 报 input_tokens=10702（含缓存的总输入），
+// message_delta 报 input_tokens=104 + cache_read_input_tokens=7936（未命中 + 缓存）。
+// 计费口径是 104+7936+8=8048；旧实现按字段取最大，会得到 10702+7936+8=18646。
+func TestUsageScannerAnthropicFinalFrameWins(t *testing.T) {
+	var s usageScanner
+	s.begin("text/event-stream", "")
+	s.feed([]byte(`data: {"type":"message_start","message":{"usage":{"input_tokens":10702,"output_tokens":0,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}}}` + "\n\n"))
+	s.feed([]byte(`data: {"type":"message_delta","usage":{"input_tokens":104,"output_tokens":8,"cache_read_input_tokens":7936,"cache_creation_input_tokens":0}}` + "\n\n"))
+
+	got := s.finish()
+	want := TokenUsage{Input: 104, Output: 8, CacheRead: 7936}
+	if got != want {
+		t.Fatalf("用量 = %+v, want %+v（总量 %d，want %d）", got, want, got.Total(), want.Total())
+	}
+	if got.Total() != 8048 {
+		t.Errorf("总量 = %d, want 8048（与上游计费口径一致）", got.Total())
+	}
+}
+
+// TestUsageScannerDeltaOnlyOutput 验证只带 output 的中间帧不会把输入清零。
+func TestUsageScannerDeltaOnlyOutput(t *testing.T) {
+	var s usageScanner
+	s.begin("text/event-stream", "")
+	s.feed([]byte(`data: {"message":{"usage":{"input_tokens":500,"cache_read_input_tokens":100}}}` + "\n\n"))
+	s.feed([]byte(`data: {"usage":{"output_tokens":42}}` + "\n\n"))
+
+	got := s.finish()
+	want := TokenUsage{Input: 500, Output: 42, CacheRead: 100}
+	if got != want {
+		t.Errorf("用量 = %+v, want %+v", got, want)
+	}
+}
+
+// TestUsageScannerGzipStream 验证 gzip 压缩的 SSE 也能解析出用量。
+func TestUsageScannerGzipStream(t *testing.T) {
+	payload := `data: {"type":"message_start","message":{"usage":{"input_tokens":10702,"output_tokens":0}}}` + "\n\n" +
+		`data: {"type":"message_delta","usage":{"input_tokens":104,"output_tokens":8,"cache_read_input_tokens":7936}}` + "\n\n"
+	var buf bytes.Buffer
+	zw := gzip.NewWriter(&buf)
+	_, _ = zw.Write([]byte(payload))
+	_ = zw.Close()
+
+	var s usageScanner
+	s.begin("text/event-stream", "gzip")
+	s.feed(buf.Bytes())
+	got := s.finish()
+	want := TokenUsage{Input: 104, Output: 8, CacheRead: 7936}
+	if got != want {
+		t.Errorf("gzip 流用量 = %+v, want %+v", got, want)
 	}
 }
 

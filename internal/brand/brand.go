@@ -24,7 +24,7 @@ const (
 	LegacyPIDPrefix = "ccproxy"
 
 	// DefaultLogFile / DefaultStatsFile 是新配置模板里的默认相对路径。
-	DefaultLogFile   = "fireneb-router.log"
+	DefaultLogFile   = "logs/fireneb-router.log"
 	DefaultStatsFile = "fireneb-router-stats.db"
 
 	// CodexProvider 是 Codex 启动器里的 model_provider 名。

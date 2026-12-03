@@ -23,7 +23,8 @@ import (
 
 // App 是 Wails 应用：托管本地代理、统计面板与托盘。
 type App struct {
-	ctx context.Context
+	ctxMu sync.RWMutex
+	ctx   context.Context
 
 	cfgPath     string
 	startHidden bool
@@ -54,9 +55,68 @@ func NewApp(cfgPath string, startHidden, showOnReady bool) *App {
 
 const eventShowPanel = "fireneb:show-panel"
 
+// eventStatsUpdated 在统计库有新记录时抛给前端，前端收到后重新拉取数据。
+const eventStatsUpdated = "fireneb:stats-updated"
+
+// watchStats 订阅统计写入，把「数据已更新」事件节流后推给桌面窗口。
+//
+// 事件本身不带数据：前端拿到后按自己当前的筛选条件重新请求 /dashboard/api/stats，
+// 这样推送与查询参数解耦，也不必把聚合结果序列化一遍。
+func (a *App) watchStats(rec *stats.StatsRecorder) {
+	if rec == nil {
+		return
+	}
+	events, cancel := rec.Subscribe()
+	go func() {
+		defer cancel()
+		// 节流而不是去抖：首次写入后 300ms 推一次，期间再来的写入合并到下一次。
+		// 用去抖的话持续流量下事件会一直被推迟，面板反而收不到更新。
+		const interval = 300 * time.Millisecond
+		var pending <-chan time.Time
+		for {
+			select {
+			case _, ok := <-events:
+				if !ok {
+					return
+				}
+				if pending == nil {
+					pending = time.After(interval)
+				}
+			case <-pending:
+				pending = nil
+				a.emitStatsUpdated()
+			}
+		}
+	}()
+}
+
+// emitStatsUpdated 把更新事件发给前端。未就绪时静默忽略。
+func (a *App) emitStatsUpdated() {
+	ctx := a.getCtx()
+	if ctx == nil {
+		return
+	}
+	runtime.EventsEmit(ctx, eventStatsUpdated)
+}
+
+// setCtx 记录 Wails 上下文。startup / domReady 在 Wails 线程回调，
+// 而推送 goroutine 会并发读取，所以统一加锁。
+func (a *App) setCtx(ctx context.Context) {
+	a.ctxMu.Lock()
+	a.ctx = ctx
+	a.ctxMu.Unlock()
+}
+
+// getCtx 返回 Wails 上下文，可能为 nil（尚未启动或已退出）。
+func (a *App) getCtx() context.Context {
+	a.ctxMu.RLock()
+	defer a.ctxMu.RUnlock()
+	return a.ctx
+}
+
 // startup 在 Wails 启动时拉起代理与托盘。
 func (a *App) startup(ctx context.Context) {
-	a.ctx = ctx
+	a.setCtx(ctx)
 	// 托盘 / 任务栏二次启动都在别的线程回调里，统一抛事件到主循环再显窗。
 	runtime.EventsOn(ctx, eventShowPanel, func(_ ...interface{}) {
 		a.showPanelNow()
@@ -79,7 +139,7 @@ func (a *App) startup(ctx context.Context) {
 
 // domReady 页面就绪后再亮一次窗口，避免启动瞬间被挡住。
 func (a *App) domReady(ctx context.Context) {
-	a.ctx = ctx
+	a.setCtx(ctx)
 	if a.showOnReady {
 		a.ShowPanel()
 	}
@@ -112,8 +172,8 @@ func (a *App) QuitApp() {
 func (a *App) requestQuit() {
 	a.mu.Lock()
 	a.quitting = true
-	ctx := a.ctx
 	a.mu.Unlock()
+	ctx := a.getCtx()
 	if ctx != nil {
 		runtime.Quit(ctx)
 	}
@@ -132,11 +192,12 @@ func (a *App) OpenDevTools() error {
 // ShowPanel 显示并聚焦主窗口（托盘单击 / 任务栏 Dock 二次启动调用）。
 // 通过事件抛到 Wails 主循环，避免托盘 OS 线程直接调 Window API 无效。
 func (a *App) ShowPanel() {
-	if a.ctx == nil {
+	ctx := a.getCtx()
+	if ctx == nil {
 		a.showPanelNow()
 		return
 	}
-	runtime.EventsEmit(a.ctx, eventShowPanel)
+	runtime.EventsEmit(ctx, eventShowPanel)
 }
 
 func (a *App) ensureWindowCentered() {
@@ -147,16 +208,16 @@ func (a *App) ensureWindowCentered() {
 	}
 	a.windowPlaced = true
 	a.mu.Unlock()
-	if a.ctx != nil {
-		runtime.WindowCenter(a.ctx)
+	if ctx := a.getCtx(); ctx != nil {
+		runtime.WindowCenter(ctx)
 	}
 }
 
 func (a *App) showPanelNow() {
 	a.ensureWindowCentered()
-	if a.ctx != nil {
-		runtime.WindowShow(a.ctx)
-		runtime.WindowUnminimise(a.ctx)
+	if ctx := a.getCtx(); ctx != nil {
+		runtime.WindowShow(ctx)
+		runtime.WindowUnminimise(ctx)
 	}
 	nativeBringMainWindowToFront()
 }
@@ -179,17 +240,25 @@ func (a *App) startProxy() error {
 		return err
 	}
 	lg := logx.NewLogger(cfg.LogFile)
-
 	rec, err := stats.NewStatsRecorder(cfg.StatsFile)
 	if err != nil {
 		lg.Printf("警告: 打开调用记录文件失败: %v", err)
 	}
 
 	holder := config.NewConfigHolder(a.cfgPath, cfg)
-	dash, err := web.NewHandler(cfg.StatsFile, web.WithConfig(holder), web.WithAbout(appAboutInfo()), web.WithAutostart(a.cfgPath))
+	dash, err := web.NewHandler(cfg.StatsFile,
+		web.WithConfig(holder),
+		web.WithAbout(appAboutInfo()),
+		web.WithAutostart(a.cfgPath),
+		web.WithRecorder(rec),
+	)
 	if err != nil {
 		lg.Printf("警告: 初始化统计面板失败: %v", err)
 	}
+
+	// 有新调用记录时推给桌面窗口：Wails 内嵌窗口的 AssetServer 会缓冲整个响应，
+	// SSE 达不到实时效果，改为把事件抛到前端，前端收到后重新拉取统计。
+	a.watchStats(rec)
 
 	pidFile := daemon.PIDFilePath(a.cfgPath)
 	myPID := os.Getpid()
@@ -238,16 +307,18 @@ func (a *App) stopProxy() {
 	a.server = nil
 	a.mu.Unlock()
 
+	if pidFile != "" {
+		daemon.RemovePIDFileIfMatches(pidFile, myPID)
+	}
+	// 先关统计记录器：它会给所有订阅者（SSE 长连接、Wails 推送）发「结束」信号，
+	// 否则 server.Shutdown 要等 SSE 连接自然断开，直到 3 秒超时才返回。
+	if rec != nil {
+		rec.Close()
+	}
 	if srv != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		_ = srv.Shutdown(ctx)
 		cancel()
-	}
-	if pidFile != "" {
-		daemon.RemovePIDFileIfMatches(pidFile, myPID)
-	}
-	if rec != nil {
-		rec.Close()
 	}
 	if lg != nil {
 		lg.Close()

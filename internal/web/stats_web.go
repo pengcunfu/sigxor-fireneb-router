@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"ccproxy/internal/brand"
@@ -73,11 +74,30 @@ type dashOptions struct {
 	holder       *config.ConfigHolder
 	about        AboutInfo
 	autostartCfg string
+	recorder     *stats.StatsRecorder
+	// statsPathFallback 是 NewHandler 传入的统计库路径，配置读不到时使用。
+	statsPathFallback string
+
+	// cache 缓存调用记录快照与聚合结果。
+	// 面板一次刷新要读全表再聚合（3 万行约 120ms），而 SSE 每条记录都会触发刷新，
+	// 这里按 id 增量追加记录，聚合结果再按查询参数缓存，避免重复全表扫描。
+	cache recordCache
+
+	aggMu    sync.Mutex
+	aggKey   string
+	aggStats stats.Stats
+	aggValid bool
 }
 
 // WithConfig 让面板能读写模型选择与完整配置。
 func WithConfig(h *config.ConfigHolder) dashOption {
 	return func(o *dashOptions) { o.holder = h }
+}
+
+// WithRecorder 让面板能在有新调用记录时主动推送到前端（SSE）。
+// 未注入时前端退回轮询。
+func WithRecorder(rec *stats.StatsRecorder) dashOption {
+	return func(o *dashOptions) { o.recorder = rec }
 }
 
 // WithAbout 注入版本号等产品信息；未设置时 version 为 dev。
@@ -101,6 +121,7 @@ func NewHandler(statsPath string, opts ...dashOption) (http.Handler, error) {
 	}
 
 	var o dashOptions
+	o.statsPathFallback = statsPath
 	for _, opt := range opts {
 		if opt != nil {
 			opt(&o)
@@ -239,50 +260,80 @@ func NewHandler(statsPath string, opts ...dashOption) (http.Handler, error) {
 	})
 
 	mux.HandleFunc("GET /dashboard/api/stats", func(w http.ResponseWriter, r *http.Request) {
-		path := statsPath
-		if cfg := o.currentConfig(); cfg != nil && strings.TrimSpace(cfg.StatsFile) != "" {
-			path = cfg.StatsFile
-		}
-		since, err := stats.ParseSince(r.URL.Query().Get("since"))
-		if err != nil {
+		if _, err := stats.ParseSince(r.URL.Query().Get("since")); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 			return
 		}
-		records, err := stats.ReadCallRecordsSince(path, since)
-		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		writeJSON(w, http.StatusOK, o.buildStats(r))
+	})
+
+	// 推送：有新调用记录时发一条 SSE 事件，前端收到后重新拉取 /stats。
+	// Wails 内嵌窗口的 AssetServer 会缓冲整个响应，SSE 只对浏览器生效；
+	// 桌面窗口改用 Wails 的 EventsEmit 事件（见 app.go）。
+	mux.HandleFunc("GET /dashboard/api/stream", func(w http.ResponseWriter, r *http.Request) {
+		if o.recorder == nil {
+			writeJSON(w, http.StatusNotImplemented, map[string]any{"error": "实时推送未启用"})
 			return
 		}
-		top := queryInt(r, "top", 20)
-		st := stats.AggregateStats(records, queryInt(r, "recent", 50))
-		if top > 0 {
-			st.ByProvider = stats.LimitBuckets(st.ByProvider, top)
-			st.ByModel = stats.LimitBuckets(st.ByModel, top)
-			st.ByProtocol = stats.LimitBuckets(st.ByProtocol, top)
-			st.ByStatus = stats.LimitBuckets(st.ByStatus, top)
-			st.ByWindow = stats.LimitBuckets(st.ByWindow, top)
+		flusher, ok := w.(http.Flusher)
+		if !ok {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "当前连接不支持流式响应"})
+			return
 		}
-		writeJSON(w, http.StatusOK, st)
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.Header().Set("Cache-Control", "no-cache")
+		w.Header().Set("Connection", "keep-alive")
+		w.Header().Set("X-Accel-Buffering", "no") // 关掉反向代理缓冲
+		w.WriteHeader(http.StatusOK)
+
+		// 先发一条 ready，让前端知道连接已建立，可停止轮询。
+		_, _ = io.WriteString(w, "event: ready\ndata: {}\n\n")
+		flusher.Flush()
+
+		events, cancel := o.recorder.Subscribe()
+		defer cancel()
+
+		// 心跳：空闲时不发数据会让中间设备断开连接。
+		ticker := time.NewTicker(25 * time.Second)
+		defer ticker.Stop()
+
+		for {
+			select {
+			case <-r.Context().Done():
+				return
+			case _, ok := <-events:
+				if !ok {
+					return
+				}
+				// 合并短时间内的多次写入，避免一次请求刷屏。
+				select {
+				case <-time.After(200 * time.Millisecond):
+				case <-r.Context().Done():
+					return
+				}
+				if _, err := io.WriteString(w, "event: stats\ndata: {}\n\n"); err != nil {
+					return
+				}
+				flusher.Flush()
+			case <-ticker.C:
+				if _, err := io.WriteString(w, ": ping\n\n"); err != nil {
+					return
+				}
+				flusher.Flush()
+			}
+		}
 	})
 
 	// Claude Code / Codex 配置文件读写与一键接入。
 	registerAgentConfigRoutes(mux, &o)
 
 	mux.HandleFunc("GET /dashboard/api/calls", func(w http.ResponseWriter, r *http.Request) {
-		path := statsPath
-		if cfg := o.currentConfig(); cfg != nil && strings.TrimSpace(cfg.StatsFile) != "" {
-			path = cfg.StatsFile
-		}
 		since, err := stats.ParseSince(r.URL.Query().Get("since"))
 		if err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 			return
 		}
-		records, err := stats.ReadCallRecordsSince(path, since)
-		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
-			return
-		}
+		records := stats.FilterSince(o.records(), since)
 		writeJSON(w, http.StatusOK, stats.RecentCalls(records, queryInt(r, "limit", 100)))
 	})
 
@@ -303,6 +354,62 @@ func NewHandler(statsPath string, opts ...dashOption) (http.Handler, error) {
 		}
 		mux.ServeHTTP(w, r)
 	}), nil
+}
+
+// records 返回当前统计库的记录快照。进程内有 recorder 时，写入版本不变即零 IO 命中。
+func (o *dashOptions) records() []stats.CallRecord {
+	path := o.statsPath()
+	if o.recorder != nil {
+		return o.cache.Records(path, o.recorder.Version(), true)
+	}
+	return o.cache.Records(path, 0, false)
+}
+
+// statsPath 返回当前生效的统计库路径：配置里写了 stats_file 就以它为准。
+func (o *dashOptions) statsPath() string {
+	if cfg := o.currentConfig(); cfg != nil && strings.TrimSpace(cfg.StatsFile) != "" {
+		return cfg.StatsFile
+	}
+	return o.statsPathFallback
+}
+
+// buildStats 读取并聚合当前统计。since 参数由调用方校验后再调用。
+//
+// 记录快照由 recordCache 维护：SQLite 下按 id 增量追加，避免每条记录都全表扫描。
+// 聚合结果按「路径 + 查询参数 + 快照版本」再缓存一层，重复刷新几乎零成本。
+func (o *dashOptions) buildStats(r *http.Request) stats.Stats {
+	path := o.statsPath()
+	since, _ := stats.ParseSince(r.URL.Query().Get("since"))
+	top := queryInt(r, "top", 20)
+	recent := queryInt(r, "recent", 50)
+
+	records := stats.FilterSince(o.records(), since)
+
+	key := path + "|" + r.URL.Query().Get("since") + "|" + strconv.Itoa(top) + "|" + strconv.Itoa(recent) +
+		"|" + strconv.FormatUint(o.cache.Generation(), 10)
+	o.aggMu.Lock()
+	if o.aggValid && o.aggKey == key {
+		st := o.aggStats
+		o.aggMu.Unlock()
+		return st
+	}
+	o.aggMu.Unlock()
+
+	st := stats.AggregateStats(records, recent)
+	if top > 0 {
+		st.ByProvider = stats.LimitBuckets(st.ByProvider, top)
+		st.ByModel = stats.LimitBuckets(st.ByModel, top)
+		st.ByProtocol = stats.LimitBuckets(st.ByProtocol, top)
+		st.ByStatus = stats.LimitBuckets(st.ByStatus, top)
+		st.ByWindow = stats.LimitBuckets(st.ByWindow, top)
+	}
+
+	o.aggMu.Lock()
+	o.aggKey = key
+	o.aggStats = st
+	o.aggValid = true
+	o.aggMu.Unlock()
+	return st
 }
 
 // writeJSON 输出 JSON 响应。

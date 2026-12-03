@@ -4,7 +4,21 @@
 
 ## [未发布]
 
+### 修复
+
+- **Token 统计重复计数**：Anthropic 流式响应的 `message_start` 报的是「含缓存的总输入」，`message_delta` 才是扣掉缓存后的终值。旧逻辑逐字段取最大值，把缓存算了两遍（实测一条带缓存的请求 8048 被记成 18646）。现在按字段合并，以终值为准
+- **OpenAI 口径的缓存重复**：`prompt_tokens` / `input_tokens` 本身包含缓存命中，解析时会先扣掉缓存再落库，统计口径与 Anthropic 对齐
+- 识别更多缓存字段：`input_tokens_details.cached_tokens`、`cache_creation` 明细、中转平铺的 `claude_cache_creation_*_tokens`
+- gzip 压缩的流式响应也能解析用量；SSE 最后一帧缺少换行时不再漏读
+- 面板「消耗 Token」改为「输入 + 输出 + 缓存读 + 缓存写」，与各分维度饼图口径一致
+
 ### 功能
+
+- **实时刷新改为推送**：桌面窗口用 Wails 事件、浏览器用 `GET /dashboard/api/stream` 的 SSE，有新的调用记录时自动刷新；推送不可用时自动退回轮询
+- 统计面板读库改为增量快照 + 按查询参数缓存聚合结果，推送时不再重复全表扫描
+- 并发写统计加 `busy_timeout`；读请求改用只读连接，不再每次执行建表
+
+### 功能（原有）
 
 - **桌面壳改为 Wails v2**：双击打开原生 WebView 面板（不再依赖系统浏览器）；关闭窗口隐藏到托盘，代理继续运行；单实例二次启动唤起已有窗口
 - **面板用 Vue 3 + Element Plus + ECharts 重写**：统计（KPI/图表/最近调用）与设置（providers/models/windows）均在桌面窗口；浏览器 `/dashboard/` 仅提示改用桌面应用

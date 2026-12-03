@@ -1,6 +1,7 @@
 package web
 
 import (
+	"bufio"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -165,5 +166,88 @@ func TestDashboardDoesNotInterceptAPIPaths(t *testing.T) {
 	}
 	if !HandlesPath("/dashboard/api/stats") {
 		t.Errorf("/dashboard/api/stats 应该是面板路径")
+	}
+}
+
+// TestDashboardStreamPushesOnRecord 验证 SSE 在写入新记录后会推送事件。
+func TestDashboardStreamPushesOnRecord(t *testing.T) {
+	dir := t.TempDir()
+	statsPath := filepath.Join(dir, "calls.db")
+
+	rec, err := stats.NewStatsRecorder(statsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rec.Close()
+
+	handler, err := NewHandler(statsPath, WithRecorder(rec))
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(handler)
+	defer srv.Close()
+
+	res, err := http.Get(srv.URL + "/dashboard/api/stream")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if ct := res.Header.Get("Content-Type"); !strings.Contains(ct, "text/event-stream") {
+		t.Fatalf("Content-Type = %q, want text/event-stream", ct)
+	}
+
+	lines := make(chan string, 8)
+	go func() {
+		sc := bufio.NewScanner(res.Body)
+		for sc.Scan() {
+			lines <- sc.Text()
+		}
+		close(lines)
+	}()
+
+	// 先读到 ready。
+	deadline := time.After(3 * time.Second)
+	ready := false
+	for !ready {
+		select {
+		case line, ok := <-lines:
+			if !ok {
+				t.Fatal("连接提前关闭")
+			}
+			ready = strings.Contains(line, "ready")
+		case <-deadline:
+			t.Fatal("等待 ready 超时")
+		}
+	}
+
+	rec.Record(stats.CallRecord{Timestamp: time.Now(), Provider: "p", Status: 200})
+
+	deadline = time.After(3 * time.Second)
+	for {
+		select {
+		case line, ok := <-lines:
+			if !ok {
+				t.Fatal("记录写入后连接关闭")
+			}
+			if strings.Contains(line, "event: stats") {
+				return
+			}
+		case <-deadline:
+			t.Fatal("等待推送事件超时")
+		}
+	}
+}
+
+// TestDashboardStreamWithoutRecorder 验证未注入 recorder 时返回 501，前端可据此回退轮询。
+func TestDashboardStreamWithoutRecorder(t *testing.T) {
+	handler, err := NewHandler(filepath.Join(t.TempDir(), "calls.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest("GET", "/dashboard/api/stream", nil)
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, req)
+	if rr.Code != http.StatusNotImplemented {
+		t.Errorf("状态码 = %d, want 501", rr.Code)
 	}
 }

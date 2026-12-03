@@ -251,7 +251,7 @@ func NewProxy(baseCfg *config.Config, lg *logx.Logger, opts ...ProxyOption) http
 				LatencyMS: time.Since(start).Milliseconds(),
 				Bytes:     sw.Bytes(),
 			}
-			if u := sw.Usage(); u != (TokenUsage{}) {
+			if u := sw.Usage(); !u.isZero() {
 				rec.InputTokens = u.Input
 				rec.OutputTokens = u.Output
 				rec.CacheReadTokens = u.CacheRead

@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -36,9 +38,23 @@ type CallRecord struct {
 }
 
 // StatsRecorder 实时写入统计库（默认 SQLite），与 log_file 完全分离。
+//
+// 并发约定：
+//   - Record 会被代理的多个请求 goroutine 同时调用，写库由 store 自身串行化；
+//     storeMu 只保护 store 指针，读锁期间执行写入，Close 拿写锁等待在途写完成。
+//   - subs 只被 Subscribe / notify / Close 访问，统一由 mu 保护。
 type StatsRecorder struct {
-	path  string
-	store store
+	path string
+
+	storeMu sync.RWMutex
+	store   store
+
+	mu     sync.Mutex
+	subs   map[chan struct{}]struct{}
+	closed bool
+
+	// version 每写入一条记录加一，供上层做「按版本失效」的聚合缓存。
+	version atomic.Uint64
 }
 
 // NewStatsRecorder 打开统计存储。path 为空时返回 nil，表示不记录调用。
@@ -51,24 +67,111 @@ func NewStatsRecorder(path string) (*StatsRecorder, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &StatsRecorder{path: path, store: st}, nil
+	return &StatsRecorder{path: path, store: st, subs: make(map[chan struct{}]struct{})}, nil
 }
 
 // Record 追加一条调用记录。nil 接收者表示关闭了记录，直接忽略。
 func (r *StatsRecorder) Record(rec CallRecord) {
-	if r == nil || r.store == nil {
+	if r == nil {
 		return
 	}
-	_ = r.store.Record(rec)
+	r.storeMu.RLock()
+	st := r.store
+	if st != nil {
+		_ = st.Record(rec)
+		r.version.Add(1)
+	}
+	r.storeMu.RUnlock()
+	if st != nil {
+		r.notify()
+	}
 }
 
-// Close 关闭统计存储。
+// Version 返回当前写入序号。上层可用它判断聚合缓存是否过期。
+func (r *StatsRecorder) Version() uint64 {
+	if r == nil {
+		return 0
+	}
+	return r.version.Load()
+}
+
+// Subscribe 订阅「有新调用记录」的通知，返回的 chan 带 1 个缓冲。
+//
+// 通知只表示数据变了，不带记录本身；订阅方收到后自行重新查库聚合，
+// 这样面板与推送逻辑不用关心查询参数。取消函数可重复调用。
+// 记录器关闭后返回的 channel 会被立即关闭，订阅方按「已结束」处理即可。
+func (r *StatsRecorder) Subscribe() (<-chan struct{}, func()) {
+	ch := make(chan struct{}, 1)
+	if r == nil {
+		close(ch)
+		return ch, func() {}
+	}
+	r.mu.Lock()
+	if r.closed {
+		close(ch)
+		r.mu.Unlock()
+		return ch, func() {}
+	}
+	if r.subs == nil {
+		r.subs = make(map[chan struct{}]struct{})
+	}
+	r.subs[ch] = struct{}{}
+	r.mu.Unlock()
+
+	var once sync.Once
+	cancel := func() {
+		once.Do(func() {
+			r.mu.Lock()
+			if _, ok := r.subs[ch]; ok {
+				delete(r.subs, ch)
+				close(ch)
+			}
+			r.mu.Unlock()
+		})
+	}
+	return ch, cancel
+}
+
+// notify 通知所有订阅者。发送不阻塞：通道满了说明已有未处理的通知，丢掉即可。
+func (r *StatsRecorder) notify() {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.closed {
+		return
+	}
+	for ch := range r.subs {
+		select {
+		case ch <- struct{}{}:
+		default:
+		}
+	}
+}
+
+// Close 关闭统计存储，并通知所有订阅者「数据源已结束」。
 func (r *StatsRecorder) Close() error {
-	if r == nil || r.store == nil {
+	if r == nil {
 		return nil
 	}
-	err := r.store.Close()
+	r.storeMu.Lock()
+	st := r.store
 	r.store = nil
+	r.storeMu.Unlock()
+
+	var err error
+	if st != nil {
+		err = st.Close()
+	}
+
+	r.mu.Lock()
+	r.closed = true
+	for ch := range r.subs {
+		close(ch)
+		delete(r.subs, ch)
+	}
+	r.mu.Unlock()
 	return err
 }
 
@@ -122,19 +225,23 @@ func readCallRecordsFile(path string, out *[]CallRecord) error {
 
 // StatsBucket 是某个维度下的计数汇总。
 type StatsBucket struct {
-	Name         string `json:"name"`
-	Count        int    `json:"count"`
-	OK           int    `json:"ok"`
-	Failed       int    `json:"failed"`
-	AvgLatencyMS int64  `json:"avg_latency_ms"`
-	TotalBytes   int64  `json:"total_bytes"`
-	InputTokens  int64  `json:"input_tokens"`
-	OutputTokens int64  `json:"output_tokens"`
+	Name             string `json:"name"`
+	Count            int    `json:"count"`
+	OK               int    `json:"ok"`
+	Failed           int    `json:"failed"`
+	AvgLatencyMS     int64  `json:"avg_latency_ms"`
+	TotalBytes       int64  `json:"total_bytes"`
+	InputTokens      int64  `json:"input_tokens"`
+	OutputTokens     int64  `json:"output_tokens"`
+	CacheReadTokens  int64  `json:"cache_read_tokens"`
+	CacheWriteTokens int64  `json:"cache_write_tokens"`
 }
 
-// TotalTokens 返回该维度下的输入加输出 token。
+// TotalTokens 返回该维度下的 token 总量：输入 + 输出 + 缓存读 + 缓存写。
+//
+// 记录里的 Input 已扣除缓存命中，四项相加不会重复计数，与顶层 Stats.TotalTokens 口径一致。
 func (b StatsBucket) TotalTokens() int64 {
-	return b.InputTokens + b.OutputTokens
+	return b.InputTokens + b.OutputTokens + b.CacheReadTokens + b.CacheWriteTokens
 }
 
 // Stats 是一次聚合的结果，终端命令与 Web 接口共用同一份结构。
@@ -213,7 +320,7 @@ func AggregateStats(records []CallRecord, recentLimit int) Stats {
 	}
 
 	st.ErrorRate = float64(st.Failed) / float64(st.Total)
-	st.TotalTokens = st.InputTokens + st.OutputTokens
+	st.TotalTokens = st.InputTokens + st.OutputTokens + st.CacheReadTokens + st.CacheWriteTokens
 	st.AvgLatencyMS = sumLatency / int64(st.Total)
 	st.MaxLatencyMS = latencies[0]
 	st.MinLatencyMS = latencies[0]
@@ -284,6 +391,8 @@ func addBucket(m map[string]*StatsBucket, name string, ok bool, r *CallRecord) {
 	b.AvgLatencyMS += r.LatencyMS
 	b.InputTokens += r.InputTokens
 	b.OutputTokens += r.OutputTokens
+	b.CacheReadTokens += r.CacheReadTokens
+	b.CacheWriteTokens += r.CacheWriteTokens
 }
 
 // sortedBuckets 把计数表转成切片。byCount 为真时按次数倒序，否则按名字升序。

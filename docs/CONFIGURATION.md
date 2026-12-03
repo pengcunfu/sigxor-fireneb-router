@@ -31,7 +31,7 @@ dist\FirenebRouter.exe gen-config
 ```json
 {
   "listen": "127.0.0.1:4169",
-  "log_file": "fireneb-router.log",
+  "log_file": "logs/fireneb-router.log",
   "stats_file": "fireneb-router-stats.db",
   "default_provider": "deepseek",
   "default_model": "",
@@ -94,7 +94,7 @@ dist\FirenebRouter.exe gen-config
 | 字段 | 类型 | 必填 | 默认值 | 说明 |
 | --- | --- | --- | --- | --- |
 | `listen` | string | 否 | `127.0.0.1:4169` | 代理监听地址。改端口只改这里；改完需重启进程 |
-| `log_file` | string | 否 | `fireneb-router.log` | 运行日志基名；相对路径按配置文件目录解析。改完需重启 |
+| `log_file` | string | 否 | `logs/fireneb-router.log` | 运行日志基名；相对路径按配置文件目录解析。改完需重启 |
 | `stats_file` | string | 否 | `fireneb-router-stats.db` | 调用统计存储路径；以 `.jsonl` 结尾时自动迁移到同名 `.db`。改完需重启 |
 | `default_provider` | string | **是** | 无 | 未命中任何时段时使用的 provider，必须存在于 `providers` |
 | `default_model` | string | 否 | 空 | 全局默认模型：客户端没指定可识别模型时直连它，留空则按时段路由 |
@@ -445,7 +445,7 @@ FirenebRouter config codex path
 `log_file` 是日志基名，实际文件按天切分：
 
 ```text
-fireneb-router.log  →  fireneb-router.2026-12-02.log
+logs/fireneb-router.log  →  logs/fireneb-router.2026-12-02.log
 ```
 
 - 前台 `run`：同时输出到控制台和文件；
@@ -471,11 +471,18 @@ fireneb-router.log  →  fireneb-router.2026-12-02.log
 | `status` | 上游状态码；转发失败记 502；2xx/3xx 计为成功 |
 | `latency_ms` | 从收到请求到响应写完的耗时 |
 | `bytes` | 写给客户端的响应体字节数 |
-| `input_tokens` / `output_tokens` | 上游 `usage` 返回的 token 数 |
+| `input_tokens` / `output_tokens` | 上游 `usage` 返回的 token 数；`input_tokens` 为**未命中缓存**的输入 |
 | `cache_read_tokens` | Anthropic `cache_read_input_tokens` / OpenAI `cached_tokens` |
 | `cache_write_tokens` | Anthropic `cache_creation_input_tokens` |
 
-token 用量来自上游响应：流式响应逐条解析 SSE `data`，非流式解析整个响应体。上游不返回 `usage` 时这几个字段为 0。各家口径不同，统计不做换算：Anthropic 的 `input_tokens` 不含缓存部分，OpenAI 的 `prompt_tokens` 已包含缓存命中。
+token 用量来自上游响应：流式响应逐条解析 SSE `data`，非流式解析整个响应体。上游不返回 `usage` 时这几个字段为 0。
+
+统计口径统一为「输入 + 输出 + 缓存读 + 缓存写」互不重叠：
+
+- **Anthropic** 的 `input_tokens` 本身不含缓存，缓存记在 `cache_read_input_tokens` / `cache_creation_input_tokens`；
+- **OpenAI** 的 `prompt_tokens` / `input_tokens` 已包含缓存命中，解析时会从 `input_tokens` 扣掉缓存，避免重复计数；
+- **流式响应**以 `message_delta` / `response.completed` 的终值为准，`message_start` 的估算值会被覆盖，防止缓存被算两遍；
+- 面板的「消耗 Token」= 输入 + 输出 + 缓存读 + 缓存写，与上表字段相加一致。
 
 ---
 
@@ -554,6 +561,7 @@ codex -m minimax-m3
 | PUT | `/dashboard/api/config` | 整份覆盖配置；返回 `restart_required` |
 | GET | `/dashboard/api/stats?since=24h` | 聚合统计 |
 | GET | `/dashboard/api/calls?since=...&limit=...` | 最近调用明细 |
+| GET | `/dashboard/api/stream` | SSE 实时推送：有新记录时发 `event: stats`，25 秒心跳 |
 | GET | `/dashboard/api/agent-setup/{target}` | 查询 Claude/Codex 接入状态 |
 | POST | `/dashboard/api/agent-setup/{target}/apply` | 一键接入 |
 | POST | `/dashboard/api/agent-setup/{target}/restore` | 还原接入前配置 |

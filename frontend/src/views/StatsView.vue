@@ -4,7 +4,7 @@ import { ElMessage } from 'element-plus'
 import StatsKpi from '../components/stats/StatsKpi.vue'
 import StatsCharts from '../components/stats/StatsCharts.vue'
 import InlineSelect from '../components/InlineSelect.vue'
-import { fetchStats } from '../api'
+import { fetchStats, watchStats } from '../api'
 import { fmtTime } from '../utils/format'
 
 const props = defineProps({
@@ -16,36 +16,55 @@ const loading = ref(false)
 const stats = ref(null)
 const range = ref('')
 const customDay = ref('')
+// 自动更新：有数据变更时由服务端推送触发；手动刷新始终可用。
 const autoRefresh = ref(true)
-let timer = null
+let stopWatch = null
+let reloading = false
+let queued = false
+
+function params() {
+  const p = {}
+  if (range.value === 'custom') {
+    if (customDay.value) p.since = customDay.value
+  } else if (range.value) {
+    p.since = range.value
+  }
+  return p
+}
 
 async function load() {
-  loading.value = true
+  // 同一时刻只允许一个请求；期间到来的推送合并成一次补拉。
+  if (reloading) {
+    queued = true
+    return
+  }
+  reloading = true
+  // 只有首次加载才铺满屏的骨架，后续刷新静默进行，避免图表闪烁。
+  loading.value = stats.value == null
   try {
-    const params = {}
-    if (range.value === 'custom') {
-      if (customDay.value) params.since = customDay.value
-    } else if (range.value) {
-      params.since = range.value
-    }
-    stats.value = await fetchStats(params)
+    stats.value = await fetchStats(params())
     emit('updated', '更新于 ' + fmtTime(new Date().toISOString()))
   } catch (e) {
     ElMessage.error('加载统计失败：' + e.message)
   } finally {
+    reloading = false
     loading.value = false
+    if (queued) {
+      queued = false
+      load()
+    }
   }
 }
 
-function schedule() {
-  if (timer) clearInterval(timer)
-  timer = null
-  if (props.active && autoRefresh.value) {
-    timer = setInterval(load, 5000)
-  }
+function startWatch() {
+  stopWatch?.()
+  stopWatch = null
+  if (!props.active || !autoRefresh.value) return
+  // watchStats 内部会在推送不可用时自动回退轮询。
+  stopWatch = watchStats(load).close
 }
 
-watch([() => props.active, autoRefresh], schedule)
+watch([() => props.active, autoRefresh], startWatch)
 watch(range, (v) => {
   if (v !== 'custom') load()
 })
@@ -54,11 +73,13 @@ watch(customDay, () => {
 })
 
 onMounted(() => {
-  load()
-  schedule()
+  // startWatch 建立连接后会立即触发一次 load，这里不再重复请求。
+  startWatch()
+  if (!autoRefresh.value) load()
 })
 onUnmounted(() => {
-  if (timer) clearInterval(timer)
+  stopWatch?.()
+  stopWatch = null
 })
 </script>
 
@@ -83,7 +104,7 @@ onUnmounted(() => {
         value-format="YYYY-MM-DD"
         placeholder="选择日期"
       />
-      <el-switch v-model="autoRefresh" active-text="自动刷新" />
+      <el-switch v-model="autoRefresh" active-text="实时更新" />
       <el-button @click="load">刷新</el-button>
     </div>
 
