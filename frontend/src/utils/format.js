@@ -22,6 +22,15 @@ export function fmtTokens(n) {
   return fmtInt(n)
 }
 
+/** 大数 Token 用「亿」压缩：≥1 亿时显示为 1.23 亿，否则保持千分位。 */
+export function fmtTokenCN(n) {
+  n = n ?? 0
+  if (Math.abs(n) >= 1e8) {
+    return (n / 1e8).toFixed(2).replace(/\.?0+$/, '') + U + '亿'
+  }
+  return fmtInt(n)
+}
+
 export function fmtMs(n) {
   n = n ?? 0
   if (n < 1000) return n + U + 'ms'

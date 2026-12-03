@@ -1,6 +1,6 @@
 <script setup>
 import { computed } from 'vue'
-import { fmtBytes, fmtInt, fmtMs } from '../../utils/format'
+import { fmtBytes, fmtInt, fmtMs, fmtTokenCN } from '../../utils/format'
 
 const props = defineProps({
   stats: { type: Object, default: null },
@@ -40,7 +40,7 @@ const tiles = computed(() => {
   <div class="kpi-panel">
     <section class="kpi-panel-token">
       <div class="label">消耗 Token<span class="kpi-hero-hint">输入 + 输出 + 缓存</span></div>
-      <div class="value">{{ stats ? fmtInt(stats.total_tokens) : '—' }}</div>
+      <div class="value">{{ stats ? fmtTokenCN(stats.total_tokens) : '—' }}</div>
       <div v-if="stats" class="kpi-token-parts">
         <span><em>输入</em>{{ fmtInt(stats.input_tokens) }}</span>
         <span><em>输出</em>{{ fmtInt(stats.output_tokens) }}</span>
