@@ -15,6 +15,7 @@ const page = ref('stats')
 const modelState = ref({ current: '', models: [], window: {}, auto_model: 'auto' })
 const modelLoading = ref(false)
 const modelOpen = ref(false)
+const menuOpen = ref(false)
 const updatedAt = ref('')
 const appVersion = ref('…')
 
@@ -103,6 +104,16 @@ function quitApp() {
   if (window.runtime?.Quit) window.runtime.Quit()
 }
 
+function openAbout() {
+  menuOpen.value = false
+  onPageSelect('about')
+}
+
+function quitFromMenu() {
+  menuOpen.value = false
+  quitApp()
+}
+
 const mainEl = ref(null)
 
 function onPageSelect(key) {
@@ -137,7 +148,7 @@ onMounted(() => {
       <aside class="app-aside">
         <div class="brand">
           <h1>Fireneb Router</h1>
-          <span class="sub">本地多协议代理 · {{ appVersion }}</span>
+          <span class="sub">本地多协议代理</span>
         </div>
         <el-menu class="aside-menu-main" :default-active="page" @select="onPageSelect">
           <el-menu-item index="stats">
@@ -166,18 +177,30 @@ onMounted(() => {
           </el-menu-item>
         </el-menu>
         <div class="aside-footer">
-          <div class="aside-footer-links">
+          <div class="aside-menu-wrap">
             <button
               type="button"
-              class="aside-text-btn"
-              :class="{ active: page === 'about' }"
-              @click="onPageSelect('about')"
+              class="aside-menu-btn"
+              :class="{ active: menuOpen }"
+              :aria-expanded="menuOpen ? 'true' : 'false'"
+              @click="menuOpen = !menuOpen"
             >
-              关于
+              <span>菜单</span>
+              <span class="aside-menu-arrow" aria-hidden="true">▴</span>
             </button>
-            <button v-if="isDesktop" type="button" class="aside-text-btn" @click="quitApp">
-              退出
-            </button>
+            <div v-if="menuOpen" class="aside-menu-mask" @click="menuOpen = false" />
+            <ul v-if="menuOpen" class="aside-menu-pop" role="menu">
+              <li
+                role="menuitem"
+                :class="{ active: page === 'about' }"
+                @click="openAbout"
+              >
+                关于
+              </li>
+              <li v-if="isDesktop" role="menuitem" class="danger" @click="quitFromMenu">
+                退出
+              </li>
+            </ul>
           </div>
           <span class="aside-version">{{ appVersion }}</span>
         </div>
@@ -212,7 +235,6 @@ onMounted(() => {
             </div>
           </template>
           <span class="spacer" />
-          <span class="muted topbar-version">{{ appVersion }}</span>
           <span v-if="updatedAt" class="muted">{{ updatedAt }}</span>
         </header>
 
