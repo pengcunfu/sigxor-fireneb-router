@@ -33,6 +33,9 @@ type SetupOptions struct {
 	// ContextLength 是接入后声明给客户端的上下文窗口（tokens）；
 	// 0 表示不写 CLAUDE_CODE_MAX_CONTEXT_TOKENS，沿用客户端默认。
 	ContextLength int
+	// Token 是写入客户端配置的访问凭证。
+	// 为空时退回旧版占位 token（仅用于未启用凭证校验的场景）。
+	Token string
 }
 
 // SetupStatus 描述某个客户端当前的接入状态。
@@ -156,7 +159,7 @@ func ApplySetup(targetID string, opts SetupOptions) (SetupResult, error) {
 		if err != nil {
 			return res, err
 		}
-		content, err := buildClaudeConfig(old, endpoint, opts.AutoModel, opts.ContextLength)
+		content, err := buildClaudeConfig(old, endpoint, opts.AutoModel, opts.Token, opts.ContextLength)
 		if err != nil {
 			return res, err
 		}
@@ -335,7 +338,7 @@ func writeChanged(f File, content string, res *SetupResult) error {
 }
 
 // buildClaudeConfig 在原有 settings.json 上补齐接入相关键，保留其他配置。
-func buildClaudeConfig(current, endpoint, model string, contextLength int) (string, error) {
+func buildClaudeConfig(current, endpoint, model, token string, contextLength int) (string, error) {
 	text := strings.TrimSpace(current)
 	if text == "" {
 		text = "{}"
@@ -346,7 +349,7 @@ func buildClaudeConfig(current, endpoint, model string, contextLength int) (stri
 	}
 	pairs := [][2]string{
 		{"env.ANTHROPIC_BASE_URL", endpoint},
-		{"env.ANTHROPIC_AUTH_TOKEN", brand.LocalToken},
+		{"env.ANTHROPIC_AUTH_TOKEN", integrationToken(token)},
 		{"env.ANTHROPIC_MODEL", model},
 		{"env.ANTHROPIC_DEFAULT_HAIKU_MODEL", model},
 		{"env.ANTHROPIC_DEFAULT_SONNET_MODEL", model},
@@ -610,7 +613,7 @@ func buildCodexConfig(current, endpoint string, opts SetupOptions, modelsPath st
 		{[]string{"model_providers", CodexProviderKey, "name"}, brand.Name},
 		{[]string{"model_providers", CodexProviderKey, "base_url"}, strings.TrimRight(endpoint, "/") + "/v1"},
 		{[]string{"model_providers", CodexProviderKey, "wire_api"}, "responses"},
-		{[]string{"model_providers", CodexProviderKey, "experimental_bearer_token"}, brand.LocalToken},
+		{[]string{"model_providers", CodexProviderKey, "experimental_bearer_token"}, integrationToken(opts.Token)},
 		{[]string{"model_catalog_json"}, modelsPath},
 	}
 	for _, it := range items {
@@ -623,6 +626,14 @@ func buildCodexConfig(current, endpoint string, opts SetupOptions, modelsPath st
 		out += "\n"
 	}
 	return out, nil
+}
+
+// integrationToken 返回写入客户端配置的 token，未提供时退回旧版占位值。
+func integrationToken(token string) string {
+	if t := strings.TrimSpace(token); t != "" {
+		return t
+	}
+	return brand.LocalToken
 }
 
 // claudeEnv 读取 Claude Code settings.json 里 env 下的字符串配置。

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"ccproxy/internal/config"
+	"ccproxy/internal/keys"
 	"ccproxy/internal/logx"
 	"ccproxy/internal/stats"
 	"ccproxy/internal/web"
@@ -81,6 +82,13 @@ type proxyOptions struct {
 	stats  *stats.StatsRecorder
 	dash   http.Handler
 	holder *config.ConfigHolder
+	keys   *keys.Store
+}
+
+// WithKeys 让代理校验客户端携带的访问凭证。
+// 凭证文件里存在过任何记录时生效，未携带、过期或已吊销的请求返回 401。
+func WithKeys(ks *keys.Store) ProxyOption {
+	return func(o *proxyOptions) { o.keys = ks }
 }
 
 // WithStats 让代理把每次转发写成一条调用记录。
@@ -206,6 +214,29 @@ func NewProxy(baseCfg *config.Config, lg *logx.Logger, opts ...ProxyOption) http
 		origPath := r.URL.Path
 		protocol := detectProtocol(r)
 
+		// 访问凭证：只要创建过凭证就强制校验，本机请求也不例外。
+		// 校验失败的请求不写入调用统计，避免无效请求污染面板。
+		if o.keys != nil && o.keys.Enforced() {
+			var okKey *keys.Key
+			reason := keys.ReasonMissing
+			for _, token := range clientTokens(r) {
+				k, why := o.keys.Validate(token)
+				if why == "" {
+					okKey = &k
+					break
+				}
+				if reason == keys.ReasonMissing {
+					reason = why
+				}
+			}
+			if okKey == nil {
+				lg.Printf("拒绝请求 %s %s [%s]: 凭证校验失败 (%s)", r.Method, origPath, protocol, reason)
+				writeProxyError(w, protocol, http.StatusUnauthorized, "访问凭证无效、已过期或已吊销")
+				return
+			}
+			o.keys.Touch(okKey.ID)
+		}
+
 		// 面板可能刚改过配置，每次请求都取当前生效的那份。
 		cfg := o.currentConfig(baseCfg)
 
@@ -288,6 +319,28 @@ func NewProxy(baseCfg *config.Config, lg *logx.Logger, opts ...ProxyOption) http
 		r = r.WithContext(context.WithValue(r.Context(), routeKey{}, rt))
 		proxy.ServeHTTP(sw, r)
 	})
+}
+
+// clientTokens 从请求头里取出客户端携带的全部候选访问凭证。
+//
+// 兼容 Anthropic 的 x-api-key、OpenAI 的 Authorization: Bearer，
+// 以及少数直接写 Authorization: <token> 的客户端。
+// 有些客户端会同时带两个头，这里都返回，任一有效即可通过校验。
+func clientTokens(r *http.Request) []string {
+	var out []string
+	if v := strings.TrimSpace(r.Header.Get("x-api-key")); v != "" {
+		out = append(out, v)
+	}
+	auth := strings.TrimSpace(r.Header.Get("Authorization"))
+	if auth != "" {
+		if len(auth) > 7 && strings.EqualFold(auth[:7], "Bearer ") {
+			auth = strings.TrimSpace(auth[7:])
+		}
+		if auth != "" {
+			out = append(out, auth)
+		}
+	}
+	return out
 }
 
 // applyAuth 覆盖客户端鉴权头，避免 dummy token 泄漏到上游。

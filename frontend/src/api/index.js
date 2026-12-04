@@ -174,6 +174,21 @@ export function setAutostart(enabled) {
   })
 }
 
+export function fetchKeys() {
+  return request('/keys')
+}
+
+export function createKey(payload) {
+  return request('/keys', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function revokeKey(id) {
+  return request(`/keys/${encodeURIComponent(id)}/revoke`, { method: 'POST' })
+}
+
 export function fetchAgentConfigs() {
   return request('/agent-configs')
 }

@@ -12,6 +12,7 @@ import (
 	"ccproxy/internal/brand"
 	"ccproxy/internal/config"
 	"ccproxy/internal/daemon"
+	"ccproxy/internal/keys"
 	"ccproxy/internal/logx"
 	"ccproxy/internal/proxy"
 	"ccproxy/internal/stats"
@@ -244,6 +245,11 @@ func (a *App) startProxy() error {
 	if err != nil {
 		lg.Printf("警告: 打开调用记录文件失败: %v", err)
 	}
+	// 凭证文件损坏时拒绝启动，避免静默退回无鉴权状态。
+	ks, err := keys.Load(keys.PathForConfig(a.cfgPath))
+	if err != nil {
+		return err
+	}
 
 	holder := config.NewConfigHolder(a.cfgPath, cfg)
 	dash, err := web.NewHandler(cfg.StatsFile,
@@ -251,6 +257,7 @@ func (a *App) startProxy() error {
 		web.WithAbout(appAboutInfo()),
 		web.WithAutostart(a.cfgPath),
 		web.WithRecorder(rec),
+		web.WithKeys(ks),
 	)
 	if err != nil {
 		lg.Printf("警告: 初始化统计面板失败: %v", err)
@@ -270,11 +277,16 @@ func (a *App) startProxy() error {
 
 	srv := &http.Server{
 		Addr:              cfg.Listen,
-		Handler:           proxy.NewProxy(cfg, lg, proxy.WithStats(rec), proxy.WithDashboard(dash), proxy.WithConfigHolder(holder)),
+		Handler:           proxy.NewProxy(cfg, lg, proxy.WithStats(rec), proxy.WithDashboard(dash), proxy.WithConfigHolder(holder), proxy.WithKeys(ks)),
 		ReadHeaderTimeout: 15 * time.Second,
 	}
 
 	a.logStartup(lg, cfg)
+	if ks.Enforced() {
+		lg.Printf("访问凭证 %s（已开启强制校验）", ks.Path())
+	} else {
+		lg.Printf("访问凭证 %s（尚未创建，模型调用暂不校验）", ks.Path())
+	}
 
 	a.mu.Lock()
 	a.holder = holder

@@ -100,7 +100,17 @@ func registerAgentConfigRoutes(mux *http.ServeMux, o *dashOptions) {
 			return
 		}
 		target := r.PathValue("target")
-		res, err := agentcfg.ApplySetup(target, o.setupOptions())
+		opts := o.setupOptions()
+		// 鉴权开启后，一键接入要写入真实凭证，不能再沿用占位 token。
+		if o.keys != nil {
+			token, err := o.keys.EnsureLocalToken()
+			if err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "准备访问凭证失败: " + err.Error()})
+				return
+			}
+			opts.Token = token
+		}
+		res, err := agentcfg.ApplySetup(target, opts)
 		if err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 			return

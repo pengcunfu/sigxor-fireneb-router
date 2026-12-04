@@ -16,6 +16,7 @@ import (
 	"ccproxy/internal/brand"
 	"ccproxy/internal/config"
 	"ccproxy/internal/daemon"
+	"ccproxy/internal/keys"
 	"ccproxy/internal/stats"
 )
 
@@ -75,6 +76,8 @@ type dashOptions struct {
 	about        AboutInfo
 	autostartCfg string
 	recorder     *stats.StatsRecorder
+	// keys 是访问凭证集合；未注入时凭证页只展示不可用状态。
+	keys *keys.Store
 	// statsPathFallback 是 NewHandler 传入的统计库路径，配置读不到时使用。
 	statsPathFallback string
 
@@ -109,6 +112,11 @@ func WithAbout(info AboutInfo) dashOption {
 // cfgPath 会写进自启命令，供登录后以同一份配置后台启动；为空时面板视为不支持。
 func WithAutostart(cfgPath string) dashOption {
 	return func(o *dashOptions) { o.autostartCfg = cfgPath }
+}
+
+// WithKeys 让面板管理访问凭证。
+func WithKeys(ks *keys.Store) dashOption {
+	return func(o *dashOptions) { o.keys = ks }
 }
 
 // NewHandler 返回统计面板的 HTTP handler。
@@ -326,6 +334,9 @@ func NewHandler(statsPath string, opts ...dashOption) (http.Handler, error) {
 
 	// Claude Code / Codex 配置文件读写与一键接入。
 	registerAgentConfigRoutes(mux, &o)
+
+	// 访问凭证管理与快速接入信息。
+	registerKeyRoutes(mux, &o)
 
 	mux.HandleFunc("GET /dashboard/api/calls", func(w http.ResponseWriter, r *http.Request) {
 		since, err := stats.ParseSince(r.URL.Query().Get("since"))

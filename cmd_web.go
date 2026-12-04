@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"ccproxy/internal/config"
+	"ccproxy/internal/keys"
 	"ccproxy/internal/web"
 )
 
@@ -37,8 +38,12 @@ func cmdWeb(cfgPath string, args []string) error {
 		fmt.Printf("警告: 读取配置失败，模型切换不可用: %v\n", err)
 	}
 	holder := config.NewConfigHolder(cfgPath, cfg)
+	ks, err := keys.Load(keys.PathForConfig(cfgPath))
+	if err != nil {
+		return err
+	}
 
-	handler, err := web.NewHandler(statsPath, web.WithConfig(holder), web.WithAbout(appAboutInfo()), web.WithAutostart(cfgPath))
+	handler, err := web.NewHandler(statsPath, web.WithConfig(holder), web.WithAbout(appAboutInfo()), web.WithAutostart(cfgPath), web.WithKeys(ks))
 	if err != nil {
 		return err
 	}

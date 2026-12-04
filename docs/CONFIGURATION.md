@@ -14,6 +14,7 @@
 | `fireneb-router-<配置名>.pid` | 配置文件同目录 | 后台进程 pid，例如 `config.json` → `fireneb-router-config.pid` |
 | 日志 | `log_file` 指定 | 按天切分，见第 8 节 |
 | 调用统计 | `stats_file` 指定 | 默认 SQLite 数据库 `fireneb-router-stats.db` |
+| `fireneb-router-<配置名>-keys.json` | 配置文件同目录 | 访问凭证，例如 `config.json` → `fireneb-router-config-keys.json`；独立于 `config.json` |
 | `config.json.bak` | 配置文件同目录 | 面板保存配置或切换默认模型前的滚动备份（只留一份） |
 
 配置文件里的 `log_file`、`stats_file` 如果是相对路径，**按配置文件所在目录解析**，不是按当前工作目录解析。
@@ -496,7 +497,7 @@ token 用量来自上游响应：流式响应逐条解析 SSE `data`，非流式
 {
   "env": {
     "ANTHROPIC_BASE_URL": "http://127.0.0.1:4169",
-    "ANTHROPIC_AUTH_TOKEN": "fireneb-router-local",
+    "ANTHROPIC_AUTH_TOKEN": "fbr_（一键接入时自动写入）",
     "ANTHROPIC_MODEL": "auto",
     "ANTHROPIC_DEFAULT_HAIKU_MODEL": "auto",
     "ANTHROPIC_DEFAULT_SONNET_MODEL": "auto",
@@ -507,7 +508,8 @@ token 用量来自上游响应：流式响应逐条解析 SSE `data`，非流式
 ```
 
 - `CLAUDE_CODE_MAX_CONTEXT_TOKENS` 仅在配置了 `context_length` 时写入；
-- 客户端带来的占位 Token 会被替换为当前 provider 的真实 Key；
+- 一键接入会自动创建或复用名为「本机接入（自动创建）」的访问凭证，并把真实 Token 写入 `ANTHROPIC_AUTH_TOKEN`；占位 Token 只在尚未创建任何凭证时兼容使用；
+- 客户端带来的 Token 参与代理校验，转发前会被替换为当前 provider 的真实 Key；
 - 临时直连某个模型：`claude --model deepseek-flash`（名字必须在 `models` 中）；
 - Claude Code 对 `auto` 或自定义模型名可能打印 `[claude-code:unrecognized_model]` 警告，请求仍会正常走代理。
 
@@ -523,7 +525,7 @@ model_provider = "fireneb-router"
 name = "Fireneb Router"
 base_url = "http://127.0.0.1:4169/v1"
 wire_api = "responses"
-experimental_bearer_token = "fireneb-router-local"
+experimental_bearer_token = "fbr_（一键接入时自动写入）"
 ```
 
 同时会把 `~/.codex/models.json` 收敛为只含一个 `auto` 条目，并让 `model_catalog_json` 指向它；`context_window` 与配置里的上下文长度同步。改写前备份为 `models.json.bak-<时间戳>`。
@@ -545,6 +547,18 @@ codex -m minimax-m3
 
 如果从未接入过，就没有快照可还原。
 
+### 9.4 访问凭证
+
+面板侧边栏「访问凭证」管理调用模型所需的 Token：
+
+- 新建时可设有效期：1 小时 / 1 天 / 7 天 / 30 天 / 永不过期，或指定具体日期时间；
+- 「快速接入」区可直接复制 Claude Code、Codex、curl 和通用 JSON 参数（URL、模型名、Token）；
+- 吊销后该 Token 立即失效，列表保留记录；吊销不可恢复。
+
+**鉴权规则**：创建第一张凭证后开启强制校验，所有模型调用（包括本机 `127.0.0.1`）都必须携带 `Authorization: Bearer <token>` 或 `x-api-key: <token>`。未携带、已过期或已吊销一律返回 401。吊销最后一张凭证不会关闭鉴权；要彻底关闭，停止程序并删除 `fireneb-router-<配置名>-keys.json`。
+
+凭证只以明文保存在本机文件中，面板接口也只接受本机请求。不要把该文件外发。
+
 ---
 
 ## 10. 面板 HTTP API（自动化参考）
@@ -563,8 +577,11 @@ codex -m minimax-m3
 | GET | `/dashboard/api/calls?since=...&limit=...` | 最近调用明细 |
 | GET | `/dashboard/api/stream` | SSE 实时推送：有新记录时发 `event: stats`，25 秒心跳 |
 | GET | `/dashboard/api/agent-setup/{target}` | 查询 Claude/Codex 接入状态 |
-| POST | `/dashboard/api/agent-setup/{target}/apply` | 一键接入 |
+| POST | `/dashboard/api/agent-setup/{target}/apply` | 一键接入（自动写入真实访问凭证） |
 | POST | `/dashboard/api/agent-setup/{target}/restore` | 还原接入前配置 |
+| GET | `/dashboard/api/keys` | 访问凭证列表、鉴权状态与快速接入参数 |
+| POST | `/dashboard/api/keys` | 新建凭证，body `{"name":"...","expires_at":"2026-01-01T00:00:00Z"}`；`expires_at` 省略表示永不过期 |
+| POST | `/dashboard/api/keys/{id}/revoke` | 吊销凭证 |
 | GET | `/dashboard/api/autostart` | 开机自启状态 |
 | POST | `/dashboard/api/autostart` | 开关开机自启，body `{"enabled":true}` |
 
@@ -584,6 +601,7 @@ codex -m minimax-m3
 | 请求返回 502「未配置 anthropic 协议端点」 | 该 provider 没有对应协议 | 补 `protocols.anthropic`，或改用其他模型/provider |
 | 请求返回 502「upstream request failed」 | 网络、DNS、上游地址或 Key 错误 | 看日志里的上游 URL 与错误详情 |
 | 上游返回 401 | API Key 缺失或无效 | 检查 provider/端点 `api_key` 与 `auth_header` |
+| 代理返回 401「访问凭证无效、已过期或已吊销」 | 已创建凭证并开启强制校验，但客户端没带或带了旧的占位 Token | 到「访问凭证」页复制有效 Token；Claude Code / Codex 重新点一次「一键接入」 |
 | 上游模型名不对 | `override_model` 或 `models.*.model` 配置 | 按 5.3 节核对最终模型名 |
 | 改了端口不生效 | `listen` 需重启 | `FirenebRouter stop` 后重新启动 |
 | 改配置后代理还在用旧值 | 新配置校验失败，代理保留旧配置 | 看日志里的配置错误并修正 |
@@ -599,11 +617,11 @@ codex -m minimax-m3
 
 ## 12. 安全建议
 
-1. `config.json`、`.bak` 文件都含真实 Key，已被 `.gitignore` 忽略，不要提交或打包外发。
-2. 默认只监听 `127.0.0.1`。改成 `0.0.0.0` 会暴露无鉴权的代理端口，必须在防火墙或反向代理层补访问控制。
+1. `config.json`、`.bak` 文件和访问凭证文件都含真实密钥，已被 `.gitignore` 忽略，不要提交或打包外发。
+2. 默认只监听 `127.0.0.1`。改成 `0.0.0.0` 时，先在「访问凭证」页创建凭证；创建第一张凭证后所有请求都会强制校验。
 3. 面板写操作只接受本机请求，但读接口（统计等）没有账号体系；不要把面板端口直接暴露到公网。
-4. 一键接入写入的 `fireneb-router-local` 只是本地占位 Token，真实 Key 始终只存在于 `config.json`。
-5. 发布包不应包含 `config.json`；首次运行用 `gen-config` 生成模板。
+4. 访问凭证以明文保存在 `fireneb-router-<配置名>-keys.json`，只有本机可读；Tokens 形如 `fbr_...`，泄露后请立即吊销。
+5. 发布包不应包含 `config.json` 与凭证文件；首次运行用 `gen-config` 生成模板。
 
 ---
 

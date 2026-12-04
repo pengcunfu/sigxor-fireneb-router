@@ -28,6 +28,8 @@
 *.orig
 *.tmp
 *~
+# 访问凭证（含明文 Token）
+fireneb-router-*-keys.json
 
 # ===== 运行产物 =====
 # 日志：ccproxy.log / ccproxy.stderr.log

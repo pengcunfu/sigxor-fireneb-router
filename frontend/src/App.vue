@@ -1,8 +1,9 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
-import { Cpu, DataAnalysis, Document, List, Setting } from '@element-plus/icons-vue'
+import { Cpu, DataAnalysis, Document, Key, List, Setting } from '@element-plus/icons-vue'
 import StatsView from './views/StatsView.vue'
 import CallsView from './views/CallsView.vue'
+import KeysView from './views/KeysView.vue'
 import AgentConfigView from './views/AgentConfigView.vue'
 import SettingsView from './views/SettingsView.vue'
 import AboutView from './views/AboutView.vue'
@@ -19,6 +20,7 @@ const appVersion = ref('…')
 
 const pageTitle = computed(() => {
   if (page.value === 'calls') return '最近调用'
+  if (page.value === 'keys') return '访问凭证'
   if (page.value === 'claude') return 'Claude Code 配置'
   if (page.value === 'codex') return 'Codex 配置'
   if (page.value === 'settings') return '设置'
@@ -146,6 +148,10 @@ onMounted(() => {
             <el-icon><List /></el-icon>
             <span>最近调用</span>
           </el-menu-item>
+          <el-menu-item index="keys">
+            <el-icon><Key /></el-icon>
+            <span>访问凭证</span>
+          </el-menu-item>
           <el-menu-item index="claude">
             <el-icon><Cpu /></el-icon>
             <span>Claude Code</span>
@@ -217,6 +223,9 @@ onMounted(() => {
           </div>
           <div v-else-if="page === 'calls'" key="page-calls" class="page-root">
             <CallsView :active="true" @updated="onUpdated" />
+          </div>
+          <div v-else-if="page === 'keys'" key="page-keys" class="page-root">
+            <KeysView />
           </div>
           <div
             v-else-if="page === 'claude'"

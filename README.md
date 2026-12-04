@@ -69,6 +69,7 @@ fireneb-router/
 │   ├── config/           配置结构、加载校验、热重载、选路
 │   ├── confedit/         保序 JSON / 行级 TOML 编辑器
 │   ├── daemon/           后台进程、pid 文件、开机自启
+│   ├── keys/             访问凭证生成、校验、过期与吊销
 │   ├── logx/             日志器
 │   ├── proxy/            反向代理、协议识别、路径映射、token 用量
 │   ├── stats/            调用记录读写与聚合
@@ -79,7 +80,7 @@ fireneb-router/
 └── dist/                 构建产物（不入库）
 ```
 
-依赖是单向的：根目录 main → 其余包，`proxy` → `config` / `stats` / `logx` / `web`，`web` → `config` / `stats`，`tray` → `daemon` / `brand`，`config` / `daemon` → `brand`。`brand`、`confedit`、`stats`、`logx` 不依赖项目内的其他包。
+依赖是单向的：根目录 main → 其余包，`proxy` → `config` / `keys` / `stats` / `logx` / `web`，`web` → `config` / `keys` / `stats` / `agentcfg`，`tray` → `daemon` / `brand`，`config` / `daemon` / `keys` → `brand`。`brand`、`confedit`、`stats`、`logx` 不依赖项目内的其他包。
 
 ## 配置
 
@@ -230,7 +231,7 @@ fireneb-router/
 {
   "env": {
     "ANTHROPIC_BASE_URL": "http://127.0.0.1:4169",
-    "ANTHROPIC_AUTH_TOKEN": "fireneb-router-local",
+    "ANTHROPIC_AUTH_TOKEN": "fbr_（在「访问凭证」页生成）",
     "ANTHROPIC_MODEL": "auto",
     "ANTHROPIC_DEFAULT_HAIKU_MODEL": "auto",
     "ANTHROPIC_DEFAULT_SONNET_MODEL": "auto",
@@ -239,6 +240,8 @@ fireneb-router/
   }
 }
 ```
+
+`ANTHROPIC_AUTH_TOKEN` 不再固定为占位值：点「一键接入」时会自动创建（或复用）一张名为「本机接入」的凭证并写入真实 Token。凭证可以在侧边栏「访问凭证」里查看、复制和吊销；吊销后重新点一次「一键接入」即可换新。
 
 `CLAUDE_CODE_MAX_CONTEXT_TOKENS` 取自面板「上游厂商」里配置的上下文长度：配了 `default_model` 时用该模型的窗口，否则按时段路由取相关厂商的最小值；全部留空时不写入，Claude Code 仍按默认窗口估算。改完上下文长度后重新点一次「一键接入」即可更新。
 
@@ -267,8 +270,10 @@ model_provider = "fireneb-router"
 name = "Fireneb Router"
 base_url = "http://127.0.0.1:4169/v1"
 wire_api = "responses"
-experimental_bearer_token = "fireneb-router-local"
+experimental_bearer_token = "fbr_（在「访问凭证」页生成）"
 ```
+
+`experimental_bearer_token` 与 Claude Code 共用同一张「本机接入」凭证，点「一键接入」时自动写入真实 Token。
 
 同时会把 `~/.codex/models.json` 收敛为只含一个 `auto` 模型条目，并让 `config.toml` 的 `model_catalog_json` 指向它。`auto` 条目的展示名固定为 `auto`、描述为 `Fireneb Router · auto`，不会借用任何上游模型名；`context_window` 会同步成配置里的上下文长度。改写 `models.json` 前会先备份为 `models.json.bak-<时间戳>`，还原接入时会恢复原文件。
 
@@ -290,6 +295,19 @@ FirenebRouter config codex set model auto
 ```
 
 面板里同样可以编辑 `config.toml`、`models.json`；点「还原」会恢复首次接入前的快照。
+
+## 访问凭证
+
+侧边栏「访问凭证」用于把调用模型需要的 **URL、模型名和 Token** 集中展示出来，并且管理凭证的创建、复制、有效期与吊销。
+
+- **创建**：填写名称，有效期可选 1 小时 / 1 天 / 7 天 / 30 天 / 永不过期，也可以选具体日期时间；Token 形如 `fbr_xxxxxxxx`。
+- **复制**：列表里可显示、复制任意凭证；「快速接入」区可一键复制 Claude Code、Codex、curl 和通用 JSON 片段。
+- **吊销**：吊销后使用该凭证的请求立即返回 401，记录保留在列表里；吊销不可恢复。
+- **强制校验**：创建第一张凭证后自动开启，**所有模型调用（含本机 127.0.0.1）都必须携带有效凭证**，未携带、已过期或已吊销一律 401。吊销最后一张凭证也不会关闭校验；要彻底关闭，停止程序并删除凭证文件。
+- **一键接入**：Claude Code / Codex 的「一键接入」会自动创建或复用名为「本机接入（自动创建）」的凭证，并把真实 Token 写进客户端配置。吊销这张凭证后重新接入即可生成新的。
+- 凭证独立保存在配置文件同目录的 `fireneb-router-<配置名>-keys.json`（例如 `fireneb-router-config-keys.json`），不写进 `config.json`，接口只允许本机访问。
+
+升级后如果还没有创建过凭证，模型调用暂不校验，原有的一键接入继续可用；创建第一张凭证时会提示重新接入 Claude Code / Codex。
 
 ## 运行、后台、托盘与开机自启
 
@@ -360,13 +378,16 @@ token 用量来自上游响应里的 `usage` 字段：流式响应按 SSE 的 `d
 - 浏览器访问 `http://127.0.0.1:4169/dashboard/` 仅显示「请用桌面应用」提示；API 仍挂在 `/dashboard/api/*`
 - 旧地址 `/_ccproxy/` 会 301 到 `/dashboard/`
 
-面板有两个页签：
+侧边栏菜单：
 
 - **统计**：实时推送（有新的调用记录时自动刷新；「实时更新」关掉后只手动刷新）
   - 桌面窗口走 Wails 事件推送；浏览器走 `/dashboard/api/stream` 的 SSE，连不上时自动退回轮询
   - **概览**：总调用、错误率、P50 / 平均 / P95 / 最长耗时、总 token、缓存 token、响应总量
   - **图表**：按小时分布、Token 构成、按 provider / 模型 / 协议 / 时段分布、状态码、平均耗时、失败排行等；每张图可切表格视图
   - **最近调用**：明细表；顶部可切时间范围与默认模型
+- **最近调用**：完整调用明细，支持时间范围筛选。
+- **访问凭证**：创建、复制、吊销凭证，设置有效期，并一键复制 Claude Code / Codex / curl 的 URL、模型名与 Token。
+- **Claude Code / Codex**：编辑各自的全局配置、一键接入与还原。
 - **设置**：表单编辑 `config.json` 全部字段（基础、providers、models、windows）。保存后路由相关立即生效；`listen` / `log_file` / `stats_file` 需重启。写配置接口只接受本机请求，改动前留 `config.json.bak`。
 
 前端开发：

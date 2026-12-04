@@ -30,6 +30,7 @@ const (
 	// CodexProvider 是 Codex 启动器里的 model_provider 名。
 	CodexProvider = "fireneb-router"
 
-	// LocalToken 是本地启动器里占位用的鉴权 token（代理会替换成真实 Key）。
+	// LocalToken 是未启用访问凭证校验时的兼容占位 token。
+	// 启用凭证后，一键接入会改写为凭证页生成的真实 token。
 	LocalToken = "fireneb-router-local"
 )

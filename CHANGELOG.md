@@ -14,6 +14,9 @@
 
 ### 功能
 
+- **访问凭证管理与强制校验**：侧边栏新增「访问凭证」页，可创建、复制、吊销凭证并设置有效期（预设或自定义日期时间）；集中复制 Claude Code / Codex / curl / 通用 JSON 所需的 URL、模型名与 Token
+- 创建第一张凭证后，所有模型调用（含本机）强制校验 `Authorization: Bearer` 或 `x-api-key`，未携带、过期、已吊销一律 401；凭证独立保存为 `fireneb-router-<配置名>-keys.json`，不写进 `config.json`
+- Claude Code / Codex 一键接入改为自动创建或复用「本机接入」凭证并写入真实 Token；旧占位 Token 仅在尚未创建凭证时兼容
 - **实时刷新改为推送**：桌面窗口用 Wails 事件、浏览器用 `GET /dashboard/api/stream` 的 SSE，有新的调用记录时自动刷新；推送不可用时自动退回轮询
 - 统计面板读库改为增量快照 + 按查询参数缓存聚合结果，推送时不再重复全表扫描
 - 并发写统计加 `busy_timeout`；读请求改用只读连接，不再每次执行建表

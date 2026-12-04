@@ -423,3 +423,37 @@ func TestSetupStatusUnknownTarget(t *testing.T) {
 		t.Fatal("未知目标应报错")
 	}
 }
+
+func TestSetupWritesProvidedToken(t *testing.T) {
+	home := t.TempDir()
+	token := "fbr_test_token_123"
+	opts := setupOptions(home)
+	opts.Token = token
+
+	if _, err := ApplySetup(ClaudeTarget, opts); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(home, ".claude", "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var root map[string]any
+	if err := json.Unmarshal(data, &root); err != nil {
+		t.Fatal(err)
+	}
+	env, _ := root["env"].(map[string]any)
+	if got, _ := env["ANTHROPIC_AUTH_TOKEN"].(string); got != token {
+		t.Fatalf("ANTHROPIC_AUTH_TOKEN = %q，期望 %q", got, token)
+	}
+
+	if _, err := ApplySetup(CodexTarget, opts); err != nil {
+		t.Fatal(err)
+	}
+	data, err = os.ReadFile(filepath.Join(home, ".codex", "config.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), `experimental_bearer_token = "`+token+`"`) {
+		t.Fatalf("config.toml 未写入真实 token:\n%s", data)
+	}
+}
