@@ -5,10 +5,12 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"ccproxy/internal/config"
 	"ccproxy/internal/keys"
 	"ccproxy/internal/logx"
 )
@@ -91,5 +93,67 @@ func TestProxyRequiresAccessToken(t *testing.T) {
 	}
 	if rr := do(k.Token); rr.Code != http.StatusUnauthorized {
 		t.Fatalf("吊销后 status = %d, want 401", rr.Code)
+	}
+}
+
+// TestProxyRequireKeySwitch 验证面板开关能实时开启或关闭强制校验。
+func TestProxyRequireKeySwitch(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"ok":true}`)
+	}))
+	defer upstream.Close()
+
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.json")
+	raw := fmt.Sprintf(`{
+	  "default_provider": "p",
+	  "providers": {
+	    "p": { "model": "m", "protocols": { "chat": { "base_url": "%s/v1", "api_key": "up-key" } } }
+	  },
+	  "windows": []
+	}`, upstream.URL)
+	if err := os.WriteFile(cfgPath, []byte(raw), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.LoadConfig(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	holder := config.NewConfigHolder(cfgPath, cfg)
+	ks, err := keys.Load(filepath.Join(dir, "keys.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ks.Create("测试", nil); err != nil {
+		t.Fatal(err)
+	}
+
+	h := NewProxy(cfg, logx.NewWriterLogger(io.Discard), WithConfigHolder(holder), WithKeys(ks))
+	do := func() int {
+		req := httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(`{"model":"auto"}`))
+		req.Header.Set("Content-Type", "application/json")
+		rr := httptest.NewRecorder()
+		h.ServeHTTP(rr, req)
+		return rr.Code
+	}
+
+	// 默认开启：有凭证但请求没带 token，应拒绝。
+	if code := do(); code != http.StatusUnauthorized {
+		t.Fatalf("默认开启时 status = %d, want 401", code)
+	}
+	// 关闭开关后立即放行，无需重启代理。
+	if err := holder.SetRequireKey(false); err != nil {
+		t.Fatal(err)
+	}
+	if code := do(); code != http.StatusOK {
+		t.Fatalf("关闭开关后 status = %d, want 200", code)
+	}
+	// 再打开后立即恢复校验。
+	if err := holder.SetRequireKey(true); err != nil {
+		t.Fatal(err)
+	}
+	if code := do(); code != http.StatusUnauthorized {
+		t.Fatalf("重新开启后 status = %d, want 401", code)
 	}
 }

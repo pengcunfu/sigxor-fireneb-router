@@ -44,6 +44,21 @@ const draft = reactive({
   windows: [],
 })
 
+// extraTop 保存设置页不编辑的顶层字段（例如凭证页的 require_key），
+// 保存时原样写回，避免在这里保存其他改动时把它们重置。
+const extraTop = ref({})
+const EDITABLE_TOP_KEYS = new Set([
+  'listen',
+  'log_file',
+  'stats_file',
+  'default_provider',
+  'auto_model',
+  'default_model',
+  'providers',
+  'models',
+  'windows',
+])
+
 function normalizeConfig(data) {
   const cfg = structuredClone(data || {})
   cfg.providers ||= {}
@@ -86,6 +101,9 @@ function applyDraft(cfg) {
   syncRecord(draft.providers, n.providers || {})
   syncRecord(draft.models, n.models || {})
   draft.windows.splice(0, draft.windows.length, ...(n.windows || []))
+  extraTop.value = Object.fromEntries(
+    Object.entries(n).filter(([key]) => !EDITABLE_TOP_KEYS.has(key)),
+  )
   configRevision.value += 1
 }
 
@@ -103,7 +121,11 @@ async function load() {
 
 function collect() {
   // Vue reactive Proxy 不能 structuredClone，先走 JSON 得到纯对象。
-  const body = JSON.parse(JSON.stringify(draft))
+  // 先铺上设置页不编辑的顶层字段，再用表单内容覆盖。
+  const body = {
+    ...JSON.parse(JSON.stringify(extraTop.value)),
+    ...JSON.parse(JSON.stringify(draft)),
+  }
   body.providers ||= {}
   Object.values(body.providers).forEach((p) => {
     if (!p) return

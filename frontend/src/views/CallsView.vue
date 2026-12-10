@@ -3,7 +3,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { fetchCalls, watchStats } from '../api'
 import InlineSelect from '../components/InlineSelect.vue'
-import { fmtBytes, fmtInt, fmtMsShort, fmtTime } from '../utils/format'
+import { fmtBytes, fmtCacheRate, fmtInt, fmtMsShort, fmtTime } from '../utils/format'
 
 const props = defineProps({
   active: { type: Boolean, default: true },
@@ -21,20 +21,29 @@ let reloading = false
 let queued = false
 
 const rows = computed(() =>
-  (calls.value || []).map((c) => ({
-    ...c,
-    timeLabel: fmtTime(c.ts),
-    modelLabel: c.model || '透传',
-    pathLabel: `${c.method || 'GET'} ${c.path || ''}`.trim(),
-    upstreamLabel: c.upstream || `${c.method || 'GET'} ${c.path || ''}`.trim() || '—',
-    latencyLabel: fmtMsShort(c.latency_ms),
-    bytesLabel: fmtBytes(c.bytes),
-    tokenIn: fmtInt(c.input_tokens),
-    tokenOut: fmtInt(c.output_tokens),
-    tokenCache: fmtInt((c.cache_read_tokens ?? 0) + (c.cache_write_tokens ?? 0)),
-    hasCache: (c.cache_read_tokens ?? 0) + (c.cache_write_tokens ?? 0) > 0,
-    ok: c.status >= 200 && c.status < 400,
-  })),
+  (calls.value || []).map((c) => {
+    const cacheRead = c.cache_read_tokens ?? 0
+    const cacheWrite = c.cache_write_tokens ?? 0
+    const input = c.input_tokens ?? 0
+    const cacheTotal = cacheRead + cacheWrite
+    // 输入已扣除缓存命中，三项相加才是本次请求的提示总量。
+    const promptTotal = input + cacheTotal
+    return {
+      ...c,
+      timeLabel: fmtTime(c.ts),
+      modelLabel: c.model || '透传',
+      pathLabel: `${c.method || 'GET'} ${c.path || ''}`.trim(),
+      upstreamLabel: c.upstream || `${c.method || 'GET'} ${c.path || ''}`.trim() || '—',
+      latencyLabel: fmtMsShort(c.latency_ms),
+      bytesLabel: fmtBytes(c.bytes),
+      tokenIn: fmtInt(input),
+      tokenOut: fmtInt(c.output_tokens),
+      tokenCache: fmtInt(cacheTotal),
+      hasCache: cacheTotal > 0,
+      cacheRate: fmtCacheRate(cacheRead, promptTotal),
+      ok: c.status >= 200 && c.status < 400,
+    }
+  }),
 )
 
 async function load() {
@@ -165,7 +174,14 @@ onUnmounted(() => {
             <span class="call-label">Token</span>
             <span class="call-val">
               {{ row.tokenIn }}/{{ row.tokenOut }}
-              <span v-if="row.hasCache" class="call-token-cache">· 缓存 {{ row.tokenCache }}</span>
+              <span
+                v-if="row.hasCache || row.cacheRate"
+                class="call-token-cache"
+                title="缓存率 = 缓存读 / (输入 + 缓存读 + 缓存写)"
+              >
+                <template v-if="row.hasCache"> · 缓存 {{ row.tokenCache }}</template>
+                <template v-if="row.cacheRate"> · 缓存率 {{ row.cacheRate }}</template>
+              </span>
             </span>
           </p>
         </article>

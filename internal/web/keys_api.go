@@ -47,10 +47,13 @@ type connectInfo struct {
 
 // keyState 是凭证页一次拉取到的全部状态。
 type keyState struct {
-	Available bool        `json:"available"`
-	Enforced  bool        `json:"enforced"`
-	Keys      []keyView   `json:"keys"`
-	Connect   connectInfo `json:"connect"`
+	Available bool `json:"available"`
+	// RequireKey 是配置里的强制校验开关，用户可以直接在凭证页切换。
+	RequireKey bool `json:"require_key"`
+	// Enforced 表示当前是否真的会拦截调用：开关开启且凭证文件里存在过记录。
+	Enforced bool        `json:"enforced"`
+	Keys     []keyView   `json:"keys"`
+	Connect  connectInfo `json:"connect"`
 }
 
 func newKeyView(k keys.Key, now time.Time) keyView {
@@ -109,6 +112,37 @@ func registerKeyRoutes(mux *http.ServeMux, o *dashOptions) {
 		})
 	})
 
+	mux.HandleFunc("PUT /dashboard/api/keys/enforcement", func(w http.ResponseWriter, r *http.Request) {
+		if !isLoopbackRequest(r) {
+			writeJSON(w, http.StatusForbidden, map[string]any{"error": "只允许本机修改强制校验开关"})
+			return
+		}
+		if o.holder == nil {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "配置未加载，无法修改强制校验开关"})
+			return
+		}
+		var body struct {
+			RequireKey *bool `json:"require_key"`
+		}
+		dec := json.NewDecoder(io.LimitReader(r.Body, maxKeyBodyBytes))
+		if err := dec.Decode(&body); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "请求体不是合法 JSON: " + err.Error()})
+			return
+		}
+		if body.RequireKey == nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "缺少 require_key"})
+			return
+		}
+		if err := o.holder.SetRequireKey(*body.RequireKey); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":    true,
+			"state": o.keyState(),
+		})
+	})
+
 	mux.HandleFunc("POST /dashboard/api/keys/{id}/revoke", func(w http.ResponseWriter, r *http.Request) {
 		if !isLoopbackRequest(r) {
 			writeJSON(w, http.StatusForbidden, map[string]any{"error": "只允许本机吊销访问凭证"})
@@ -141,7 +175,9 @@ func (o *dashOptions) keyState() keyState {
 	if o.keys == nil {
 		return st
 	}
-	st.Enforced = o.keys.Enforced()
+	st.RequireKey = o.currentConfig().RequireKeyEnabled()
+	// 开关开启但还没有任何凭证记录时不会拦截，提示前端给出明确说明。
+	st.Enforced = st.RequireKey && o.keys.Enforced()
 	now := time.Now()
 	for _, k := range o.keys.List() {
 		st.Keys = append(st.Keys, newKeyView(k, now))

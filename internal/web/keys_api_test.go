@@ -2,6 +2,7 @@ package web
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -75,6 +76,9 @@ func TestKeyAPI(t *testing.T) {
 	}
 	if len(st.Keys) != 0 {
 		t.Fatalf("初始凭证数 = %d, want 0", len(st.Keys))
+	}
+	if !st.RequireKey {
+		t.Error("省略 require_key 时应默认开启")
 	}
 	if st.Connect.BaseURL != "http://127.0.0.1:4169" {
 		t.Errorf("base_url = %q", st.Connect.BaseURL)
@@ -156,5 +160,52 @@ func TestKeyAPI(t *testing.T) {
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusBadRequest {
 		t.Fatalf("过去时间 status = %d, want 400", res.StatusCode)
+	}
+
+	// 开关：关闭后即使存在凭证记录也不再拦截，重新打开立即恢复。
+	putEnforcement := func(value bool) keyState {
+		t.Helper()
+		req, err := http.NewRequest("PUT", srv.URL+"/dashboard/api/keys/enforcement",
+			strings.NewReader(fmt.Sprintf(`{"require_key":%t}`, value)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		if res.StatusCode != http.StatusOK {
+			body, _ := io.ReadAll(res.Body)
+			t.Fatalf("PUT enforcement = %d: %s", res.StatusCode, body)
+		}
+		var out struct {
+			Ok    bool     `json:"ok"`
+			State keyState `json:"state"`
+		}
+		if err := json.NewDecoder(res.Body).Decode(&out); err != nil {
+			t.Fatal(err)
+		}
+		if !out.Ok {
+			t.Fatal("切换开关未返回 ok")
+		}
+		return out.State
+	}
+
+	if st := putEnforcement(false); st.RequireKey || st.Enforced {
+		t.Fatalf("关闭开关后状态 = %+v", st)
+	}
+	// 开关写进配置文件，重新加载后仍然是关闭的。
+	reloaded, err := config.LoadConfig(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reloaded.RequireKeyEnabled() {
+		t.Error("配置文件中的 require_key 未关闭")
+	}
+
+	if st := putEnforcement(true); !st.RequireKey || !st.Enforced {
+		t.Fatalf("重新开启后状态 = %+v", st)
 	}
 }

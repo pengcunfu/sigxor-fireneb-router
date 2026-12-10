@@ -121,6 +121,9 @@ type Config struct {
 	// （auto、空、或未在 models 中配置的名字）时统一直连这个模型。
 	// 留空表示按时段自动路由。
 	DefaultModel string `json:"default_model,omitempty"`
+	// RequireKey 控制是否强制校验访问凭证，省略时默认开启。
+	// 关闭后即使已经创建凭证也不校验，适合仅在本机使用的场景。
+	RequireKey *bool `json:"require_key,omitempty"`
 	// AutoModel 是触发按时段自动路由的客户端模型名，默认 "auto"。
 	AutoModel string                 `json:"auto_model,omitempty"`
 	Models    map[string]*ModelRoute `json:"models,omitempty"`
@@ -128,11 +131,23 @@ type Config struct {
 	Windows   []Window               `json:"windows"`
 }
 
+// RequireKeyEnabled 返回是否强制校验访问凭证。
+//
+// 未配置 require_key 时视为开启，与引入开关之前的行为保持一致：
+// 凭证文件里存在过记录就校验。真正是否拦截还取决于凭证存储里有没有记录。
+func (c *Config) RequireKeyEnabled() bool {
+	if c == nil || c.RequireKey == nil {
+		return true
+	}
+	return *c.RequireKey
+}
+
 const Template = `{
   "listen": "127.0.0.1:4169",
   "log_file": "logs/fireneb-router.log",
   "stats_file": "fireneb-router-stats.db",
   "default_provider": "deepseek",
+  "require_key": true,
   "auto_model": "auto",
   "models": {
     "deepseek-flash": { "provider": "deepseek" },

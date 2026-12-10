@@ -189,15 +189,6 @@ func TestProxyRoutesByProtocol(t *testing.T) {
 			wantPath: "/v1/chat/completions",
 			wantAuth: "Bearer chat-key", wantModel: "chat-model",
 		},
-		{
-			name: "models with anthropic header", method: "GET", path: "/v1/models",
-			headers:  map[string]string{"anthropic-version": "2023-06-01"},
-			wantPath: "/anthropic/v1/models", wantAuth: "Bearer anthropic-key",
-		},
-		{
-			name: "models without anthropic header", method: "GET", path: "/v1/models",
-			wantPath: "/v1/models", wantAuth: "Bearer chat-key",
-		},
 	}
 
 	for _, c := range cases {

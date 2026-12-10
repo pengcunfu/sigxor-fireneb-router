@@ -482,3 +482,32 @@ func loadTestConfig(t *testing.T, s string) *Config {
 	}
 	return cfg
 }
+
+func TestRequireKeyDefaultAndOverride(t *testing.T) {
+	// 省略 require_key 视为开启，与引入开关之前的行为保持一致。
+	cfg := loadTestConfig(t, `{
+	  "default_provider": "p",
+	  "providers": { "p": { "base_url": "https://example.com", "model": "m" } },
+	  "windows": []
+	}`)
+	if !cfg.RequireKeyEnabled() {
+		t.Error("省略 require_key 时应默认开启")
+	}
+
+	// 显式 false 时关闭强制校验。
+	cfg = loadTestConfig(t, `{
+	  "default_provider": "p",
+	  "require_key": false,
+	  "providers": { "p": { "base_url": "https://example.com", "model": "m" } },
+	  "windows": []
+	}`)
+	if cfg.RequireKeyEnabled() {
+		t.Error("require_key=false 时应关闭强制校验")
+	}
+
+	// 配置未加载时按默认开启处理，避免意外放行。
+	var nilCfg *Config
+	if !nilCfg.RequireKeyEnabled() {
+		t.Error("nil 配置应按默认开启处理")
+	}
+}

@@ -282,10 +282,13 @@ func (a *App) startProxy() error {
 	}
 
 	a.logStartup(lg, cfg)
-	if ks.Enforced() {
+	switch {
+	case !cfg.RequireKeyEnabled():
+		lg.Printf("访问凭证 %s（强制校验已在配置中关闭，模型调用不校验）", ks.Path())
+	case ks.Enforced():
 		lg.Printf("访问凭证 %s（已开启强制校验）", ks.Path())
-	} else {
-		lg.Printf("访问凭证 %s（尚未创建，模型调用暂不校验）", ks.Path())
+	default:
+		lg.Printf("访问凭证 %s（尚未创建凭证，强制校验暂不生效）", ks.Path())
 	}
 
 	a.mu.Lock()

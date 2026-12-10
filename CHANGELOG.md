@@ -14,8 +14,11 @@
 
 ### 功能
 
+- **模型列表接口返回本代理支持的全部模型**：`GET /v1/models` 不再透传给上游，而是直接由本地配置生成，包含 `auto`、`auto_model` 别名与 `models` 里的全部键；带 Anthropic 头的请求返回 Anthropic 格式（支持 `limit` / `after_id` / `before_id` 分页），其余返回 OpenAI 格式；`GET /v1/models/{名称}` 可查询单个模型。解决客户端接入后只能看到上游自己两个模型、选不到本代理全部别名的问题
+- **最近调用显示缓存率**：每条调用在 Token 后显示缓存读+写总量与缓存命中率（缓存读 / 输入总量）；没有 token 上报的请求不显示
 - **访问凭证管理与强制校验**：侧边栏新增「访问凭证」页，可创建、复制、吊销凭证并设置有效期（预设或自定义日期时间）；集中复制 Claude Code / Codex / curl / 通用 JSON 所需的 URL、模型名与 Token
 - 创建第一张凭证后，所有模型调用（含本机）强制校验 `Authorization: Bearer` 或 `x-api-key`，未携带、过期、已吊销一律 401；凭证独立保存为 `fireneb-router-<配置名>-keys.json`，不写进 `config.json`
+- 强制校验改为可配置：`config.json` 新增 `require_key`（默认 `true`），凭证页提供开关，写入后立即生效；关闭后即使已创建凭证也直接放行
 - Claude Code / Codex 一键接入改为自动创建或复用「本机接入」凭证并写入真实 Token；旧占位 Token 仅在尚未创建凭证时兼容
 - **实时刷新改为推送**：桌面窗口用 Wails 事件、浏览器用 `GET /dashboard/api/stream` 的 SSE，有新的调用记录时自动刷新；推送不可用时自动退回轮询
 - 统计面板读库改为增量快照 + 按查询参数缓存聚合结果，推送时不再重复全表扫描
@@ -44,6 +47,7 @@
 
 ### 内部
 
+- **新增 `make upgrade`**：构建后原地升级 Windows 生产实例，按 pid 文件停止当前进程（无 pid 时按 exe 完整路径兜底），备份为 `FirenebRouter.exe.bak` 后替换并重新后台启动；启动失败自动回滚旧版本。只替换 exe，不改配置、凭证与统计库
 - 入口迁到仓库根目录（`main.go` / `app.go`），去掉 `cmd/ccproxy`；`internal/` 下各包职责不变
 - 新增 Wails 配置（`wails.json`、`build/`、`frontend/dist`）；`make build` / `scripts/build.cmd` 优先走 `wails build`
 - 新增 Makefile（`make build` / `make dist` / `make clean` / `make sync-frontend`），构建脚本与客户端启动器在 `scripts/`

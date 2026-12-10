@@ -36,6 +36,7 @@ dist\FirenebRouter.exe gen-config
   "stats_file": "fireneb-router-stats.db",
   "default_provider": "deepseek",
   "default_model": "",
+  "require_key": true,
   "auto_model": "auto",
   "models": {
     "deepseek-flash": { "provider": "deepseek" },
@@ -99,6 +100,7 @@ dist\FirenebRouter.exe gen-config
 | `stats_file` | string | 否 | `fireneb-router-stats.db` | 调用统计存储路径；以 `.jsonl` 结尾时自动迁移到同名 `.db`。改完需重启 |
 | `default_provider` | string | **是** | 无 | 未命中任何时段时使用的 provider，必须存在于 `providers` |
 | `default_model` | string | 否 | 空 | 全局默认模型：客户端没指定可识别模型时直连它，留空则按时段路由 |
+| `require_key` | bool | 否 | `true` | 是否强制校验访问凭证。省略视为开启；设为 `false` 后即使已创建凭证也直接放行，写入后立即生效 |
 | `auto_model` | string | 否 | `auto` | 除内置 `auto` 外的自动路由别名 |
 | `models` | object | 否 | 空 | 客户端模型名到 provider 的直连映射 |
 | `providers` | object | **是** | 无 | 至少一个 provider |
@@ -331,6 +333,17 @@ query 参数（例如 Claude Code 的 `?beta=true`）原样保留。流式响应
 
 修改上下文长度后，重新点一次「一键接入」即可同步到客户端。
 
+### 5.6 模型列表接口
+
+客户端（如 Cherry Studio、LobeChat）接入时通常先请求 `GET /v1/models` 拉取可选模型。Fireneb Router 不把这个请求透传给上游，而是直接返回本机配置里支持的模型：
+
+- 列表 = 内置 `auto` + `auto_model` 别名 + `models` 的全部键（去重，`auto` 排在最前，其余按名称排序）；
+- 请求带 `anthropic-version` / `anthropic-beta` 头时返回 Anthropic 格式（`data[].type` 为 `model`），默认返回全部，支持 `limit` / `after_id` / `before_id` 游标分页；
+- 其他请求返回 OpenAI 格式（`{"object":"list","data":[{"id":...}]}`），`owned_by` 为对应的 provider，配置了 `context_length` 的模型会一并返回该字段；
+- 支持 `GET /v1/models/{名称}` 查询单个模型，名称不区分大小写；未配置的名字返回 404。
+
+这样客户端看到的模型名与代理实际支持的名字一致，选中后能正确选路，不会再出现「列表里有某模型、调用却回退到 auto」的情况。上游自己的模型表不会透传。
+
 ---
 
 ## 6. 热加载、保存与校验
@@ -555,9 +568,13 @@ codex -m minimax-m3
 - 「快速接入」区可直接复制 Claude Code、Codex、curl 和通用 JSON 参数（URL、模型名、Token）；
 - 吊销后该 Token 立即失效，列表保留记录；吊销不可恢复。
 
-**鉴权规则**：创建第一张凭证后开启强制校验，所有模型调用（包括本机 `127.0.0.1`）都必须携带 `Authorization: Bearer <token>` 或 `x-api-key: <token>`。未携带、已过期或已吊销一律返回 401。吊销最后一张凭证不会关闭鉴权；要彻底关闭，停止程序并删除 `fireneb-router-<配置名>-keys.json`。
+**鉴权规则**：强制校验由配置项 `require_key` 控制（默认开启，面板凭证页的开关直接修改它，写入后立即生效，无需重启）。
 
-凭证只以明文保存在本机文件中，面板接口也只接受本机请求。不要把该文件外发。
+- 开关开启且凭证文件里存在过记录时：所有模型调用（包括本机 `127.0.0.1`）都必须携带 `Authorization: Bearer <token>`、`Authorization: <token>` 或 `x-api-key: <token>`。未携带、已过期或已吊销一律返回 401。
+- 开关开启但还没有任何凭证记录时：没有可校验的凭证，调用暂不拦截；创建第一张凭证后立即开始校验。
+- 开关关闭时：无论是否创建过凭证，所有调用直接放行。适合只在本机使用的场景；对外提供服务时请保持开启。
+
+凭证记录具有粘性：文件里只要创建过凭证（含已过期、已吊销），开关开启就会持续校验，吊销最后一张也不会自动关闭。面板接口只接受本机请求；凭证只以明文保存在本机文件中，不要把该文件外发。
 
 ---
 
@@ -581,6 +598,7 @@ codex -m minimax-m3
 | POST | `/dashboard/api/agent-setup/{target}/restore` | 还原接入前配置 |
 | GET | `/dashboard/api/keys` | 访问凭证列表、鉴权状态与快速接入参数 |
 | POST | `/dashboard/api/keys` | 新建凭证，body `{"name":"...","expires_at":"2026-01-01T00:00:00Z"}`；`expires_at` 省略表示永不过期 |
+| PUT | `/dashboard/api/keys/enforcement` | 开关强制校验，body `{"require_key":true}`；写回 `config.json` 并立即生效 |
 | POST | `/dashboard/api/keys/{id}/revoke` | 吊销凭证 |
 | GET | `/dashboard/api/autostart` | 开机自启状态 |
 | POST | `/dashboard/api/autostart` | 开关开机自启，body `{"enabled":true}` |
@@ -601,7 +619,7 @@ codex -m minimax-m3
 | 请求返回 502「未配置 anthropic 协议端点」 | 该 provider 没有对应协议 | 补 `protocols.anthropic`，或改用其他模型/provider |
 | 请求返回 502「upstream request failed」 | 网络、DNS、上游地址或 Key 错误 | 看日志里的上游 URL 与错误详情 |
 | 上游返回 401 | API Key 缺失或无效 | 检查 provider/端点 `api_key` 与 `auth_header` |
-| 代理返回 401「访问凭证无效、已过期或已吊销」 | 已创建凭证并开启强制校验，但客户端没带或带了旧的占位 Token | 到「访问凭证」页复制有效 Token；Claude Code / Codex 重新点一次「一键接入」 |
+| 代理返回 401「访问凭证无效、已过期或已吊销」 | 已创建凭证且 `require_key` 开启，但客户端没带或带了旧的占位 Token | 到「访问凭证」页复制有效 Token；Claude Code / Codex 重新点一次「一键接入」 |
 | 上游模型名不对 | `override_model` 或 `models.*.model` 配置 | 按 5.3 节核对最终模型名 |
 | 改了端口不生效 | `listen` 需重启 | `FirenebRouter stop` 后重新启动 |
 | 改配置后代理还在用旧值 | 新配置校验失败，代理保留旧配置 | 看日志里的配置错误并修正 |
@@ -618,7 +636,7 @@ codex -m minimax-m3
 ## 12. 安全建议
 
 1. `config.json`、`.bak` 文件和访问凭证文件都含真实密钥，已被 `.gitignore` 忽略，不要提交或打包外发。
-2. 默认只监听 `127.0.0.1`。改成 `0.0.0.0` 时，先在「访问凭证」页创建凭证；创建第一张凭证后所有请求都会强制校验。
+2. 默认只监听 `127.0.0.1`。改成 `0.0.0.0` 时，先在「访问凭证」页创建凭证，并确认强制校验开关为开启（`require_key` 默认开启）；开关关闭时所有请求都会直接放行。
 3. 面板写操作只接受本机请求，但读接口（统计等）没有账号体系；不要把面板端口直接暴露到公网。
 4. 访问凭证以明文保存在 `fireneb-router-<配置名>-keys.json`，只有本机可读；Tokens 形如 `fbr_...`，泄露后请立即吊销。
 5. 发布包不应包含 `config.json` 与凭证文件；首次运行用 `gen-config` 生成模板。

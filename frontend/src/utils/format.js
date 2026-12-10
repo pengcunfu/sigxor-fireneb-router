@@ -79,3 +79,19 @@ export function pct(part, whole) {
   if (!whole) return '0%'
   return ((part / whole) * 100).toFixed(part / whole < 0.01 ? 2 : 1) + '%'
 }
+
+/**
+ * 缓存命中率：缓存读 / (输入 + 缓存读 + 缓存写)。
+ *
+ * 统计口径里 input_tokens 已扣除缓存命中，三项相加就是本次提示的总输入。
+ * 没有输入 token 时返回空串，由调用方决定是否展示。
+ */
+export function fmtCacheRate(read, total) {
+  read = read ?? 0
+  total = total ?? 0
+  if (total <= 0) return ''
+  const rate = (read / total) * 100
+  if (rate <= 0) return '0%'
+  if (rate < 0.1) return '<0.1%'
+  return trimZero(rate.toFixed(1)) + '%'
+}

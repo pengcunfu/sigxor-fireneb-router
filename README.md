@@ -28,10 +28,35 @@
 make                :: 显示可用命令
 make build          :: 本机构建（优先 wails build，含 Vue 前端），产物在 dist\
 make dist           :: 交叉编译 4 个平台（先 vite build 再 go build）
+make upgrade        :: 构建后替换生产机 exe：停止 → 备份 → 替换 → 启动（Windows）
 make clean          :: 清掉 dist\ 与 build\bin\
 ```
 
 `make build` 和 `scripts\build.cmd` 做的是同一件事（没装 make 时用后者）。
+
+### 一键升级生产实例
+
+`make upgrade` 先执行 `make build`，再调用 `scripts/upgrade.sh` 完成原地升级：
+
+1. 用程序自带的 `stop` 按 pid 文件停止当前实例（若实例是手动 `run` 启动、没有 pid 文件，会按 exe 完整路径兜底结束进程）；
+2. 把旧 exe 备份为 `FirenebRouter.exe.bak`；
+3. 用 `dist\FirenebRouter.exe` 覆盖目标 exe；
+4. 用程序自带的 `start` 后台启动新版本并做存活检查。启动失败会自动还原备份并重新拉起旧版本。
+
+目标路径可用变量覆盖，默认是本机生产目录：
+
+```bat
+make upgrade
+make upgrade UPGRADE_EXE=D:/Other/FirenebRouter.exe UPGRADE_CONFIG=D:/Other/config.json
+```
+
+只替换 exe，不会改动生产目录里的 `config.json`、凭证和统计数据库。脚本支持 `--dry-run` 仅检查参数与路径：
+
+```bash
+sh scripts/upgrade.sh --from dist/FirenebRouter.exe \
+  --to D:/App/Tools/FirenebRouter/FirenebRouter.exe \
+  --config D:/App/Tools/FirenebRouter/config.json --dry-run
+```
 
 版本号默认取 `git describe --tags --always --dirty`，也可以显式指定：
 
@@ -180,6 +205,8 @@ fireneb-router/
 - 自动路由时仍沿用端点覆盖规则：端点/Provider 写了 `model` 就覆盖客户端 model，显式 `override_model: false` 则透传；`config.json` 里的 `model` 必须是上游真实模型名。
 - Claude Code 对 `auto` 或自定义模型名可能打印一条 `[claude-code:unrecognized_model]` 警告，请求仍会正常走代理。
 
+客户端从本代理拉取模型列表（`GET /v1/models`）时，返回的是**本机配置支持的全部模型**：`auto` + `auto_model` 别名 + `models` 里的每个键，而不是当前上游自己的模型表。带 `anthropic-version` 头的请求返回 Anthropic 格式，其余返回 OpenAI 格式；`GET /v1/models/{名称}` 可查询单个模型。这样模型列表里出现的名字都能直接用于调用，不会出现「列表里有、调用却回退到 auto」的情况。详见 `docs/CONFIGURATION.md` 的「模型列表接口」。
+
 ### 全局默认模型（`default_model`）
 
 `default_model` 是一个"手动挡"：配了它，客户端没指定可识别的模型（`auto`、空、或未在 `models` 中配置的名字）就统一直连这个模型，不再按时段切换。
@@ -303,11 +330,11 @@ FirenebRouter config codex set model auto
 - **创建**：填写名称，有效期可选 1 小时 / 1 天 / 7 天 / 30 天 / 永不过期，也可以选具体日期时间；Token 形如 `fbr_xxxxxxxx`。
 - **复制**：列表里可显示、复制任意凭证；「快速接入」区可一键复制 Claude Code、Codex、curl 和通用 JSON 片段。
 - **吊销**：吊销后使用该凭证的请求立即返回 401，记录保留在列表里；吊销不可恢复。
-- **强制校验**：创建第一张凭证后自动开启，**所有模型调用（含本机 127.0.0.1）都必须携带有效凭证**，未携带、已过期或已吊销一律 401。吊销最后一张凭证也不会关闭校验；要彻底关闭，停止程序并删除凭证文件。
+- **强制校验开关**：凭证页可随时开启或关闭，对应 `config.json` 的 `require_key`（默认开启），保存后立即生效、无需重启。开启且已创建过凭证时，**所有模型调用（含本机 127.0.0.1）都必须携带有效凭证**，未携带、已过期或已吊销一律 401；关闭后直接放行。凭证记录具有粘性：吊销最后一张凭证不会自动关闭校验。
 - **一键接入**：Claude Code / Codex 的「一键接入」会自动创建或复用名为「本机接入（自动创建）」的凭证，并把真实 Token 写进客户端配置。吊销这张凭证后重新接入即可生成新的。
 - 凭证独立保存在配置文件同目录的 `fireneb-router-<配置名>-keys.json`（例如 `fireneb-router-config-keys.json`），不写进 `config.json`，接口只允许本机访问。
 
-升级后如果还没有创建过凭证，模型调用暂不校验，原有的一键接入继续可用；创建第一张凭证时会提示重新接入 Claude Code / Codex。
+升级后如果还没有创建过凭证，模型调用暂不校验，原有的一键接入继续可用；创建第一张凭证时会提示重新接入 Claude Code / Codex。只想在本机使用、不需要鉴权时，也可以直接在凭证页关闭强制校验开关。
 
 ## 运行、后台、托盘与开机自启
 

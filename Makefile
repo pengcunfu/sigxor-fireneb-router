@@ -6,6 +6,14 @@ BINARY    := FirenebRouter
 DIST_DIR  := dist
 PKG       := .
 PLATFORMS := windows/amd64 linux/amd64 darwin/amd64 darwin/arm64
+EXT       := $(if $(filter Windows_NT,$(OS)),.exe,)
+
+# Production install replaced by `make upgrade` (Windows only).
+# Override on the command line, e.g.
+#   make upgrade UPGRADE_EXE=D:/Other/FirenebRouter.exe
+UPGRADE_EXE    ?= D:/App/Tools/FirenebRouter/FirenebRouter.exe
+UPGRADE_CONFIG ?= D:/App/Tools/FirenebRouter/config.json
+UPGRADE_FROM   ?= $(DIST_DIR)/$(BINARY)$(EXT)
 
 # On Windows, make falls back to cmd.exe when sh.exe is not on PATH.
 # That breaks every recipe below (rm / cp / if [ ]) and the errors look like
@@ -36,17 +44,19 @@ endif
 VERSION ?= $(shell git describe --tags --always --dirty)
 COMMIT  ?= $(shell git rev-parse --short HEAD)
 
-.PHONY: help run build dist clean sync-frontend
+.PHONY: help run build dist clean sync-frontend upgrade
 
 help:
 	@echo "Fireneb Router - available commands"
 	@echo ""
 	@echo "  make run             wails dev (hot reload desktop + frontend)"
-	@echo "  make build           build $(DIST_DIR)/$(BINARY) (Wails desktop) with config and docs"
+	@echo "  make build           build $(DIST_DIR)/$(BINARY)$(EXT) (Wails desktop) with config and docs"
 	@echo "  make sync-frontend   copy internal/web/assets -> frontend/dist"
 	@echo "  make dist            cross-compile $(words $(PLATFORMS)) platforms into $(DIST_DIR)/"
+	@echo "  make upgrade         build, then stop/replace/restart the production exe (Windows)"
 	@echo "  make clean           remove $(DIST_DIR)/ and build/bin/"
 	@echo ""
+	@echo "  upgrade targets: $(UPGRADE_EXE)"
 	@echo "  variables: VERSION=$(VERSION) COMMIT=$(COMMIT)"
 
 run:
@@ -107,3 +117,16 @@ dist:
 clean:
 	@rm -rf $(DIST_DIR) build/bin
 	@echo "[ok] removed $(DIST_DIR)/ and build/bin/"
+
+# Build a fresh exe, then upgrade the running production install in place:
+# stop current instance -> backup to <exe>.bak -> replace -> start.
+# Rolls back to the backup if the new exe fails to start.
+# Windows only; the target config file is never modified.
+upgrade: build
+	@if [ "$(OS)" != "Windows_NT" ]; then \
+	  echo "[error] make upgrade is Windows-only"; exit 1; \
+	fi; \
+	[ -f "$(UPGRADE_FROM)" ] || { \
+	  echo "[error] build output missing: $(UPGRADE_FROM)"; exit 1; \
+	}; \
+	sh scripts/upgrade.sh --from "$(UPGRADE_FROM)" --to "$(UPGRADE_EXE)" --config "$(UPGRADE_CONFIG)"

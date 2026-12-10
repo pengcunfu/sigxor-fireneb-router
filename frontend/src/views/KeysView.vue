@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { createKey, fetchKeys, revokeKey } from '../api'
+import { createKey, fetchKeys, revokeKey, setKeyEnforcement } from '../api'
 import { copyText } from '../utils/clipboard'
 import { fmtTime } from '../utils/format'
 
@@ -10,11 +10,14 @@ const loaded = ref(false)
 const loadError = ref('')
 const state = ref({
   available: false,
+  require_key: true,
   enforced: false,
   keys: [],
   connect: { models: [] },
 })
 const selectedId = ref('')
+const requireKey = ref(true)
+const switching = ref(false)
 const revealed = reactive({})
 const snippetTab = ref('json')
 
@@ -116,16 +119,45 @@ async function copy(text, label) {
   else ElMessage.error('复制失败，请手动选择文本复制')
 }
 
+// applyState 统一处理接口返回的状态，并同步开关的本地值。
+function applyState(s) {
+  if (!s) return
+  state.value = s
+  requireKey.value = s.require_key !== false
+}
+
 async function load() {
   loading.value = true
   loadError.value = ''
   try {
-    state.value = await fetchKeys()
+    applyState(await fetchKeys())
   } catch (e) {
     loadError.value = e.message
   } finally {
     loading.value = false
     loaded.value = true
+  }
+}
+
+// toggleEnforcement 切换强制校验开关；失败时把开关拨回原位。
+async function toggleEnforcement(value) {
+  switching.value = true
+  try {
+    const res = await setKeyEnforcement(value)
+    applyState(res.state)
+    ElMessage.success(value ? '已开启强制校验' : '已关闭强制校验')
+    if (value && res.state && !res.state.enforced) {
+      ElMessage.warning({
+        message: '还没有访问凭证，当前调用不会被拦截；创建第一张凭证后立即生效。',
+        duration: 7000,
+        showClose: true,
+      })
+    }
+  } catch (e) {
+    requireKey.value = !value
+    ElMessage.error('切换失败：' + e.message)
+  } finally {
+    switching.value = false
   }
 }
 
@@ -166,7 +198,7 @@ async function submitCreate() {
   creating.value = true
   try {
     const res = await createKey({ name: draft.name, expires_at: expiresAt })
-    state.value = res.state || state.value
+    applyState(res.state)
     if (res.key?.id) selectedId.value = res.key.id
     dialogVisible.value = false
     ElMessage.success('已创建访问凭证')
@@ -201,7 +233,7 @@ async function doRevoke(key) {
   }
   try {
     const res = await revokeKey(key.id)
-    state.value = res.state || state.value
+    applyState(res.state)
     ElMessage.success('已吊销')
   } catch (e) {
     ElMessage.error('吊销失败：' + e.message)
@@ -234,6 +266,18 @@ onMounted(load)
       <template #default>当前进程没有加载访问凭证文件，无法创建或吊销凭证。</template>
     </el-alert>
     <el-alert
+      v-else-if="loaded && !state.require_key"
+      title="强制校验已关闭"
+      type="info"
+      show-icon
+      :closable="false"
+    >
+      <template #default>
+        当前模型调用不校验凭证，即使已经创建了凭证也会直接放行。适合只在本机使用的场景；
+        需要对外提供服务时请打开下方开关。
+      </template>
+    </el-alert>
+    <el-alert
       v-else-if="loaded && state.enforced"
       title="强制校验已开启"
       type="success"
@@ -247,15 +291,35 @@ onMounted(load)
     </el-alert>
     <el-alert
       v-else-if="loaded"
-      title="尚未开启强制校验"
-      type="info"
+      title="已开启强制校验，但还没有凭证"
+      type="warning"
       show-icon
       :closable="false"
     >
       <template #default>
-        创建第一张凭证后将自动开启强制校验。当前模型调用暂不校验，升级前的一键接入仍可直接使用。
+        当前没有访问凭证，模型调用不会被拦截。创建第一张凭证后立即开始校验。
       </template>
     </el-alert>
+
+    <section class="settings-section keys-section">
+      <div class="settings-section-head">
+        <div>
+          <h2>强制校验</h2>
+          <p class="desc">
+            开启后所有模型调用（含本机请求）都必须携带有效凭证；关闭后直接放行。
+            开关写入 config.json，保存后立即生效，无需重启。
+          </p>
+        </div>
+        <el-switch
+          v-model="requireKey"
+          :loading="switching"
+          :disabled="!state.available"
+          active-text="开启"
+          inactive-text="关闭"
+          @change="toggleEnforcement"
+        />
+      </div>
+    </section>
 
     <section class="settings-section keys-section">
       <div class="settings-section-head">
@@ -340,7 +404,7 @@ onMounted(load)
         <div>
           <h2>访问凭证</h2>
           <p class="desc">
-            吊销后立即失效，记录会保留在列表里。第一张凭证创建后，鉴权不会再自动关闭。
+            吊销后立即失效，记录会保留在列表里。是否强制校验由上方开关决定。
           </p>
         </div>
         <div class="keys-head-actions">
@@ -453,7 +517,7 @@ onMounted(load)
         </el-form-item>
       </el-form>
       <p class="keys-dialog-hint">
-        创建后立即生效。第一张凭证会开启强制校验：所有模型调用（含本机）都必须携带有效凭证。
+        创建后立即生效。强制校验开关开启时，所有模型调用（含本机）都必须携带有效凭证。
       </p>
       <template #footer>
         <el-button size="small" @click="dialogVisible = false">取消</el-button>

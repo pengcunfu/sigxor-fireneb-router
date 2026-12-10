@@ -230,3 +230,46 @@ func (h *ConfigHolder) SetDefaultModel(name string) error {
 	h.mod = configModTime(h.path)
 	return nil
 }
+
+// SetRequireKey 开启或关闭强制凭证校验：写进配置文件并立即生效。
+//
+// 与切换默认模型一样只改 require_key 一个键，用户手写的其他字段原样保留。
+func (h *ConfigHolder) SetRequireKey(enabled bool) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	raw, err := os.ReadFile(h.path)
+	if err != nil {
+		return fmt.Errorf("读取配置文件失败: %w", err)
+	}
+	obj, err := confedit.ParseJSONObj(raw)
+	if err != nil {
+		return fmt.Errorf("解析配置文件失败: %w", err)
+	}
+	value, err := json.Marshal(enabled)
+	if err != nil {
+		return err
+	}
+	if err := obj.SetPath([]string{"require_key"}, value); err != nil {
+		return err
+	}
+	out, err := obj.Marshal()
+	if err != nil {
+		return err
+	}
+	out = append(out, '\n')
+
+	_ = os.WriteFile(h.path+".bak", raw, 0o644)
+	if err := confedit.WriteFileAtomic(h.path, out); err != nil {
+		return fmt.Errorf("写入配置文件失败: %w", err)
+	}
+	// 回读校验：写坏了就还原，代理继续用旧配置。
+	newCfg, err := LoadConfig(h.path)
+	if err != nil {
+		_ = confedit.WriteFileAtomic(h.path, raw)
+		return fmt.Errorf("配置校验失败，已还原: %w", err)
+	}
+	h.cfg = newCfg
+	h.mod = configModTime(h.path)
+	return nil
+}

@@ -86,7 +86,8 @@ type proxyOptions struct {
 }
 
 // WithKeys 让代理校验客户端携带的访问凭证。
-// 凭证文件里存在过任何记录时生效，未携带、过期或已吊销的请求返回 401。
+// 配置 require_key 开启（默认）且凭证文件里存在过记录时生效，
+// 未携带、过期或已吊销的请求返回 401；关掉开关则直接放行。
 func WithKeys(ks *keys.Store) ProxyOption {
 	return func(o *proxyOptions) { o.keys = ks }
 }
@@ -214,9 +215,13 @@ func NewProxy(baseCfg *config.Config, lg *logx.Logger, opts ...ProxyOption) http
 		origPath := r.URL.Path
 		protocol := detectProtocol(r)
 
-		// 访问凭证：只要创建过凭证就强制校验，本机请求也不例外。
+		// 面板可能刚改过配置，每次请求都取当前生效的那份。
+		cfg := o.currentConfig(baseCfg)
+
+		// 访问凭证：require_key 开启且凭证文件里存在过记录时强制校验，
+		// 本机请求也不例外。面板关闭开关后立即放行，不用重启。
 		// 校验失败的请求不写入调用统计，避免无效请求污染面板。
-		if o.keys != nil && o.keys.Enforced() {
+		if o.keys != nil && cfg.RequireKeyEnabled() && o.keys.Enforced() {
 			var okKey *keys.Key
 			reason := keys.ReasonMissing
 			for _, token := range clientTokens(r) {
@@ -237,8 +242,11 @@ func NewProxy(baseCfg *config.Config, lg *logx.Logger, opts ...ProxyOption) http
 			o.keys.Touch(okKey.ID)
 		}
 
-		// 面板可能刚改过配置，每次请求都取当前生效的那份。
-		cfg := o.currentConfig(baseCfg)
+		// 模型列表由本代理直接回答：返回 config.json 里配置的全部客户端可用模型名，
+		// 而不是当前选中上游的模型表，否则客户端只能看到上游自己的名字。
+		if tryServeModelList(w, r, cfg, protocol) {
+			return
+		}
 
 		// 先读客户端 model 决定选路；读完把请求体原样放回，后续照常转发。
 		clientModel, err := readRequestModel(r)

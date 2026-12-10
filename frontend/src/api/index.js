@@ -189,6 +189,16 @@ export function revokeKey(id) {
   return request(`/keys/${encodeURIComponent(id)}/revoke`, { method: 'POST' })
 }
 
+/**
+ * 开启或关闭强制凭证校验。开关写进 config.json，代理无需重启即可生效。
+ */
+export function setKeyEnforcement(requireKey) {
+  return request('/keys/enforcement', {
+    method: 'PUT',
+    body: JSON.stringify({ require_key: requireKey }),
+  })
+}
+
 export function fetchAgentConfigs() {
   return request('/agent-configs')
 }
