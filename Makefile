@@ -44,7 +44,7 @@ endif
 VERSION ?= $(shell git describe --tags --always --dirty)
 COMMIT  ?= $(shell git rev-parse --short HEAD)
 
-.PHONY: help run build dist clean sync-frontend upgrade
+.PHONY: help run build dist web clean sync-frontend upgrade
 
 help:
 	@echo "Fireneb Router - available commands"
@@ -53,6 +53,7 @@ help:
 	@echo "  make build           build $(DIST_DIR)/$(BINARY)$(EXT) (Wails desktop) with config and docs"
 	@echo "  make sync-frontend   copy internal/web/assets -> frontend/dist"
 	@echo "  make dist            cross-compile $(words $(PLATFORMS)) platforms into $(DIST_DIR)/"
+	@echo "  make web             build Linux server binary (serve + embedded panel) into $(DIST_DIR)/web/"
 	@echo "  make upgrade         build, then stop/replace/restart the production exe (Windows)"
 	@echo "  make clean           remove $(DIST_DIR)/ and build/bin/"
 	@echo ""
@@ -117,6 +118,19 @@ dist:
 clean:
 	@rm -rf $(DIST_DIR) build/bin
 	@echo "[ok] removed $(DIST_DIR)/ and build/bin/"
+# Web/server build: one Linux binary with the embedded Vue dashboard.
+# `serve` runs the proxy + panel without Wails; see docs/WEB_DEPLOY.md.
+web:
+	@echo "[build] vite frontend"
+	@cd frontend && npm install && npm run build
+	@rm -rf $(DIST_DIR)/web && mkdir -p $(DIST_DIR)/web
+	@echo "[build] $(DIST_DIR)/web/fireneb-router-linux-amd64"
+	@CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath \
+	  -ldflags "-s -w -X main.version=$(VERSION) -X main.commit=$(COMMIT)" \
+	  -o $(DIST_DIR)/web/fireneb-router-linux-amd64 . || exit 1
+	@cp deploy/fireneb-router.service $(DIST_DIR)/web/ 2>/dev/null || true
+	@cp docs/WEB_DEPLOY.md docs/CONFIGURATION.md $(DIST_DIR)/web/ 2>/dev/null || true
+	@echo "[ok] $(DIST_DIR)/web/"
 
 # Build a fresh exe, then upgrade the running production install in place:
 # stop current instance -> backup to <exe>.bak -> replace -> start.

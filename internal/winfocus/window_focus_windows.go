@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package winfocus
 
 import (
 	"fmt"
@@ -32,11 +32,11 @@ const (
 	swRestore = 9
 	swShow    = 5
 
-	inputKeyboard       = 1
-	keyeventfKeyUp      = 0x0002
-	vkControl           = 0x11
-	vkShift             = 0x10
-	vkF12               = 0x7B
+	inputKeyboard  = 1
+	keyeventfKeyUp = 0x0002
+	vkControl      = 0x11
+	vkShift        = 0x10
+	vkF12          = 0x7B
 )
 
 type keyboardInput struct {
@@ -72,9 +72,9 @@ func mainWindowHwnd() uintptr {
 	return hwnd
 }
 
-// nativeBringMainWindowToFront 在托盘 / 任务栏二次启动时，把已隐藏或最小化的主窗口强制拉到前台。
+// BringMainWindowToFront 在托盘 / 任务栏二次启动时，把已隐藏或最小化的主窗口强制拉到前台。
 // Wails 的 WindowShow 在无前台权限时可能只恢复而不置顶，这里用 AttachThreadInput 补一刀。
-func nativeBringMainWindowToFront() {
+func BringMainWindowToFront() {
 	hwnd := mainWindowHwnd()
 	if hwnd == 0 {
 		return
@@ -133,13 +133,13 @@ func sendKeyboardEvents(events []winInput) error {
 	return nil
 }
 
-// openApplicationDevTools 发送 Ctrl+Shift+F12，与 Wails WebView2 内置快捷键一致。
-func openApplicationDevTools() error {
+// OpenDevTools 发送 Ctrl+Shift+F12，与 Wails WebView2 内置快捷键一致。
+func OpenDevTools() error {
 	hwnd := mainWindowHwnd()
 	if hwnd == 0 {
 		return fmt.Errorf("找不到主窗口")
 	}
-	nativeBringMainWindowToFront()
+	BringMainWindowToFront()
 	events := []winInput{
 		keyboardEvent(vkControl, false),
 		keyboardEvent(vkShift, false),

@@ -4,6 +4,10 @@
 
 ## [未发布]
 
+### 杂项
+
+- **目录结构规范化**：CLI 参数解析、命令分发与子命令（serve / stats / config / web / gen-config）抽到 `internal/cli`，面板「关于」信息抽到 `internal/appinfo`，Windows 窗口前置与开发者工具抽到 `internal/winfocus`；根目录只保留 Wails 入口（`main.go` / `app.go`）与版本文件。桌面模式通过 `cli.Options.RunDesktop` 回调注入，避免 `main` 与 `cli` 互相依赖
+
 ### 修复
 
 - **Token 统计重复计数**：Anthropic 流式响应的 `message_start` 报的是「含缓存的总输入」，`message_delta` 才是扣掉缓存后的终值。旧逻辑逐字段取最大值，把缓存算了两遍（实测一条带缓存的请求 8048 被记成 18646）。现在按字段合并，以终值为准
@@ -14,6 +18,12 @@
 
 ### 功能
 
+- **Web 版部署**：新增 `serve` 子命令，以纯 HTTP 服务运行代理与面板，不启动 Wails 窗口与托盘，可部署到 Linux 服务器；前端产物通过 `go:embed` 打进二进制，浏览器访问 `/dashboard/` 即为完整面板，桌面版与 Web 版共用同一份前端
+- **管理令牌**：`serve --admin-token`（或环境变量 `FIRENEB_ROUTER_ADMIN_TOKEN`）启用后，面板数据接口要求登录，校验通过后远程可改配置、切模型、管理凭证；未设置时保持原有本机限制。前端新增登录页，令牌保存在浏览器本地
+- **面板资源相对路径**：Vite `base` 改为 `./`，同一份前端产物可同时从 `/`（桌面）与 `/dashboard/`（Web）加载
+- **快速接入地址推断**：监听通配地址或经反向代理时，用请求 Host 与 `X-Forwarded-*` 生成外部可访问的 base_url，不再固定显示 127.0.0.1
+- **独立面板命令提供完整前端**：`web` 命令现在也返回真实面板，而不是提示页
+- 新增 `make web` 目标、`deploy/fireneb-router.service` 与 `docs/WEB_DEPLOY.md`（systemd、Nginx / Caddy、HTTPS、防火墙、升级）
 - **模型列表接口返回本代理支持的全部模型**：`GET /v1/models` 不再透传给上游，而是直接由本地配置生成，包含 `auto`、`auto_model` 别名与 `models` 里的全部键；带 Anthropic 头的请求返回 Anthropic 格式（支持 `limit` / `after_id` / `before_id` 分页），其余返回 OpenAI 格式；`GET /v1/models/{名称}` 可查询单个模型。解决客户端接入后只能看到上游自己两个模型、选不到本代理全部别名的问题
 - **最近调用显示缓存率**：每条调用在 Token 后显示缓存读+写总量与缓存命中率（缓存读 / 输入总量）；没有 token 上报的请求不显示
 - **访问凭证管理与强制校验**：侧边栏新增「访问凭证」页，可创建、复制、吊销凭证并设置有效期（预设或自定义日期时间）；集中复制 Claude Code / Codex / curl / 通用 JSON 所需的 URL、模型名与 Token
@@ -68,5 +78,4 @@
 
 ### 发布
 
-- GitHub Actions：推送到 main 或提交 PR 时，在 Linux 与 Windows 上执行 `go vet` 和测试
-- 推送 `v*` tag 自动构建 windows/amd64、linux/amd64、darwin/amd64、darwin/arm64，并创建 GitHub Release
+- 本地交叉构建 windows/amd64、linux/amd64、darwin/amd64、darwin/arm64 发布包

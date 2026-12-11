@@ -1,7 +1,8 @@
-package main
+package cli
 
 import (
 	"fmt"
+	"io/fs"
 	"net/http"
 	"time"
 
@@ -14,7 +15,7 @@ import (
 //
 // 代理运行时可以直接打开代理地址下的 /dashboard/（访问 / 也会跳转过去），
 // 这个命令用于代理没在跑时单独查看历史记录。
-func cmdWeb(cfgPath string, args []string) error {
+func cmdWeb(cfgPath string, opts Options, args []string) error {
 	flags, _, err := parseFlags(args,
 		flagSpec{name: "addr", hasArg: true},
 		flagSpec{name: "file", hasArg: true},
@@ -43,7 +44,20 @@ func cmdWeb(cfgPath string, args []string) error {
 		return err
 	}
 
-	handler, err := web.NewHandler(statsPath, web.WithConfig(holder), web.WithAbout(appAboutInfo()), web.WithAutostart(cfgPath), web.WithKeys(ks))
+	// 面板前端产物已随二进制嵌入，独立启动时也能在浏览器里看到完整面板。
+	// 读取失败（例如精简构建没有前端产物）时退回内置提示页。
+	var static fs.FS
+	if opts.Assets != nil {
+		static, _ = fs.Sub(opts.Assets, "frontend/dist")
+	}
+
+	handler, err := web.NewHandler(statsPath,
+		web.WithConfig(holder),
+		web.WithAbout(opts.About),
+		web.WithAutostart(cfgPath),
+		web.WithKeys(ks),
+		web.WithStaticFS(static),
+	)
 	if err != nil {
 		return err
 	}

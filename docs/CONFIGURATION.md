@@ -659,4 +659,4 @@ scripts\build.cmd   :: 没装 make 时的 Windows 构建脚本
 - `config.json`（根目录存在时复制）
 - 本目录下的文档（`docs\*.md`），例如 `dist\CONFIGURATION.md`
 
-GitHub Actions 的发布包同样会把文档放在二进制旁边。分发时可以直接把整个 `dist\` 目录交给使用者；`config.json` 含 Key，发布前请自行移除或替换为模板。
+`make dist` 的发布包同样会把文档放在二进制旁边。分发时可以直接把整个 `dist\` 目录交给使用者；`config.json` 含 Key，发布前请自行移除或替换为模板。

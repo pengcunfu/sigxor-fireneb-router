@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"net/http"
 	"strconv"
@@ -81,6 +82,13 @@ type dashOptions struct {
 	// statsPathFallback 是 NewHandler 传入的统计库路径，配置读不到时使用。
 	statsPathFallback string
 
+	// page 是内置的提示页，未注入前端产物时使用。
+	page []byte
+	// static 是注入的面板前端构建产物（Vite dist）；为 nil 时使用提示页。
+	static fs.FS
+	// adminToken 非空时保护面板数据接口，供 Web 远程部署使用。
+	adminToken string
+
 	// cache 缓存调用记录快照与聚合结果。
 	// 面板一次刷新要读全表再聚合（3 万行约 120ms），而 SSE 每条记录都会触发刷新，
 	// 这里按 id 增量追加记录，聚合结果再按查询参数缓存，避免重复全表扫描。
@@ -130,6 +138,7 @@ func NewHandler(statsPath string, opts ...dashOption) (http.Handler, error) {
 
 	var o dashOptions
 	o.statsPathFallback = statsPath
+	o.page = page
 	for _, opt := range opts {
 		if opt != nil {
 			opt(&o)
@@ -140,6 +149,11 @@ func NewHandler(statsPath string, opts ...dashOption) (http.Handler, error) {
 
 	mux.HandleFunc("GET /dashboard/api/health", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	})
+
+	// 会话：前端据此判断是否需要先输入管理令牌。
+	mux.HandleFunc("GET /dashboard/api/session", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, o.sessionState(r))
 	})
 
 	mux.HandleFunc("GET /dashboard/api/about", func(w http.ResponseWriter, r *http.Request) {
@@ -348,23 +362,15 @@ func NewHandler(statsPath string, opts ...dashOption) (http.Handler, error) {
 		writeJSON(w, http.StatusOK, stats.RecentCalls(records, queryInt(r, "limit", 100)))
 	})
 
-	mux.HandleFunc("GET /dashboard/", func(w http.ResponseWriter, r *http.Request) {
-		// 未实现的 /dashboard/api/* 必须返回 JSON 404，不能回落到 index.html（否则前端 JSON 解析会得到 null）。
-		if strings.HasPrefix(r.URL.Path, "/dashboard/api/") {
-			writeJSON(w, http.StatusNotFound, map[string]any{"error": "接口不存在"})
-			return
-		}
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Header().Set("Cache-Control", "no-store")
-		_, _ = w.Write(page)
-	})
+	mux.HandleFunc("GET /dashboard/", o.serveDashboard)
 
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if MaybeRedirect(w, r) {
 			return
 		}
 		mux.ServeHTTP(w, r)
-	}), nil
+	})
+	return o.guardAPI(handler), nil
 }
 
 // records 返回当前统计库的记录快照。进程内有 recorder 时，写入版本不变即零 IO 命中。

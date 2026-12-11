@@ -1,0 +1,16 @@
+package appinfo
+
+import (
+	"ccproxy/internal/brand"
+	"ccproxy/internal/web"
+)
+
+// About 返回面板「关于」需要的产品与构建信息。
+// version 由构建流程注入，由调用方传入，避免本包反向依赖 main。
+func About(version string) web.AboutInfo {
+	return web.AboutInfo{
+		Name:    brand.Name,
+		Version: version,
+		Tagline: "本地多协议代理",
+	}
+}

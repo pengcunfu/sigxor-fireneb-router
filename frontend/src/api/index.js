@@ -1,6 +1,40 @@
 import { loadAbout } from './about'
 
 const API = '/dashboard/api'
+const TOKEN_STORAGE_KEY = 'fireneb.admin-token'
+
+/** 管理令牌失效时广播，应用层收到后重新弹出登录页。 */
+export const ADMIN_REQUIRED_EVENT = 'fireneb:admin-required'
+
+function readStoredToken() {
+  try {
+    return localStorage.getItem(TOKEN_STORAGE_KEY) || ''
+  } catch {
+    return ''
+  }
+}
+
+let adminToken = readStoredToken()
+
+/**
+ * 设置 Web 版管理令牌。
+ *
+ * 桌面版不配置令牌，这里始终为空；Web 部署时由登录页写入，
+ * 之后所有面板 API 请求都会自动带上。
+ */
+export function setAdminToken(token) {
+  adminToken = String(token || '').trim()
+  try {
+    if (adminToken) localStorage.setItem(TOKEN_STORAGE_KEY, adminToken)
+    else localStorage.removeItem(TOKEN_STORAGE_KEY)
+  } catch {
+    // 隐私模式或存储被禁用时无法持久化，本次会话内仍然有效。
+  }
+}
+
+export function getAdminToken() {
+  return adminToken
+}
 
 async function request(path, options = {}) {
   const res = await fetch(API + path, {
@@ -8,6 +42,7 @@ async function request(path, options = {}) {
     ...options,
     headers: {
       ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+      ...(adminToken ? { 'X-Admin-Token': adminToken } : {}),
       ...options.headers,
     },
   })
@@ -15,12 +50,29 @@ async function request(path, options = {}) {
   const data = await res.json().catch(() => null)
   if (!res.ok) {
     const msg = data && typeof data === 'object' && !Array.isArray(data) ? data.error : null
-    throw new Error(msg || `HTTP ${res.status}`)
+    const err = new Error(msg || `HTTP ${res.status}`)
+    err.status = res.status
+    err.code = data && typeof data === 'object' && !Array.isArray(data) ? data.code : undefined
+    if (err.code === 'admin_token_required') {
+      window.dispatchEvent(new CustomEvent(ADMIN_REQUIRED_EVENT))
+    }
+    throw err
   }
   if (data && typeof data === 'object' && !Array.isArray(data) && data.error) {
-    throw new Error(data.error)
+    const err = new Error(data.error)
+    err.code = data.code
+    throw err
   }
   return data
+}
+
+/**
+ * 查询面板是否需要管理令牌登录。
+ *
+ * 旧后端没有该接口时返回 404，调用方应视为无需登录。
+ */
+export function fetchSession() {
+  return request('/session')
 }
 
 export function fetchStats(params = {}) {

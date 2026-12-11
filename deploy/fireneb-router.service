@@ -1,0 +1,32 @@
+[Unit]
+Description=Fireneb Router (multi-protocol LLM proxy + web dashboard)
+Documentation=file:/opt/fireneb-router/WEB_DEPLOY.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# 建议使用独立系统用户：
+#   sudo useradd -r -s /usr/sbin/nologin fireneb
+User=fireneb
+Group=fireneb
+WorkingDirectory=/opt/fireneb-router
+
+# 管理令牌放在环境文件里，避免出现在 ps 输出与 systemctl status 中。
+# 文件内容：FIRENEB_ROUTER_ADMIN_TOKEN=换成足够长的随机串
+#   sudo install -m 600 /dev/null /etc/fireneb-router.env
+EnvironmentFile=-/etc/fireneb-router.env
+
+ExecStart=/opt/fireneb-router/fireneb-router-linux-amd64 serve -c /opt/fireneb-router/config.json
+Restart=on-failure
+RestartSec=3
+LimitNOFILE=65535
+
+# 基础加固。面板里的 Claude Code / Codex 配置页需要写用户家目录，
+# 因此这里不开启 ProtectHome；不用该功能时可改为 ProtectHome=true。
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target

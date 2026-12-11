@@ -28,6 +28,7 @@
 make                :: 显示可用命令
 make build          :: 本机构建（优先 wails build，含 Vue 前端），产物在 dist\
 make dist           :: 交叉编译 4 个平台（先 vite build 再 go build）
+make web            :: 构建 Linux 服务器版（serve + 内嵌面板），产物在 dist\web\
 make upgrade        :: 构建后替换生产机 exe：停止 → 备份 → 替换 → 启动（Windows）
 make clean          :: 清掉 dist\ 与 build\bin\
 ```
@@ -83,14 +84,18 @@ Claude Code / Codex 的接入不再附带独立启动脚本，直接在面板侧
 
 ```
 fireneb-router/
-├── main.go / app.go      Wails 入口与应用生命周期（代理 + 桌面窗 + 托盘）
-├── cmd_*.go              CLI 子命令（stats / config / web 等）
-├── frontend/             桌面面板（Vue 3 + Element Plus + ECharts + Vite）
+├── main.go               入口：嵌入前端产物、注入版本，交给 internal/cli
+├── app.go                Wails 桌面壳：窗口、托盘、代理生命周期与前端绑定
+├── version.go            构建版本（ldflags 注入 main.version）
+├── frontend/             面板前端（Vue 3 + Element Plus + ECharts + Vite），桌面与 Web 共用
 ├── build/                Wails 打包资源（图标、Windows manifest）
-├── docs/                 配置文档（构建时复制到 dist/，与可执行文件同目录）
+├── deploy/               systemd unit 模板
+├── docs/                 配置与部署文档（构建时复制到 dist/，与可执行文件同目录）
 ├── wails.json
 ├── internal/
+│   ├── appinfo/          面板「关于」信息
 │   ├── brand/            产品名与标识常量
+│   ├── cli/              命令行解析、命令分发与子命令（serve / stats / config / web / gen-config）
 │   ├── config/           配置结构、加载校验、热重载、选路
 │   ├── confedit/         保序 JSON / 行级 TOML 编辑器
 │   ├── daemon/           后台进程、pid 文件、开机自启
@@ -99,13 +104,14 @@ fireneb-router/
 │   ├── proxy/            反向代理、协议识别、路径映射、token 用量
 │   ├── stats/            调用记录读写与聚合
 │   ├── tray/             Windows 系统托盘（打开面板 / 开机自启 / 退出）
-│   └── web/              面板 HTTP API（浏览器仅提示改用桌面窗）
+│   ├── winfocus/         Windows 窗口前置与开发者工具快捷键
+│   └── web/              面板 HTTP API、内嵌前端静态资源、管理令牌鉴权
 ├── scripts/              构建脚本与客户端启动器
 ├── Makefile
 └── dist/                 构建产物（不入库）
 ```
 
-依赖是单向的：根目录 main → 其余包，`proxy` → `config` / `keys` / `stats` / `logx` / `web`，`web` → `config` / `keys` / `stats` / `agentcfg`，`tray` → `daemon` / `brand`，`config` / `daemon` / `keys` → `brand`。`brand`、`confedit`、`stats`、`logx` 不依赖项目内的其他包。
+依赖是单向的：根目录 `main` 包只做接线与桌面壳，命令行实现在 `internal/cli`；`cli` → `config` / `keys` / `proxy` / `stats` / `web` / `daemon` / `logx` / `brand`，`proxy` → `config` / `keys` / `stats` / `logx` / `web`，`web` → `config` / `keys` / `stats` / `agentcfg`，`tray` → `daemon` / `brand`，`winfocus` → `brand`，`appinfo` → `brand` / `web`，`config` / `daemon` / `keys` → `brand`。`brand`、`confedit`、`stats`、`logx` 不依赖项目内的其他包。
 
 ## 配置
 
@@ -368,6 +374,25 @@ make build
 
 pid 文件按配置文件名区分（如 `config.json` → `fireneb-router-config.pid`）。
 
+## 部署为 Web 服务（远程服务器）
+
+同一个二进制也能作为纯 HTTP 服务运行，不启动 Wails 窗口与托盘，适合部署到 Linux 服务器：
+
+```bash
+make web                                   # 生成 dist/web/fireneb-router-linux-amd64
+fireneb-router-linux-amd64 serve -c config.json
+```
+
+- 面板地址：`http://<host>:4169/`（根路径 302 到 `/dashboard/`）。前端已通过 `go:embed` 打进二进制，线上不需要额外静态文件；
+- 代理 API 仍是原来的 `/v1/...`、`/v1/messages` 等路径，客户端配置不变；
+- 远程管理面板需要管理令牌：`--admin-token <token>` 或环境变量 `FIRENEB_ROUTER_ADMIN_TOKEN`。设置后浏览器首次打开会显示登录页；未设置时面板数据接口仍只允许本机访问；
+- `serve` 支持 `--addr 0.0.0.0:4169` 覆盖配置里的 `listen`，并支持 `SIGTERM` 优雅退出；
+- 同一份配置只能运行一个实例（桌面版与 `serve` 共用 pid 文件），不同环境请用不同的 `-c`。
+
+完整的 systemd、Nginx / Caddy 反代、HTTPS、防火墙与升级步骤见 [docs/WEB_DEPLOY.md](docs/WEB_DEPLOY.md)。
+
+> 安全提示：`/dashboard/api/config` 会返回完整配置（含上游 API Key）。远程部署务必启用管理令牌，并只通过 HTTPS 访问。
+
 ## 调用统计
 
 代理每次转发都会往 `stats_file` 追加一条 JSON 记录，写的是代理自己看到的信息，不解析历史日志：
@@ -397,13 +422,13 @@ token 用量来自上游响应里的 `usage` 字段：流式响应按 SSE 的 `d
 
 记录文件超过 16 MB 自动轮转（`calls.jsonl` → `calls.jsonl.1`，只留一份备份）。
 
-### 桌面面板（Vue）
+### 面板（Vue）
 
-统计与设置已迁到 Wails 桌面窗口（Vue 3 + Element Plus + ECharts）：
+统计与设置面板用 Vue 3 + Element Plus + ECharts 编写，桌面窗口与 Web 版共用同一份前端：
 
-- 托盘左键 / 再次双击 exe：打开桌面窗口
-- 浏览器访问 `http://127.0.0.1:4169/dashboard/` 仅显示「请用桌面应用」提示；API 仍挂在 `/dashboard/api/*`
-- 旧地址 `/_ccproxy/` 会 301 到 `/dashboard/`
+- 桌面版（`run`）：托盘左键 / 再次双击 exe 打开桌面窗口；浏览器访问 `/dashboard/` 只显示提示页
+- Web 版（`serve`）：浏览器访问 `/dashboard/` 就是完整面板，前端随二进制内嵌，无需额外静态文件
+- API 统一挂在 `/dashboard/api/*`；旧地址 `/_ccproxy/` 会 301 到 `/dashboard/`
 
 侧边栏菜单：
 
@@ -427,10 +452,10 @@ npm run dev
 wails dev
 ```
 
-代理没跑时仍可用独立命令起 API/提示页：
+代理没跑时可用独立命令起面板（同样内嵌前端，浏览器可直接打开）：
 
 ```bat
-FirenebRouter web                      :: 默认 127.0.0.1:4168
+FirenebRouter web                      :: 默认 http://127.0.0.1:4168/
 FirenebRouter web -addr 127.0.0.1:4170
 ```
 
@@ -498,7 +523,7 @@ FirenebRouter config codex set --file D:\tmp\config.toml model_provider fireneb-
 
 - 不做协议翻译：Provider 必须有对应协议的端点。
 - Claude Code 的 `/v1/messages/count_tokens` 也会透传；如果上游不支持，会像直连时一样返回上游错误。
-- 本工具不校验客户端身份，默认只监听 `127.0.0.1`。
+- 默认只监听 `127.0.0.1`；对外开放时建议放在 HTTPS 反向代理后。创建访问凭证后，模型调用需携带 `Authorization: Bearer` 或 `x-api-key`（详见「访问凭证」），Web 管理面板另有独立的管理令牌。
 - token 用量取自上游返回的 `usage` 字段。上游不返回 `usage`、或者返回结构不在识别范围内时，这部分统计为 0；统计也不含上游的计费信息。
 - 统计口径按「输入 + 输出 + 缓存读 + 缓存写」统一，Anthropic 与 OpenAI 的缓存重复部分会被扣除；流式响应以最终帧为准。
 - 运行中改 `config.json`（含 `default_model`、API Key、providers 等）会热生效；`listen` / `log_file` / `stats_file` 改完要重启代理才生效。
@@ -509,7 +534,7 @@ FirenebRouter config codex set --file D:\tmp\config.toml model_provider fireneb-
 
 `config claude` / `config codex` 会修改 `~/.claude/settings.json` 和 `~/.codex/config.toml`。改之前会自动备份成 `.bak-<时间戳>`，但仍建议先看一眼要写的值。
 
-面板的"切换模型"接口会改写 `config.json`，所以只接受本机发起的请求（来源地址不是回环地址会返回 403）。
+面板的写接口（切换模型、保存配置、管理凭证等）会改写配置文件，默认只接受本机请求，来源不是回环地址会返回 403。Web 部署时通过 `serve --admin-token`（或环境变量 `FIRENEB_ROUTER_ADMIN_TOKEN`）启用管理令牌，校验通过后远程即可管理；务必同时启用 HTTPS，并保持 `config.json` 与凭证文件权限为 `600`。
 
 ## 版本与发布
 
@@ -526,9 +551,13 @@ git push origin main
 git push origin v0.1.0
 ```
 
-3. GitHub Actions 自动执行：
-   - `ci.yml`：推送到 main 或提交 PR 时，在 Linux 与 Windows 上执行 `go vet` 和测试
-   - `release.yml`：推送 `v*` tag 后执行测试，编译 windows/amd64、linux/amd64、darwin/amd64、darwin/arm64，创建 Release 并上传 `SHA256SUMS.txt`
+3. 本地构建发布包：
+
+```bat
+make dist
+```
+
+`make dist` 会先构建前端，再交叉编译 windows/amd64、linux/amd64、darwin/amd64、darwin/arm64，并把 `docs\` 一并放进 `dist\`。产物由本地自行打包分发，需要校验和时自行生成 `SHA256SUMS.txt`。
 
 发布包不含 `config.json`，首次运行用 `FirenebRouter gen-config` 生成配置。Claude Code / Codex 的接入在面板侧边栏里完成，不再附带独立启动脚本。
 

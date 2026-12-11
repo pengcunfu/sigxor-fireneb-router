@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"ccproxy/internal/appinfo"
 	"ccproxy/internal/brand"
 	"ccproxy/internal/config"
 	"ccproxy/internal/daemon"
@@ -18,7 +19,12 @@ import (
 	"ccproxy/internal/stats"
 	"ccproxy/internal/tray"
 	"ccproxy/internal/web"
+	"ccproxy/internal/winfocus"
 
+	"github.com/wailsapp/wails/v2"
+	"github.com/wailsapp/wails/v2/pkg/options"
+	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
+	"github.com/wailsapp/wails/v2/pkg/options/windows"
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
@@ -183,11 +189,11 @@ func (a *App) requestQuit() {
 // OpenDevTools 打开 WebView2 开发者工具（构建需带 devtools，见 wails build -devtools）。
 // GetAbout 返回产品名与构建版本（与 GET /dashboard/api/about 一致）。
 func (a *App) GetAbout() web.AboutInfo {
-	return appAboutInfo()
+	return appinfo.About(versionString())
 }
 
 func (a *App) OpenDevTools() error {
-	return openApplicationDevTools()
+	return winfocus.OpenDevTools()
 }
 
 // ShowPanel 显示并聚焦主窗口（托盘单击 / 任务栏 Dock 二次启动调用）。
@@ -220,7 +226,7 @@ func (a *App) showPanelNow() {
 		runtime.WindowShow(ctx)
 		runtime.WindowUnminimise(ctx)
 	}
-	nativeBringMainWindowToFront()
+	winfocus.BringMainWindowToFront()
 }
 
 // DashboardHandler 返回挂到 AssetServer 的面板 handler（含 /dashboard/api）。
@@ -254,7 +260,7 @@ func (a *App) startProxy() error {
 	holder := config.NewConfigHolder(a.cfgPath, cfg)
 	dash, err := web.NewHandler(cfg.StatsFile,
 		web.WithConfig(holder),
-		web.WithAbout(appAboutInfo()),
+		web.WithAbout(appinfo.About(versionString())),
 		web.WithAutostart(a.cfgPath),
 		web.WithRecorder(rec),
 		web.WithKeys(ks),
@@ -435,4 +441,51 @@ func (a *App) assetMiddleware(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// runDesktop 以 Wails 桌面应用方式运行代理（由 CLI 的 run 命令调用）。
+//
+// 普通打开（双击 / 终端 run）一律显示桌面窗口。
+// 仅 daemon.Start / 开机自启（DaemonEnvKey 且非 GUI 双击）才静默托盘。
+// 二次启动走单实例锁，唤起已有窗口，不再打开浏览器。
+func runDesktop(cfgPath string, guiLaunch bool) error {
+	daemonOnly := os.Getenv(logx.DaemonEnvKey) == "1" && !guiLaunch
+	startHidden := daemonOnly
+	showOnReady := !daemonOnly
+
+	app := NewApp(cfgPath, startHidden, showOnReady)
+
+	err := wails.Run(&options.App{
+		Title:                    brand.Name,
+		Width:                    960,
+		Height:                   600,
+		MinWidth:                 760,
+		MinHeight:                480,
+		StartHidden:              startHidden,
+		HideWindowOnClose:        true,
+		EnableDefaultContextMenu: false,
+		BackgroundColour:         &options.RGBA{R: 243, G: 244, B: 246, A: 255},
+		AssetServer: &assetserver.Options{
+			Assets:     assets,
+			Middleware: app.assetMiddleware,
+		},
+		OnStartup:     app.startup,
+		OnDomReady:    app.domReady,
+		OnShutdown:    app.shutdown,
+		OnBeforeClose: app.beforeClose,
+		Bind:          []interface{}{app},
+		SingleInstanceLock: &options.SingleInstanceLock{
+			// 固定 ID：任务栏 / Dock 钉住的图标再次单击走二次启动，唤起已有窗口。
+			UniqueId: brand.AutostartKey,
+			OnSecondInstanceLaunch: func(_ options.SecondInstanceData) {
+				app.ShowPanel()
+			},
+		},
+		Windows: &windows.Options{
+			WebviewIsTransparent: false,
+			WindowIsTranslucent:  false,
+			DisablePinchZoom:     true,
+		},
+	})
+	return err
 }

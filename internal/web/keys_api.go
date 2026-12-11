@@ -3,6 +3,7 @@ package web
 import (
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"strings"
 	"time"
@@ -79,7 +80,7 @@ func registerKeyRoutes(mux *http.ServeMux, o *dashOptions) {
 			writeJSON(w, http.StatusForbidden, map[string]any{"error": "只允许本机查看访问凭证"})
 			return
 		}
-		writeJSON(w, http.StatusOK, o.keyState())
+		writeJSON(w, http.StatusOK, o.keyState(r))
 	})
 
 	mux.HandleFunc("POST /dashboard/api/keys", func(w http.ResponseWriter, r *http.Request) {
@@ -108,7 +109,7 @@ func registerKeyRoutes(mux *http.ServeMux, o *dashOptions) {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":    true,
 			"key":   newKeyView(k, time.Now()),
-			"state": o.keyState(),
+			"state": o.keyState(r),
 		})
 	})
 
@@ -139,7 +140,7 @@ func registerKeyRoutes(mux *http.ServeMux, o *dashOptions) {
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":    true,
-			"state": o.keyState(),
+			"state": o.keyState(r),
 		})
 	})
 
@@ -164,14 +165,14 @@ func registerKeyRoutes(mux *http.ServeMux, o *dashOptions) {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":    true,
 			"key":   newKeyView(k, time.Now()),
-			"state": o.keyState(),
+			"state": o.keyState(r),
 		})
 	})
 }
 
 // keyState 汇总凭证列表、鉴权状态与快速接入参数。
-func (o *dashOptions) keyState() keyState {
-	st := keyState{Available: o.keys != nil, Keys: []keyView{}, Connect: o.connectInfo()}
+func (o *dashOptions) keyState(r *http.Request) keyState {
+	st := keyState{Available: o.keys != nil, Keys: []keyView{}, Connect: o.connectInfo(r)}
 	if o.keys == nil {
 		return st
 	}
@@ -186,7 +187,10 @@ func (o *dashOptions) keyState() keyState {
 }
 
 // connectInfo 从当前配置生成客户端要填写的 URL 与模型名。
-func (o *dashOptions) connectInfo() connectInfo {
+//
+// 监听通配地址（0.0.0.0 / ::）时，用本次请求的 Host 推断客户端可访问地址：
+// Web 部署后快速接入要显示域名，而不是服务器本机的 127.0.0.1。
+func (o *dashOptions) connectInfo(r *http.Request) connectInfo {
 	listen := "127.0.0.1:4169"
 	autoModel := config.DefaultAutoModel
 	var models []string
@@ -210,6 +214,9 @@ func (o *dashOptions) connectInfo() connectInfo {
 		models = []string{autoModel}
 	}
 	base := agentcfg.EndpointForListen(listen)
+	if host, scheme, ok := publicBase(r, listen); ok {
+		base = scheme + "://" + host
+	}
 	return connectInfo{
 		Listen:        listen,
 		BaseURL:       base,
@@ -218,4 +225,72 @@ func (o *dashOptions) connectInfo() connectInfo {
 		AutoModel:     autoModel,
 		DefaultModel:  defaultModel,
 	}
+}
+
+// publicBase 在监听通配地址，或请求经反向代理转发时，
+// 用请求 Host 推断外部可访问的基础地址。
+//
+// 反向代理下要求设置 Host / X-Forwarded-Host 与 X-Forwarded-Proto，
+// 否则面板只能拿到代理自身看到的地址。
+func publicBase(r *http.Request, listen string) (host, scheme string, ok bool) {
+	if r == nil {
+		return "", "", false
+	}
+	forwarded := strings.TrimSpace(r.Header.Get("X-Forwarded-Host")) != ""
+	host = strings.TrimSpace(r.Host)
+	if fh := strings.TrimSpace(r.Header.Get("X-Forwarded-Host")); fh != "" {
+		host = strings.TrimSpace(strings.Split(fh, ",")[0])
+	}
+	// 监听通配地址、经反代转发、或请求本身来自外部域名时才替换；
+	// 本机浏览器直接访问 127.0.0.1 时保持配置里的地址。
+	if !wildcardListen(listen) && !forwarded && hostIsLoopback(host) {
+		return "", "", false
+	}
+	if host == "" || host == "0.0.0.0" || host == "[::]" || host == "::" {
+		return "", "", false
+	}
+	scheme = "http"
+	if r.TLS != nil {
+		scheme = "https"
+	}
+	if proto := strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")); proto != "" {
+		proto = strings.ToLower(strings.TrimSpace(strings.Split(proto, ",")[0]))
+		if proto == "http" || proto == "https" {
+			scheme = proto
+		}
+	}
+	return host, scheme, true
+}
+
+// hostIsLoopback 判断请求 Host 是否指向本机。
+func hostIsLoopback(host string) bool {
+	host = strings.TrimSpace(host)
+	if host == "" {
+		return false
+	}
+	name := host
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		name = h
+	}
+	name = strings.Trim(name, "[]")
+	if strings.EqualFold(name, "localhost") {
+		return true
+	}
+	if ip := net.ParseIP(name); ip != nil {
+		return ip.IsLoopback()
+	}
+	return false
+}
+
+// wildcardListen 判断监听地址是否绑定了全部网卡。
+func wildcardListen(listen string) bool {
+	host, _, err := net.SplitHostPort(strings.TrimSpace(listen))
+	if err != nil {
+		return false
+	}
+	switch strings.TrimSpace(host) {
+	case "", "0.0.0.0", "::", "[::]":
+		return true
+	}
+	return false
 }

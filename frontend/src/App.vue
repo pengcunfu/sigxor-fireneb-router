@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Cpu, DataAnalysis, Document, Key, List, Setting } from '@element-plus/icons-vue'
 import StatsView from './views/StatsView.vue'
 import CallsView from './views/CallsView.vue'
@@ -7,7 +7,15 @@ import KeysView from './views/KeysView.vue'
 import AgentConfigView from './views/AgentConfigView.vue'
 import SettingsView from './views/SettingsView.vue'
 import AboutView from './views/AboutView.vue'
-import { fetchAbout, fetchModels, setDefaultModel } from './api'
+import {
+  ADMIN_REQUIRED_EVENT,
+  fetchAbout,
+  fetchModels,
+  fetchSession,
+  getAdminToken,
+  setAdminToken,
+  setDefaultModel,
+} from './api'
 import { ElMessage } from 'element-plus'
 
 const messageConfig = { placement: 'bottom', offset: 24 }
@@ -18,6 +26,13 @@ const modelOpen = ref(false)
 const menuOpen = ref(false)
 const updatedAt = ref('')
 const appVersion = ref('…')
+
+// Web 部署启用管理令牌时，未登录前不挂载面板，避免子组件请求全部 401。
+const authChecked = ref(false)
+const needsLogin = ref(false)
+const tokenInput = ref('')
+const tokenError = ref('')
+const tokenLoading = ref(false)
 
 const pageTitle = computed(() => {
   if (page.value === 'calls') return '最近调用'
@@ -136,15 +151,91 @@ watch(page, (p) => {
   if (p === 'stats') loadModels()
 })
 
-onMounted(() => {
-  loadModels()
-  loadAppVersion()
+/** 探测是否需要管理令牌；旧后端没有 /session 时按无需登录处理。 */
+async function checkSession() {
+  try {
+    const st = await fetchSession()
+    needsLogin.value = !!st?.admin_required && !st?.admin_ok
+  } catch {
+    needsLogin.value = false
+  } finally {
+    authChecked.value = true
+  }
+}
+
+async function submitToken() {
+  const token = tokenInput.value.trim()
+  if (!token) {
+    tokenError.value = '请输入管理令牌'
+    return
+  }
+  tokenLoading.value = true
+  tokenError.value = ''
+  const previous = getAdminToken()
+  setAdminToken(token)
+  try {
+    const st = await fetchSession()
+    if (st?.admin_required && !st?.admin_ok) {
+      setAdminToken(previous)
+      tokenError.value = '令牌不正确'
+      return
+    }
+    needsLogin.value = false
+    tokenInput.value = ''
+    loadModels()
+    loadAppVersion()
+  } catch (e) {
+    setAdminToken(previous)
+    tokenError.value = e.message || '验证失败，请稍后重试'
+  } finally {
+    tokenLoading.value = false
+  }
+}
+
+function onAdminRequired() {
+  needsLogin.value = true
+}
+
+onMounted(async () => {
+  window.addEventListener(ADMIN_REQUIRED_EVENT, onAdminRequired)
+  await checkSession()
+  if (!needsLogin.value) {
+    loadModels()
+    loadAppVersion()
+  }
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener(ADMIN_REQUIRED_EVENT, onAdminRequired)
 })
 </script>
 
 <template>
   <el-config-provider :message="messageConfig">
-    <div class="app-shell">
+    <div v-if="!authChecked" class="auth-loading"><span>正在连接…</span></div>
+    <div v-else-if="needsLogin" class="auth-gate">
+      <form class="auth-card" @submit.prevent="submitToken">
+        <h1>Fireneb Router</h1>
+        <p class="auth-desc">该面板已启用管理令牌，请输入令牌后继续。</p>
+        <input
+          v-model="tokenInput"
+          class="auth-input"
+          type="password"
+          placeholder="管理令牌"
+          autocomplete="current-password"
+          autofocus
+        />
+        <p v-if="tokenError" class="auth-error">{{ tokenError }}</p>
+        <button class="auth-submit" type="submit" :disabled="tokenLoading">
+          {{ tokenLoading ? '验证中…' : '进入面板' }}
+        </button>
+        <p class="auth-hint">
+          令牌由服务器启动参数 <code>--admin-token</code> 或环境变量
+          <code>FIRENEB_ROUTER_ADMIN_TOKEN</code> 设置。
+        </p>
+      </form>
+    </div>
+    <div v-else class="app-shell">
       <aside class="app-aside">
         <div class="brand">
           <h1>Fireneb Router</h1>

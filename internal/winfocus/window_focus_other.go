@@ -1,11 +1,11 @@
 //go:build !windows
 
-package main
+package winfocus
 
 import "errors"
 
-func nativeBringMainWindowToFront() {}
+func BringMainWindowToFront() {}
 
-func openApplicationDevTools() error {
+func OpenDevTools() error {
 	return errors.New("开发者工具仅在 Windows 桌面版可用")
 }
