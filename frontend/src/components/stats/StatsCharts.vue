@@ -11,7 +11,7 @@ const props = defineProps({
 
 const { tipRow, fmtInt: ti, fmtMs: tm, fmtTokens: tt } = tipHelpers()
 
-const currency = computed(() => props.stats?.currency || 'CNY')
+const currency = computed(() => props.stats?.currency || '')
 
 function bucketCost(b) {
   return b.priced_calls > 0 ? fmtMoney(b.cost, currency.value) : '—'

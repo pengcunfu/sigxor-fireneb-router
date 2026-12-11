@@ -452,14 +452,6 @@ func (o *dashOptions) buildStats(r *http.Request) stats.Stats {
 	o.aggMu.Unlock()
 
 	st := stats.AggregateStats(records, recent, stats.WithCostFunc(pricing.Func(cfg)))
-	st.Currency = pricing.Currency(cfg)
-	if st.Currency != "" {
-		for i := range st.Recent {
-			if st.Recent[i].Priced {
-				st.Recent[i].Currency = st.Currency
-			}
-		}
-	}
 	if top > 0 {
 		st.ByProvider = stats.LimitBuckets(st.ByProvider, top)
 		st.ByModel = stats.LimitBuckets(st.ByModel, top)
@@ -495,9 +487,8 @@ func (o *dashOptions) annotateCosts(calls []stats.CallRecord) {
 	if fn == nil {
 		return
 	}
-	currency := pricing.Currency(cfg)
 	for i := range calls {
-		if cost, ok := fn(&calls[i]); ok {
+		if cost, currency, ok := fn(&calls[i]); ok {
 			calls[i].Cost = cost
 			calls[i].Priced = true
 			calls[i].Currency = currency

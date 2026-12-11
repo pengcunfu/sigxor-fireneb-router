@@ -367,10 +367,12 @@ type Stats struct {
 	CacheReadTokens  int64   `json:"cache_read_tokens"`
 	CacheWriteTokens int64   `json:"cache_write_tokens"`
 	TotalTokens      int64   `json:"total_tokens"`
-	// Cost 是命中价格规则的调用费用合计；Currency 由上层按价格表填写。
+	// Cost 是命中价格规则的调用费用合计；Currency 在全部计价调用币种一致时填写，
+	// 混合币种时为空，Currencies 列出实际出现的币种。
 	// PricedCalls / UnpricedCalls 用于提示覆盖情况，两者都为 0 表示未启用价格计算。
 	Cost          float64       `json:"cost"`
 	Currency      string        `json:"currency,omitempty"`
+	Currencies    []string      `json:"currencies,omitempty"`
 	PricedCalls   int           `json:"priced_calls"`
 	UnpricedCalls int           `json:"unpriced_calls"`
 	From          time.Time     `json:"from,omitzero"`
@@ -384,8 +386,8 @@ type Stats struct {
 	Recent        []CallRecord  `json:"recent"`
 }
 
-// CostFunc 计算一条调用记录的费用。第二个返回值为 false 表示未命中价格规则。
-type CostFunc func(rec *CallRecord) (float64, bool)
+// CostFunc 计算一条调用记录的费用与币种。第三个返回值为 false 表示未命中价格规则。
+type CostFunc func(rec *CallRecord) (cost float64, currency string, ok bool)
 
 // AggregateOption 用于给 AggregateStats 注入可选能力。
 type AggregateOption func(*aggregateOptions)
@@ -420,6 +422,7 @@ func AggregateStats(records []CallRecord, recentLimit int, opts ...AggregateOpti
 	windows := map[string]*StatsBucket{}
 	hours := map[string]*StatsBucket{}
 	latencies := make([]int64, 0, len(records))
+	currencies := make(map[string]struct{})
 	var sumLatency int64
 
 	for i := range records {
@@ -440,12 +443,16 @@ func AggregateStats(records []CallRecord, recentLimit int, opts ...AggregateOpti
 
 		// 费用只在注入了价格函数时计算；未命中规则记为未计价，不污染合计。
 		var cost float64
+		var currency string
 		priced := false
 		if ao.cost != nil {
-			cost, priced = ao.cost(r)
+			cost, currency, priced = ao.cost(r)
 			if priced {
 				st.Cost += cost
 				st.PricedCalls++
+				if currency != "" {
+					currencies[currency] = struct{}{}
+				}
 			} else {
 				st.UnpricedCalls++
 			}
@@ -495,13 +502,24 @@ func AggregateStats(records []CallRecord, recentLimit int, opts ...AggregateOpti
 	st.ByStatus = sortedBuckets(statuses, true)
 	st.ByWindow = sortedBuckets(windows, true)
 	st.ByHour = sortedBuckets(hours, false)
+	if len(currencies) > 0 {
+		st.Currencies = make([]string, 0, len(currencies))
+		for c := range currencies {
+			st.Currencies = append(st.Currencies, c)
+		}
+		slices.Sort(st.Currencies)
+		if len(st.Currencies) == 1 {
+			st.Currency = st.Currencies[0]
+		}
+	}
 	st.Recent = RecentCalls(records, recentLimit)
 	if ao.cost != nil {
 		// RecentCalls 返回的是副本，可以安全地在这里补上费用，不影响缓存里的记录。
 		for i := range st.Recent {
-			if c, ok := ao.cost(&st.Recent[i]); ok {
+			if c, currency, ok := ao.cost(&st.Recent[i]); ok {
 				st.Recent[i].Cost = c
 				st.Recent[i].Priced = true
+				st.Recent[i].Currency = currency
 			}
 		}
 	}

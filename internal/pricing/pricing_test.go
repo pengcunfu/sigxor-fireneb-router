@@ -28,17 +28,17 @@ func TestFuncUsesRecordTimestamp(t *testing.T) {
 		Model:       "m",
 		InputTokens: 1_000_000,
 	}
-	cost, ok := fn(rec)
-	if !ok || math.Abs(cost-1) > 1e-9 {
-		t.Fatalf("空闲时段按记录时间计价 = %v (ok=%v), want 1", cost, ok)
+	cost, currency, ok := fn(rec)
+	if !ok || math.Abs(cost-1) > 1e-9 || currency != "CNY" {
+		t.Fatalf("空闲时段按记录时间计价 = %v %q (ok=%v), want 1 CNY", cost, currency, ok)
 	}
 
 	// 同一条规则表，换成高峰时间的记录应按高峰单价计算，
 	// 不能因为当前时间是空闲时段就算成 1。
 	rec.Timestamp = time.Date(2026, 12, 11, 12, 0, 0, 0, time.Local)
-	cost, ok = fn(rec)
-	if !ok || math.Abs(cost-2) > 1e-9 {
-		t.Fatalf("高峰时段按记录时间计价 = %v (ok=%v), want 2", cost, ok)
+	cost, currency, ok = fn(rec)
+	if !ok || math.Abs(cost-2) > 1e-9 || currency != "CNY" {
+		t.Fatalf("高峰时段按记录时间计价 = %v %q (ok=%v), want 2 CNY", cost, currency, ok)
 	}
 }
 

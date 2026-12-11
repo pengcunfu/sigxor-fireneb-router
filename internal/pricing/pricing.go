@@ -21,17 +21,18 @@ func Func(cfg *config.Config) stats.CostFunc {
 		return nil
 	}
 	p := cfg.Pricing
-	return func(rec *stats.CallRecord) (float64, bool) {
+	return func(rec *stats.CallRecord) (float64, string, bool) {
 		at := rec.Timestamp
 		if at.IsZero() {
 			at = time.Now()
 		}
-		return p.CostAt(at, rec.Provider, rec.Model,
+		return p.CostDetailAt(at, rec.Provider, rec.Model,
 			rec.InputTokens, rec.OutputTokens, rec.CacheReadTokens, rec.CacheWriteTokens)
 	}
 }
 
 // Currency 返回配置的展示币种；未配置价格表时返回空字符串。
+// Deprecated: 币种已支持规则级配置，聚合结果会通过 Stats.Currency 返回。
 func Currency(cfg *config.Config) string {
 	if cfg == nil || cfg.Pricing == nil || len(cfg.Pricing.Rules) == 0 {
 		return ""

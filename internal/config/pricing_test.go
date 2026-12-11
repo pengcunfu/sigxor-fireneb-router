@@ -231,6 +231,45 @@ func TestPricingWeekdayAndHoliday(t *testing.T) {
 	}
 }
 
+func TestRuleLevelCurrencyUnitHolidays(t *testing.T) {
+	p := &Pricing{
+		Currency: "USD",
+		Unit:     1_000_000,
+		Holidays: []string{"2026-12-14"},
+		Rules: []PriceRule{
+			{
+				Provider: "p", Model: "m",
+				Currency: "CNY", Unit: 1000,
+				Windows: []PricePeriod{{Start: "09:00", End: "12:00"}},
+				Input:   2,
+			},
+			{Provider: "p", Model: "m", Input: 1},
+		},
+	}
+	at := func(d, h, mi int) time.Time {
+		return time.Date(2026, 12, d, h, mi, 0, 0, time.Local)
+	}
+
+	// 规则级 unit=1000、currency=CNY：1M 输入 × 2 元 / 1K = 2000 元。
+	cost, currency, ok := p.CostDetailAt(at(11, 10, 0), "p", "m", 1_000_000, 0, 0, 0)
+	if !ok || math.Abs(cost-2000) > 1e-9 || currency != "CNY" {
+		t.Fatalf("规则级币种单位 = %v %q (ok=%v), want 2000 CNY", cost, currency, ok)
+	}
+
+	// 规则没有单独写 holidays，继承顶层：周一节假日回落后面按天规则。
+	cost, currency, ok = p.CostDetailAt(at(14, 10, 0), "p", "m", 1_000_000, 0, 0, 0)
+	if !ok || math.Abs(cost-1) > 1e-9 || currency != "USD" {
+		t.Fatalf("节假日回落 = %v %q (ok=%v), want 1 USD", cost, currency, ok)
+	}
+
+	// 显式写空数组表示该规则没有节假日，高峰规则在节假日仍然生效。
+	p.Rules[0].Holidays = []string{}
+	cost, currency, ok = p.CostDetailAt(at(14, 10, 0), "p", "m", 1_000_000, 0, 0, 0)
+	if !ok || math.Abs(cost-2000) > 1e-9 || currency != "CNY" {
+		t.Fatalf("规则显式无节假日 = %v %q (ok=%v), want 2000 CNY", cost, currency, ok)
+	}
+}
+
 func TestPricingValidation(t *testing.T) {
 	base := func(p *Pricing) *Config {
 		return &Config{

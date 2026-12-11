@@ -55,7 +55,6 @@ func cmdStats(cfgPath string, args []string) error {
 	// 价格表来自配置文件；配置读不到时只是不显示费用，不影响统计。
 	cfg, _ := config.LoadConfig(cfgPath)
 	st := stats.AggregateStats(records, 50, stats.WithCostFunc(pricing.Func(cfg)))
-	st.Currency = pricing.Currency(cfg)
 	if top > 0 {
 		st.ByProvider = stats.LimitBuckets(st.ByProvider, top)
 		st.ByModel = stats.LimitBuckets(st.ByModel, top)
@@ -117,20 +116,24 @@ func printStatsText(path string, st stats.Stats) {
 		fmt.Printf("缓存 token  读 %s  写 %s\n",
 			formatTokens(st.CacheReadTokens), formatTokens(st.CacheWriteTokens))
 	}
+	currency := st.Currency
+	if currency == "" && len(st.Currencies) > 1 {
+		currency = strings.Join(st.Currencies, "/")
+	}
 	if st.PricedCalls > 0 || st.UnpricedCalls > 0 {
-		fmt.Printf("预估费用 %.4f %s", st.Cost, st.Currency)
+		fmt.Printf("预估费用 %.4f %s", st.Cost, currency)
 		if st.UnpricedCalls > 0 {
 			fmt.Printf("（另有 %d 次调用未配置价格）", st.UnpricedCalls)
 		}
 		fmt.Println()
 	}
 
-	printBuckets("按 provider", st.ByProvider, st.Currency)
-	printBuckets("按协议", st.ByProtocol, st.Currency)
-	printBuckets("按模型", st.ByModel, st.Currency)
-	printBuckets("按状态码", st.ByStatus, st.Currency)
-	printBuckets("按时段", st.ByWindow, st.Currency)
-	printBuckets("按小时", st.ByHour, st.Currency)
+	printBuckets("按 provider", st.ByProvider, currency)
+	printBuckets("按协议", st.ByProtocol, currency)
+	printBuckets("按模型", st.ByModel, currency)
+	printBuckets("按状态码", st.ByStatus, currency)
+	printBuckets("按时段", st.ByWindow, currency)
+	printBuckets("按小时", st.ByHour, currency)
 }
 
 // printBuckets 打印一个维度的分布。

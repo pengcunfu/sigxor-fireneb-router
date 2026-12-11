@@ -48,7 +48,7 @@ const draft = reactive({
   providers: {},
   models: {},
   windows: [],
-  pricing: { currency: 'CNY', unit: 1000000, holidays: [], rules: [] },
+  pricing: { rules: [] },
 })
 
 // extraTop 保存设置页不编辑的顶层字段（例如凭证页的 require_key），
@@ -116,13 +116,10 @@ function applyDraft(cfg) {
   syncRecord(draft.models, n.models || {})
   draft.windows.splice(0, draft.windows.length, ...(n.windows || []))
   const pricing = n.pricing && typeof n.pricing === 'object' ? n.pricing : {}
-  draft.pricing.currency = pricing.currency || 'CNY'
-  draft.pricing.unit = Number(pricing.unit) > 0 ? Number(pricing.unit) : 1000000
-  draft.pricing.holidays.splice(
-    0,
-    draft.pricing.holidays.length,
-    ...(Array.isArray(pricing.holidays) ? pricing.holidays.filter(Boolean) : []),
-  )
+  // 币种、计价单位与节假日已迁到规则级；顶层字段只作为旧配置的继承默认值。
+  const defaultCurrency = pricing.currency || 'CNY'
+  const defaultUnit = Number(pricing.unit) > 0 ? Number(pricing.unit) : 1000000
+  const defaultHolidays = Array.isArray(pricing.holidays) ? pricing.holidays.filter(Boolean) : []
   draft.pricing.rules.splice(
     0,
     draft.pricing.rules.length,
@@ -138,6 +135,9 @@ function applyDraft(cfg) {
           if (!rule.windows.length && r.start && r.end) {
             rule.windows = [{ start: r.start, end: r.end }]
           }
+          rule.currency = String(r.currency || defaultCurrency).trim() || defaultCurrency
+          rule.unit = Number(r.unit) > 0 ? Number(r.unit) : defaultUnit
+          rule.holidays = Array.isArray(r.holidays) ? r.holidays.filter(Boolean) : [...defaultHolidays]
           return rule
         })
       : []),
@@ -205,6 +205,8 @@ function collect() {
       const rule = {
         provider: String(r.provider || '*').trim() || '*',
         model: String(r.model || '*').trim() || '*',
+        currency: String(r.currency || 'CNY').trim() || 'CNY',
+        unit: Number(r.unit) > 0 ? Number(r.unit) : 1000000,
         input: num(r.input),
         output: num(r.output),
         cache_read: num(r.cache_read),
@@ -213,6 +215,10 @@ function collect() {
       if (r.cache_write !== undefined && r.cache_write !== null && String(r.cache_write).trim() !== '') {
         rule.cache_write = num(r.cache_write)
       }
+      const holidays = (Array.isArray(r.holidays) ? r.holidays : [])
+        .map((d) => String(d || '').trim())
+        .filter(Boolean)
+      if (holidays.length) rule.holidays = holidays
       const windows = (Array.isArray(r.windows) ? r.windows : [])
         .map((w) => ({
           start: String(w?.start || '').trim(),
@@ -223,14 +229,8 @@ function collect() {
       return rule
     })
     if (rules.length) {
-      body.pricing.currency = String(body.pricing.currency || 'CNY').trim() || 'CNY'
-      body.pricing.unit = Number(body.pricing.unit) > 0 ? Number(body.pricing.unit) : 1000000
-      const holidays = (Array.isArray(body.pricing.holidays) ? body.pricing.holidays : [])
-        .map((d) => String(d || '').trim())
-        .filter(Boolean)
-      if (holidays.length) body.pricing.holidays = holidays
-      else delete body.pricing.holidays
-      body.pricing.rules = rules
+      // 币种、计价单位与节假日都写在规则里，顶层不再保留这三项。
+      body.pricing = { rules }
     } else {
       delete body.pricing
     }

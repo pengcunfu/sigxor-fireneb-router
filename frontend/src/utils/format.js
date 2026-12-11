@@ -47,8 +47,8 @@ export function fmtMs(n) {
 export function fmtMoney(n, currency = 'CNY') {
   n = Number(n ?? 0)
   if (!Number.isFinite(n)) n = 0
-  const c = String(currency || 'CNY').toUpperCase()
-  const symbol = c === 'CNY' || c === 'RMB' ? '¥' : c === 'USD' ? '$' : c ? c + U : '¥'
+  const c = String(currency || '').toUpperCase()
+  const symbol = c === 'CNY' || c === 'RMB' ? '¥' : c === 'USD' ? '$' : c ? c + U : ''
   const abs = Math.abs(n)
   const digits = abs > 0 && abs < 0.01 ? 6 : abs < 1 ? 4 : 2
   return (

@@ -40,19 +40,27 @@ type PricePeriod struct {
 // CacheWrite 省略时按 Output 单价计费，用于没有单独缓存写价格的模型；
 // 显式写 0 表示缓存写免费。
 type PriceRule struct {
-	Provider   string        `json:"provider"`
-	Model      string        `json:"model,omitempty"`
-	Start      string        `json:"start,omitempty"`
-	End        string        `json:"end,omitempty"`
-	Windows    []PricePeriod `json:"windows,omitempty"`
-	Input      float64       `json:"input,omitempty"`
-	Output     float64       `json:"output,omitempty"`
-	CacheRead  float64       `json:"cache_read,omitempty"`
-	CacheWrite *float64      `json:"cache_write,omitempty"`
+	Provider string        `json:"provider"`
+	Model    string        `json:"model,omitempty"`
+	Start    string        `json:"start,omitempty"`
+	End      string        `json:"end,omitempty"`
+	Windows  []PricePeriod `json:"windows,omitempty"`
+	// Currency / Unit / Holidays 是规则级配置；留空时分别继承 pricing 顶层的
+	// 同名字段，兼容旧版配置。Holidays 写空数组表示该规则没有节假日。
+	Currency   string   `json:"currency,omitempty"`
+	Unit       int64    `json:"unit,omitempty"`
+	Holidays   []string `json:"holidays,omitempty"`
+	Input      float64  `json:"input,omitempty"`
+	Output     float64  `json:"output,omitempty"`
+	CacheRead  float64  `json:"cache_read,omitempty"`
+	CacheWrite *float64 `json:"cache_write,omitempty"`
 
 	// 下面两项在校验时预先解析，避免聚合时对每条记录重复解析时间。
 	periods     []parsedPeriod
 	windowReady bool
+	// holidaySet 是该规则生效的节假日集合；holidayReady 表示已预解析。
+	holidaySet   map[string]bool
+	holidayReady bool
 }
 
 // parsedPeriod 是解析后的分钟数区间与星期集合。
@@ -92,9 +100,6 @@ type Pricing struct {
 	// 用于让工作日高峰规则在节假日自动回落到空闲价格。
 	Holidays []string    `json:"holidays,omitempty"`
 	Rules    []PriceRule `json:"rules,omitempty"`
-
-	holidaySet   map[string]bool
-	holidayReady bool
 }
 
 // TokenUnit 返回每份单价对应的 token 数量；未配置时为 100 万。
@@ -135,7 +140,7 @@ func (p *Pricing) MatchAt(provider, model string, at time.Time) (PriceRule, bool
 	local := at.In(time.Local)
 	minutes := local.Hour()*60 + local.Minute()
 	weekday := isoWeekday(local)
-	holiday := p.isHoliday(local.Format("2006-01-02"))
+	day := local.Format("2006-01-02")
 	for i := range p.Rules {
 		r := &p.Rules[i]
 		if !matchPriceName(r.Provider, provider) {
@@ -144,7 +149,7 @@ func (p *Pricing) MatchAt(provider, model string, at time.Time) (PriceRule, bool
 		if !matchPriceName(r.Model, model) {
 			continue
 		}
-		if holiday {
+		if r.isHoliday(p, day) {
 			if _, constrained := r.effectivePeriods(); constrained {
 				continue
 			}
@@ -157,6 +162,40 @@ func (p *Pricing) MatchAt(provider, model string, at time.Time) (PriceRule, bool
 	return PriceRule{}, false
 }
 
+// effectiveCurrency 返回规则使用的币种：规则级优先，其次顶层默认。
+func (r *PriceRule) effectiveCurrency(p *Pricing) string {
+	if c := strings.TrimSpace(r.Currency); c != "" {
+		return c
+	}
+	return p.CurrencyLabel()
+}
+
+// effectiveUnit 返回规则使用的计价单位：规则级优先，其次顶层默认。
+func (r *PriceRule) effectiveUnit(p *Pricing) int64 {
+	if r.Unit > 0 {
+		return r.Unit
+	}
+	return p.TokenUnit()
+}
+
+// isHoliday 判断日期是否在该规则的节假日集合中。
+// 规则未配置 holidays（nil）时继承顶层列表；显式空数组表示没有节假日。
+func (r *PriceRule) isHoliday(p *Pricing, day string) bool {
+	if r.holidayReady {
+		return r.holidaySet[day]
+	}
+	holidays := r.Holidays
+	if holidays == nil && p != nil {
+		holidays = p.Holidays
+	}
+	for _, h := range holidays {
+		if strings.TrimSpace(h) == day {
+			return true
+		}
+	}
+	return false
+}
+
 // isoWeekday 返回 1=周一 ... 7=周日。
 func isoWeekday(t time.Time) int {
 	wd := int(t.Weekday())
@@ -164,22 +203,6 @@ func isoWeekday(t time.Time) int {
 		return 7
 	}
 	return wd
-}
-
-// isHoliday 判断日期是否在法定节假日列表中。
-func (p *Pricing) isHoliday(day string) bool {
-	if p == nil {
-		return false
-	}
-	if p.holidayReady {
-		return p.holidaySet[day]
-	}
-	for _, h := range p.Holidays {
-		if strings.TrimSpace(h) == day {
-			return true
-		}
-	}
-	return false
 }
 
 // matchesTime 判断分钟数与星期是否落在规则的任意一个生效时段内。
@@ -247,17 +270,23 @@ func (p *Pricing) Cost(provider, model string, input, output, cacheRead, cacheWr
 
 // CostAt 按调用发生时间计算预估费用。高峰 / 空闲时段的规则据此匹配。
 func (p *Pricing) CostAt(at time.Time, provider, model string, input, output, cacheRead, cacheWrite int64) (float64, bool) {
+	cost, _, ok := p.CostDetailAt(at, provider, model, input, output, cacheRead, cacheWrite)
+	return cost, ok
+}
+
+// CostDetailAt 在费用之外一并返回命中规则的币种，供面板按规则展示。
+func (p *Pricing) CostDetailAt(at time.Time, provider, model string, input, output, cacheRead, cacheWrite int64) (float64, string, bool) {
 	rule, ok := p.MatchAt(provider, model, at)
 	if !ok {
-		return 0, false
+		return 0, "", false
 	}
 	total := float64(input)*rule.Input +
 		float64(output)*rule.Output +
 		float64(cacheRead)*rule.CacheRead +
 		float64(cacheWrite)*rule.CacheWritePrice()
-	cost := total / float64(p.TokenUnit())
+	cost := total / float64(rule.effectiveUnit(p))
 	// 保留 6 位小数：避免浮点误差把 0.1 累加成 0.30000000000000004。
-	return math.Round(cost*1e6) / 1e6, true
+	return math.Round(cost*1e6) / 1e6, rule.effectiveCurrency(p), true
 }
 
 // matchPriceName 判断一条规则名是否命中实际值。空值与 "*" 表示通配。
@@ -282,7 +311,6 @@ func (c *Config) validatePricing() error {
 	if p.Unit < 0 {
 		return fmt.Errorf("配置错误: pricing.unit 不能为负数: %d（0 表示默认每百万 token）", p.Unit)
 	}
-	p.holidaySet = make(map[string]bool, len(p.Holidays))
 	for i := range p.Holidays {
 		h := strings.TrimSpace(p.Holidays[i])
 		if h == "" {
@@ -292,9 +320,7 @@ func (c *Config) validatePricing() error {
 			return fmt.Errorf("配置错误: pricing.holidays[%d] 不是 2006-01-02 格式: %q", i, h)
 		}
 		p.Holidays[i] = h
-		p.holidaySet[h] = true
 	}
-	p.holidayReady = true
 
 	seen := make(map[string]int, len(p.Rules))
 	for i := range p.Rules {
@@ -327,6 +353,33 @@ func (c *Config) validatePricing() error {
 				return fmt.Errorf("配置错误: %s.%s 不能为负数: %v", label, name, v)
 			}
 		}
+
+		// 规则级币种、计价单位与节假日；留空时继承顶层默认。
+		r.Currency = strings.TrimSpace(r.Currency)
+		if r.Unit < 0 {
+			return fmt.Errorf("配置错误: %s.unit 不能为负数: %d", label, r.Unit)
+		}
+		holidays := r.Holidays
+		if holidays == nil {
+			holidays = p.Holidays
+		}
+		holidaySet := make(map[string]bool, len(holidays))
+		for j := range holidays {
+			h := strings.TrimSpace(holidays[j])
+			if h == "" {
+				return fmt.Errorf("配置错误: %s.holidays[%d] 不能为空", label, j)
+			}
+			if _, err := time.ParseInLocation("2006-01-02", h, time.Local); err != nil {
+				return fmt.Errorf("配置错误: %s.holidays[%d] 不是 2006-01-02 格式: %q", label, j, h)
+			}
+			holidays[j] = h
+			holidaySet[h] = true
+		}
+		if r.Holidays != nil {
+			r.Holidays = holidays
+		}
+		r.holidaySet = holidaySet
+		r.holidayReady = true
 
 		// 时段：新版用 windows 列表，旧版单时段 start/end 仍兼容，但不能混用。
 		if len(r.Windows) > 0 && (r.Start != "" || r.End != "") {

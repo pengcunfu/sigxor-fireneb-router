@@ -14,10 +14,12 @@ const cacheTotal = computed(() => {
 
 // 至少有一条调用命中价格规则时才认为启用了费用估算。
 const priced = computed(() => (props.stats?.priced_calls ?? 0) > 0)
+const mixedCurrency = computed(() => (props.stats?.currencies?.length ?? 0) > 1)
 const priceLabel = computed(() => {
   const s = props.stats
   if (!s || !s.total) return '—'
   if (!priced.value) return '未配置'
+  if (mixedCurrency.value) return '多币种'
   return fmtMoney(s.cost, s.currency)
 })
 const unpricedCalls = computed(() => props.stats?.unpriced_calls ?? 0)
@@ -62,6 +64,9 @@ const tiles = computed(() => {
       <div v-if="stats" class="kpi-cost">
         <span class="kpi-cost-label">预估费用</span>
         <span class="kpi-cost-value" :class="{ muted: !priced }">{{ priceLabel }}</span>
+        <span v-if="mixedCurrency" class="kpi-cost-hint">
+          {{ stats.currencies.join(' / ') }} 分别计价
+        </span>
         <span v-if="unpricedCalls > 0" class="kpi-cost-hint">
           {{ fmtInt(unpricedCalls) }} 次未配置价格
         </span>

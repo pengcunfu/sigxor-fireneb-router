@@ -1,5 +1,5 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import InlineSelect from '../InlineSelect.vue'
 
 const props = defineProps({
@@ -56,9 +56,12 @@ function modelOptions(row) {
 
 function addRule() {
   props.draft.pricing.rules.push({
-    provider: '*',
+    provider: activeProvider.value || '*',
     model: '*',
     windows: [],
+    currency: 'CNY',
+    unit: 1000000,
+    holidays: [],
     input: 0,
     output: 0,
     cache_read: 0,
@@ -143,6 +146,49 @@ function modelLabel(model) {
   return model === '*' ? '全部模型' : model
 }
 
+// 厂商 tab：配置里所有厂商都占一个 tab，即使暂时没有价格规则；
+// 「任意厂商」规则单独占最后一个 tab。tab 内只显示该厂商的模型分组。
+const providerTabs = computed(() => {
+  const tabs = new Map()
+  const ensure = (provider) => {
+    let tab = tabs.get(provider)
+    if (!tab) {
+      tab = { provider, label: providerLabel(provider), groups: [], count: 0 }
+      tabs.set(provider, tab)
+    }
+    return tab
+  }
+  for (const name of Object.keys(props.draft.providers || {})) ensure(name)
+  for (const group of ruleGroups.value) {
+    const tab = ensure(group.provider)
+    tab.groups.push(group)
+    tab.count += group.rows.length
+  }
+  return [...tabs.values()].sort((a, b) => {
+    const ap = a.provider === '*' ? 1 : 0
+    const bp = b.provider === '*' ? 1 : 0
+    if (ap !== bp) return ap - bp
+    return a.provider.localeCompare(b.provider)
+  })
+})
+
+const activeProvider = ref('')
+
+// 当前 tab 被删除或重命名后，自动落到第一个可用厂商。
+watch(
+  providerTabs,
+  (tabs) => {
+    if (!tabs.length) {
+      activeProvider.value = ''
+      return
+    }
+    if (!tabs.some((tab) => tab.provider === activeProvider.value)) {
+      activeProvider.value = tabs[0].provider
+    }
+  },
+  { immediate: true },
+)
+
 function ruleIndex(row) {
   return props.draft.pricing.rules.indexOf(row)
 }
@@ -178,6 +224,8 @@ function normalizePrice(row, key) {
 function onProviderChange(row) {
   if (!row.provider) row.provider = '*'
   normalizeModel(row)
+  // 规则换厂商后，跟随它切换到新的 tab，避免看起来像被删掉了。
+  activeProvider.value = row.provider
 }
 </script>
 
@@ -187,48 +235,32 @@ function onProviderChange(row) {
       <div>
         <h2>价格</h2>
         <p class="desc">
-          单价按所选计价单位填写，用于统计面板的预估费用。规则按顺序匹配，第一条命中为准；厂商与模型都可写
+          每条规则可单独设置币种、计价单位与节假日。规则按顺序匹配，第一条命中为准；厂商与模型都可写
           * 通配。高峰与空闲时段分开定价时，把空闲时段规则写在前面、高峰规则不填时段放在后面兜底。
         </p>
       </div>
       <el-button type="primary" size="small" @click="addRule">添加规则</el-button>
     </div>
 
-    <div class="pricing-meta">
-      <div class="pricing-meta-field">
-        <span class="pricing-meta-label">币种</span>
-        <InlineSelect v-model="draft.pricing.currency" style="width: 150px" :options="CURRENCY_OPTIONS" />
-      </div>
-      <div class="pricing-meta-field">
-        <span class="pricing-meta-label">计价单位</span>
-        <InlineSelect v-model="draft.pricing.unit" style="width: 150px" :options="UNIT_OPTIONS" />
-      </div>
-      <div class="pricing-meta-field">
-        <span class="pricing-meta-label">节假日</span>
-        <el-date-picker
-          v-model="draft.pricing.holidays"
-          type="dates"
-          size="small"
-          value-format="YYYY-MM-DD"
-          placeholder="这些日期按空闲价"
-          style="width: 240px"
-        />
-      </div>
-      <span class="muted">跨币种厂商请先换算成同一种货币再填写</span>
+    <div v-if="!providerTabs.length" class="settings-empty pricing-empty">
+      暂无可配置的厂商，先在「上游厂商」里添加
     </div>
-
-    <div v-if="!draft.pricing.rules.length" class="settings-empty pricing-empty">
-      未配置价格，统计面板不显示费用
-    </div>
-    <div v-else class="pricing-groups">
-      <section v-for="group in ruleGroups" :key="group.key" class="pricing-group">
-        <div class="pricing-group-head">
-          <span class="pricing-group-title">
-            {{ providerLabel(group.provider) }} / {{ modelLabel(group.model) }}
-          </span>
-          <span class="muted">{{ group.rows.length }} 条规则</span>
+    <el-tabs v-else v-model="activeProvider" class="pricing-provider-tabs">
+      <el-tab-pane v-for="tab in providerTabs" :key="tab.provider" :name="tab.provider">
+        <template #label>
+          <span class="pricing-tab-label">{{ tab.label }}</span>
+          <span v-if="tab.count" class="pricing-tab-count">{{ tab.count }}</span>
+        </template>
+        <div v-if="!tab.groups.length" class="settings-empty pricing-empty">
+          该厂商还没有价格规则，点击右上角「添加规则」
         </div>
-        <div class="pricing-rules">
+        <div v-else class="pricing-groups">
+          <section v-for="group in tab.groups" :key="group.key" class="pricing-group">
+            <div class="pricing-group-head">
+              <span class="pricing-group-title">{{ modelLabel(group.model) }}</span>
+              <span class="muted">{{ group.rows.length }} 条规则</span>
+            </div>
+            <div class="pricing-rules">
           <div v-for="(row, pos) in group.rows" :key="ruleIndex(row)" class="pricing-rule">
             <div class="pricing-rule-head">
               <span class="pricing-rule-index">
@@ -292,6 +324,38 @@ function onProviderChange(row) {
               </el-form-item>
             </el-col>
           </el-row>
+          <el-row :gutter="10">
+            <el-col :xs="24" :sm="12">
+              <el-form-item label="币种">
+                <InlineSelect
+                  v-model="row.currency"
+                  size="small"
+                  style="width: 100%"
+                  :options="CURRENCY_OPTIONS"
+                />
+              </el-form-item>
+            </el-col>
+            <el-col :xs="24" :sm="12">
+              <el-form-item label="计价单位">
+                <InlineSelect
+                  v-model="row.unit"
+                  size="small"
+                  style="width: 100%"
+                  :options="UNIT_OPTIONS"
+                />
+              </el-form-item>
+            </el-col>
+          </el-row>
+          <el-form-item label="节假日（可选，这些日期按空闲价）">
+            <el-date-picker
+              v-model="row.holidays"
+              type="dates"
+              size="small"
+              value-format="YYYY-MM-DD"
+              placeholder="选择节假日"
+              style="width: 100%"
+            />
+          </el-form-item>
           <el-form-item label="生效时段（可选，本地时间）">
             <div class="pricing-windows">
               <div v-for="(w, wi) in row.windows || []" :key="wi" class="pricing-window">
@@ -344,6 +408,8 @@ function onProviderChange(row) {
           </div>
         </div>
       </section>
-    </div>
+        </div>
+      </el-tab-pane>
+    </el-tabs>
   </section>
 </template>
