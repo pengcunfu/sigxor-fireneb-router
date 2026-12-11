@@ -220,10 +220,20 @@ function collect() {
         .filter(Boolean)
       if (holidays.length) rule.holidays = holidays
       const windows = (Array.isArray(r.windows) ? r.windows : [])
-        .map((w) => ({
-          start: String(w?.start || '').trim(),
-          end: String(w?.end || '').trim(),
-        }))
+        .map((w) => {
+          const win = {
+            start: String(w?.start || '').trim(),
+            end: String(w?.end || '').trim(),
+          }
+          // 星期限定（如「仅工作日」）必须一起回写，否则保存后规则会退化成每天生效。
+          const days = Array.isArray(w?.days)
+            ? [...new Set(w.days.map(Number))]
+                .filter((d) => Number.isInteger(d) && d >= 1 && d <= 7)
+                .sort((a, b) => a - b)
+            : []
+          if (days.length) win.days = days
+          return win
+        })
         .filter((w) => w.start || w.end)
       if (windows.length) rule.windows = windows
       return rule
