@@ -446,7 +446,7 @@ function onProviderChange(row) {
                 <el-checkbox
                   :model-value="isWorkdays(w)"
                   size="small"
-                  @change="(v) => setWorkdays(w, v)"
+                  @update:model-value="(v) => setWorkdays(w, v)"
                 >
                   仅工作日
                 </el-checkbox>
