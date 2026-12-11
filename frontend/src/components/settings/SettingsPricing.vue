@@ -67,6 +67,9 @@ function addRule() {
     cache_read: 0,
     // cache_write 留空表示按输出价计费；显式填 0 才表示免费。
   })
+  // 新增规则默认展开，方便直接填写。
+  const row = props.draft.pricing.rules[props.draft.pricing.rules.length - 1]
+  openRules.value = { ...openRules.value, [ruleUid(row)]: true }
 }
 
 function addWindow(row) {
@@ -193,6 +196,55 @@ function ruleIndex(row) {
   return props.draft.pricing.rules.indexOf(row)
 }
 
+// 规则默认折叠。用对象身份生成稳定 id，移动、删除或改厂商后仍能保持展开状态；
+// id 只存在于组件内存，不会写进配置。
+const ruleIds = new WeakMap()
+let ruleIdSeq = 0
+const openRules = ref({})
+
+function ruleUid(row) {
+  let id = ruleIds.get(row)
+  if (!id) {
+    id = 'rule-' + ++ruleIdSeq
+    ruleIds.set(row, id)
+  }
+  return id
+}
+
+function isRuleOpen(row) {
+  return !!openRules.value[ruleUid(row)]
+}
+
+function toggleRule(row) {
+  const id = ruleUid(row)
+  openRules.value = { ...openRules.value, [id]: !openRules.value[id] }
+}
+
+// 折叠头的一行简写预览：价格、币种单位、时段与节假日数量。
+function priceText(value) {
+  const n = Number(value)
+  return Number.isFinite(n) && n > 0 ? String(n) : '0'
+}
+
+function unitText(unit) {
+  const n = Number(unit)
+  if (n === 1000) return '1K'
+  if (!n || n === 1000000) return '1M'
+  return String(n)
+}
+
+function rulePreview(row) {
+  const parts = [
+    `入${priceText(row.input)} 出${priceText(row.output)}`,
+    `缓读${priceText(row.cache_read)}`,
+    `缓写${row.cache_write === undefined || row.cache_write === '' ? '按输出' : priceText(row.cache_write)}`,
+    `${row.currency || 'CNY'}/${unitText(row.unit)}`,
+    windowSummary(row),
+  ]
+  if (row.holidays?.length) parts.push(`节假日${row.holidays.length}天`)
+  return parts.join(' · ')
+}
+
 // 规则按顺序匹配，组内上移 / 下移用于把高峰规则放到空闲规则之前。
 function moveInGroup(group, pos, delta) {
   const target = pos + delta
@@ -261,12 +313,26 @@ function onProviderChange(row) {
               <span class="muted">{{ group.rows.length }} 条规则</span>
             </div>
             <div class="pricing-rules">
-          <div v-for="(row, pos) in group.rows" :key="ruleIndex(row)" class="pricing-rule">
-            <div class="pricing-rule-head">
-              <span class="pricing-rule-index">
-                规则 {{ pos + 1 }} · {{ windowSummary(row) }}
+          <div
+            v-for="(row, pos) in group.rows"
+            :key="ruleIndex(row)"
+            class="pricing-rule"
+            :class="{ open: isRuleOpen(row) }"
+          >
+            <div
+              class="pricing-rule-head"
+              role="button"
+              tabindex="0"
+              @click="toggleRule(row)"
+              @keydown.enter="toggleRule(row)"
+              @keydown.space.prevent="toggleRule(row)"
+            >
+              <span class="pricing-rule-toggle">{{ isRuleOpen(row) ? '▾' : '▸' }}</span>
+              <span class="pricing-rule-index">{{ pos + 1 }}</span>
+              <span class="pricing-rule-preview" :title="rulePreview(row)">
+                {{ rulePreview(row) }}
               </span>
-              <div class="pricing-rule-actions">
+              <div class="pricing-rule-actions" @click.stop>
                 <el-button
                   link
                   size="small"
@@ -288,7 +354,7 @@ function onProviderChange(row) {
                 </el-button>
               </div>
             </div>
-        <el-form label-position="top" size="small" class="settings-form-compact">
+            <el-form v-show="isRuleOpen(row)" label-position="top" size="small" class="settings-form-compact">
           <el-row :gutter="10">
             <el-col :xs="24" :sm="10">
               <el-form-item label="厂商">

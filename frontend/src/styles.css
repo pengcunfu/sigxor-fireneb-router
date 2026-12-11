@@ -592,20 +592,59 @@ body,
   background: var(--fn-surface-2);
 }
 
+.pricing-rule:not(.open) {
+  padding-bottom: 8px;
+}
+
+.pricing-rule.open {
+  border-color: color-mix(in srgb, var(--fn-s1) 28%, var(--fn-border));
+}
+
 .pricing-rule-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 8px;
   margin-bottom: 4px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.pricing-rule:not(.open) .pricing-rule-head {
+  margin-bottom: 0;
+}
+
+.pricing-rule-head:focus-visible {
+  outline: 2px solid var(--fn-s1);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.pricing-rule-toggle {
+  flex: none;
+  width: 12px;
+  font-size: 10px;
+  color: var(--fn-muted);
 }
 
 .pricing-rule-index {
+  flex: none;
+  min-width: 14px;
   font-size: 12px;
   color: var(--fn-muted);
 }
 
+.pricing-rule-preview {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--fn-text-2);
+}
+
 .pricing-rule-actions {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 4px;
