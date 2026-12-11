@@ -107,13 +107,55 @@ function removeRule(idx) {
   props.draft.pricing.rules.splice(idx, 1)
 }
 
-// 规则按顺序匹配，上移 / 下移用于把空闲时段规则放到高峰规则之前。
-function moveRule(idx, delta) {
+// 按「厂商 + 模型」分组展示。不同厂商 / 模型之间不会互相匹配，
+// 因此分组只影响显示；组内顺序仍决定同一模型的分时规则命中先后。
+const ruleGroups = computed(() => {
+  const groups = new Map()
+  for (const row of props.draft.pricing.rules || []) {
+    const provider = row.provider || '*'
+    const model = row.model || '*'
+    const key = provider + '\u0000' + model
+    let group = groups.get(key)
+    if (!group) {
+      group = { key, provider, model, rows: [] }
+      groups.set(key, group)
+    }
+    group.rows.push(row)
+  }
+  return [...groups.values()].sort((a, b) => {
+    const ap = a.provider === '*' ? 1 : 0
+    const bp = b.provider === '*' ? 1 : 0
+    if (ap !== bp) return ap - bp
+    const byProvider = a.provider.localeCompare(b.provider)
+    if (byProvider) return byProvider
+    const am = a.model === '*' ? 1 : 0
+    const bm = b.model === '*' ? 1 : 0
+    if (am !== bm) return am - bm
+    return a.model.localeCompare(b.model)
+  })
+})
+
+function providerLabel(provider) {
+  return provider === '*' ? '任意厂商' : provider
+}
+
+function modelLabel(model) {
+  return model === '*' ? '全部模型' : model
+}
+
+function ruleIndex(row) {
+  return props.draft.pricing.rules.indexOf(row)
+}
+
+// 规则按顺序匹配，组内上移 / 下移用于把高峰规则放到空闲规则之前。
+function moveInGroup(group, pos, delta) {
+  const target = pos + delta
+  if (target < 0 || target >= group.rows.length) return
   const rules = props.draft.pricing.rules
-  const to = idx + delta
-  if (to < 0 || to >= rules.length) return
-  const [row] = rules.splice(idx, 1)
-  rules.splice(to, 0, row)
+  const current = rules.indexOf(group.rows[pos])
+  const other = rules.indexOf(group.rows[target])
+  if (current < 0 || other < 0) return
+  ;[rules[current], rules[other]] = [rules[other], rules[current]]
 }
 
 function normalizeModel(row) {
@@ -178,25 +220,42 @@ function onProviderChange(row) {
     <div v-if="!draft.pricing.rules.length" class="settings-empty pricing-empty">
       未配置价格，统计面板不显示费用
     </div>
-    <div v-else class="pricing-rules">
-      <div v-for="(row, idx) in draft.pricing.rules" :key="idx" class="pricing-rule">
-        <div class="pricing-rule-head">
-          <span class="pricing-rule-index">
-            规则 {{ idx + 1 }} · {{ windowSummary(row) }}
+    <div v-else class="pricing-groups">
+      <section v-for="group in ruleGroups" :key="group.key" class="pricing-group">
+        <div class="pricing-group-head">
+          <span class="pricing-group-title">
+            {{ providerLabel(group.provider) }} / {{ modelLabel(group.model) }}
           </span>
-          <div class="pricing-rule-actions">
-            <el-button link size="small" :disabled="idx === 0" @click="moveRule(idx, -1)">上移</el-button>
-            <el-button
-              link
-              size="small"
-              :disabled="idx === draft.pricing.rules.length - 1"
-              @click="moveRule(idx, 1)"
-            >
-              下移
-            </el-button>
-            <el-button type="danger" link size="small" @click="removeRule(idx)">删除</el-button>
-          </div>
+          <span class="muted">{{ group.rows.length }} 条规则</span>
         </div>
+        <div class="pricing-rules">
+          <div v-for="(row, pos) in group.rows" :key="ruleIndex(row)" class="pricing-rule">
+            <div class="pricing-rule-head">
+              <span class="pricing-rule-index">
+                规则 {{ pos + 1 }} · {{ windowSummary(row) }}
+              </span>
+              <div class="pricing-rule-actions">
+                <el-button
+                  link
+                  size="small"
+                  :disabled="pos === 0"
+                  @click="moveInGroup(group, pos, -1)"
+                >
+                  上移
+                </el-button>
+                <el-button
+                  link
+                  size="small"
+                  :disabled="pos === group.rows.length - 1"
+                  @click="moveInGroup(group, pos, 1)"
+                >
+                  下移
+                </el-button>
+                <el-button type="danger" link size="small" @click="removeRule(ruleIndex(row))">
+                  删除
+                </el-button>
+              </div>
+            </div>
         <el-form label-position="top" size="small" class="settings-form-compact">
           <el-row :gutter="10">
             <el-col :xs="24" :sm="10">
@@ -282,7 +341,9 @@ function onProviderChange(row) {
             </el-form-item>
           </div>
         </el-form>
-      </div>
+          </div>
+        </div>
+      </section>
     </div>
   </section>
 </template>

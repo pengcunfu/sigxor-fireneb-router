@@ -164,11 +164,27 @@ body,
 }
 
 .aside-version {
-  color: var(--fn-muted);
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 2px 0;
+  border: none;
+  background: none;
+  font: inherit;
   font-size: 12px;
   line-height: 1.4;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+  color: var(--fn-muted);
+  cursor: pointer;
+}
+
+.aside-version:hover,
+.aside-version.active {
+  color: var(--fn-s1);
+}
+
+.aside-version.active {
+  font-weight: 600;
 }
 
 .aside-action-btn {
@@ -537,6 +553,28 @@ body,
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.pricing-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.pricing-group-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 6px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--fn-border);
+}
+
+.pricing-group-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--fn-text);
 }
 
 .pricing-rule {

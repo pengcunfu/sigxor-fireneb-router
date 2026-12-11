@@ -266,14 +266,14 @@ onBeforeUnmount(() => {
         </el-menu>
         <div class="aside-footer">
           <div class="aside-actions">
-            <span class="aside-version">{{ appVersion }}</span>
             <button
               type="button"
-              class="aside-action-btn"
+              class="aside-version"
               :class="{ active: page === 'about' }"
+              title="查看关于"
               @click="openAbout"
             >
-              关于
+              {{ appVersion }}
             </button>
             <button
               v-if="isDesktop"
