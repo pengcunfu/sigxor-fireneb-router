@@ -14,7 +14,7 @@ const emit = defineEmits(['updated'])
 
 const loading = ref(false)
 const stats = ref(null)
-const range = ref('')
+const range = ref('today')
 const customDay = ref('')
 // 自动更新：有数据变更时由服务端推送触发；手动刷新始终可用。
 const autoRefresh = ref(true)

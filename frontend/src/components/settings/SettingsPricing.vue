@@ -235,9 +235,10 @@ function unitText(unit) {
 
 function rulePreview(row) {
   const parts = [
-    `入${priceText(row.input)} 出${priceText(row.output)}`,
-    `缓读${priceText(row.cache_read)}`,
-    `缓写${row.cache_write === undefined || row.cache_write === '' ? '按输出' : priceText(row.cache_write)}`,
+    `输入${priceText(row.input)}`,
+    `输出${priceText(row.output)}`,
+    `缓存读${priceText(row.cache_read)}`,
+    `缓存写${row.cache_write === undefined || row.cache_write === '' ? '按输出' : priceText(row.cache_write)}`,
     `${row.currency || 'CNY'}/${unitText(row.unit)}`,
     windowSummary(row),
   ]
