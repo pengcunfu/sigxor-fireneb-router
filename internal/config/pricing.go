@@ -9,8 +9,8 @@ import (
 // DefaultCurrency 是价格表未填写币种时使用的货币。
 const DefaultCurrency = "CNY"
 
-// priceTokenUnit 是单价的计算单位：每百万 token。
-const priceTokenUnit = 1_000_000
+// DefaultPriceUnit 是价格表未填写计价单位时使用的 token 数量：每百万 token。
+const DefaultPriceUnit int64 = 1_000_000
 
 // PriceRule 是一条定价规则，单价单位为「每百万 token 的货币金额」。
 //
@@ -31,8 +31,19 @@ type PriceRule struct {
 // 只做「按 token 用量 × 单价」的预估，不处理阶梯价、最低消费与汇率换算：
 // 跨币种的厂商请自行换算成同一种货币后再填写。
 type Pricing struct {
-	Currency string      `json:"currency,omitempty"`
-	Rules    []PriceRule `json:"rules,omitempty"`
+	Currency string `json:"currency,omitempty"`
+	// Unit 是单价对应的 token 数量，例如 1000 表示每千 token、1000000 表示每百万 token。
+	// 省略或为 0 时按每百万 token 计算。
+	Unit  int64       `json:"unit,omitempty"`
+	Rules []PriceRule `json:"rules,omitempty"`
+}
+
+// TokenUnit 返回每份单价对应的 token 数量；未配置时为 100 万。
+func (p *Pricing) TokenUnit() int64 {
+	if p == nil || p.Unit <= 0 {
+		return DefaultPriceUnit
+	}
+	return p.Unit
 }
 
 // CurrencyLabel 返回展示用的币种；未配置时为 CNY。
@@ -77,7 +88,7 @@ func (p *Pricing) Cost(provider, model string, input, output, cacheRead, cacheWr
 		float64(output)*rule.Output +
 		float64(cacheRead)*rule.CacheRead +
 		float64(cacheWrite)*rule.CacheWrite
-	cost := total / priceTokenUnit
+	cost := total / float64(p.TokenUnit())
 	// 保留 6 位小数：避免浮点误差把 0.1 累加成 0.30000000000000004。
 	return math.Round(cost*1e6) / 1e6, true
 }
@@ -100,6 +111,9 @@ func (c *Config) validatePricing() error {
 	p.Currency = strings.TrimSpace(p.Currency)
 	if p.Currency == "" {
 		p.Currency = DefaultCurrency
+	}
+	if p.Unit < 0 {
+		return fmt.Errorf("配置错误: pricing.unit 不能为负数: %d（0 表示默认每百万 token）", p.Unit)
 	}
 
 	seen := make(map[string]int, len(p.Rules))

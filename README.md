@@ -441,6 +441,7 @@ token 用量来自上游响应里的 `usage` 字段：流式响应按 SSE 的 `d
 ```json
 "pricing": {
   "currency": "CNY",
+  "unit": 1000000,
   "rules": [
     { "provider": "deepseek", "model": "deepseek-chat", "input": 2, "output": 8, "cache_read": 0.2, "cache_write": 2 },
     { "provider": "minimax", "model": "*", "input": 1, "output": 4 }
@@ -448,7 +449,8 @@ token 用量来自上游响应里的 `usage` 字段：流式响应按 SSE 的 `d
 }
 ```
 
-- 单价单位是**每 100 万 token 的货币金额**，`input` / `output` / `cache_read` / `cache_write` 分别对应四类用量；
+- `currency` 是展示币种，默认 `CNY`；`unit` 是单价对应的 token 数量，默认 `1000000`（每百万 token），也可以设为 `1000`（每千 token）；
+- `input` / `output` / `cache_read` / `cache_write` 分别对应四类用量，按 `unit` 指定的 token 数量计价；
 - `provider` 必须是 `providers` 的键，`model` 对应记录里的上游模型名；两者都支持 `*` 通配，留空同样视为通配；
 - 规则**按顺序匹配，第一条命中为准**，精确规则写在前面、通配规则写在后面；
 - 只有命中规则的调用才计入费用；未命中的调用在面板里显示「未配置」，不会被当成免费；
@@ -473,6 +475,7 @@ token 用量来自上游响应里的 `usage` 字段：流式响应按 SSE 的 `d
 侧边栏菜单：
 
 - **统计**：实时推送（有新的调用记录时自动刷新；「实时更新」关掉后只手动刷新）
+  - 时间范围可选全部、今天、昨天、近 24 小时、近 7 天、近 30 天或指定日期；「今天 / 昨天」按本地自然日计算，「近 24 小时」为滚动窗口
   - 桌面窗口走 Wails 事件推送；浏览器走 `/dashboard/api/stream` 的 SSE，连不上时自动退回轮询
   - **概览**：总调用、错误率、P50 / 平均 / P95 / 最长耗时、总 token、缓存 token、响应总量；配置 `pricing` 后还会显示预估费用
   - **图表**：按小时分布、Token 构成、按 provider / 模型 / 协议 / 时段分布、状态码、平均耗时、失败排行等；每张图可切表格视图，按模型 / 厂商的表格包含预估费用列
@@ -509,7 +512,7 @@ FirenebRouter stats --top 5            ;; 每个维度只显示前 5 项
 FirenebRouter stats --clear            ;; 清空调用记录
 ```
 
-`--since` 支持 `2006-01-02` 和 `24h` / `7d` 两种写法。终端与面板用的是同一套聚合逻辑，数字一致。配置了 `pricing` 时，报告末尾与各维度会附带预估费用。
+`--since` 支持 `2006-01-02`（从该日起）、`24h` / `7d`（滚动窗口）以及 `today` / `yesterday`（自然日）。终端与面板用的是同一套聚合逻辑，数字一致。配置了 `pricing` 时，报告末尾与各维度会附带预估费用。
 
 ## 配置管理
 

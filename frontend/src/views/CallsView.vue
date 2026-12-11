@@ -214,6 +214,8 @@ onUnmounted(() => {
         style="width: 108px"
         :options="[
           { label: '全部', value: '' },
+          { label: '今天', value: 'today' },
+          { label: '昨天', value: 'yesterday' },
           { label: '24 小时', value: '24h' },
           { label: '7 天', value: '7d' },
           { label: '按日', value: 'custom' },
@@ -249,7 +251,8 @@ onUnmounted(() => {
       <div v-else class="calls-scroll">
         <div class="calls-list-head" aria-hidden="true">
           <span>时间 / 状态 / 厂商 / 时段 / 协议 / 耗时 / 字节</span>
-          <span>模型 · 上游 · Token · 来源</span>
+          <span>模型 / 上游</span>
+          <span>Token / 缓存 / 费用 / 来源</span>
         </div>
         <article
           v-for="(row, idx) in rows"
@@ -283,7 +286,8 @@ onUnmounted(() => {
             <span class="call-sep">·</span>
             <span class="call-label">上游</span>
             <span class="call-val" :title="row.upstreamLabel">{{ row.upstreamLabel }}</span>
-            <span class="call-sep">·</span>
+          </p>
+          <p class="call-line call-line--detail">
             <span class="call-label">Token</span>
             <span class="call-val">
               {{ row.tokenIn }}/{{ row.tokenOut }}

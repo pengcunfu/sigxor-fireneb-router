@@ -284,7 +284,7 @@ func NewHandler(statsPath string, opts ...dashOption) (http.Handler, error) {
 	})
 
 	mux.HandleFunc("GET /dashboard/api/stats", func(w http.ResponseWriter, r *http.Request) {
-		if _, err := stats.ParseSince(r.URL.Query().Get("since")); err != nil {
+		if _, err := stats.ParseRange(r.URL.Query().Get("since")); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 			return
 		}
@@ -355,12 +355,12 @@ func NewHandler(statsPath string, opts ...dashOption) (http.Handler, error) {
 	registerKeyRoutes(mux, &o)
 
 	mux.HandleFunc("GET /dashboard/api/calls", func(w http.ResponseWriter, r *http.Request) {
-		since, err := stats.ParseSince(r.URL.Query().Get("since"))
+		rng, err := stats.ParseRange(r.URL.Query().Get("since"))
 		if err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 			return
 		}
-		records := stats.FilterSince(o.records(), since)
+		records := stats.FilterRange(o.records(), rng)
 		calls := stats.RecentCalls(records, queryInt(r, "limit", 100))
 		o.annotateCosts(calls)
 		writeJSON(w, http.StatusOK, calls)
@@ -420,14 +420,17 @@ func (o *dashOptions) statsPath() string {
 func (o *dashOptions) buildStats(r *http.Request) stats.Stats {
 	cfg := o.currentConfig()
 	path := o.statsPath()
-	since, _ := stats.ParseSince(r.URL.Query().Get("since"))
+	rng, _ := stats.ParseRange(r.URL.Query().Get("since"))
 	top := queryInt(r, "top", 20)
 	recent := queryInt(r, "recent", 50)
 
-	records := stats.FilterSince(o.records(), since)
+	records := stats.FilterRange(o.records(), rng)
 
+	// 自然日范围（今天 / 昨天）的结果会随时间跨天变化，把当天日期并入缓存键，
+	// 避免跨过零点后仍命中昨天的聚合结果。
 	key := path + "|" + r.URL.Query().Get("since") + "|" + strconv.Itoa(top) + "|" + strconv.Itoa(recent) +
-		"|" + strconv.FormatUint(o.cache.Generation(), 10) + "|" + pricingKey(cfg)
+		"|" + strconv.FormatUint(o.cache.Generation(), 10) + "|" + pricingKey(cfg) +
+		"|" + time.Now().Local().Format("2006-01-02")
 	o.aggMu.Lock()
 	if o.aggValid && o.aggKey == key {
 		st := o.aggStats

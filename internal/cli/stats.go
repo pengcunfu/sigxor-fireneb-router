@@ -35,7 +35,7 @@ func cmdStats(cfgPath string, args []string) error {
 		return clearStatsStore(statsPath)
 	}
 
-	since, err := stats.ParseSince(flags["since"])
+	rng, err := stats.ParseRange(flags["since"])
 	if err != nil {
 		return err
 	}
@@ -47,10 +47,11 @@ func cmdStats(cfgPath string, args []string) error {
 		}
 	}
 
-	records, err := stats.ReadCallRecordsSince(statsPath, since)
+	records, err := stats.ReadCallRecordsSince(statsPath, rng.Since)
 	if err != nil {
 		return fmt.Errorf("读取调用记录失败: %w", err)
 	}
+	records = stats.FilterRange(records, rng)
 	// 价格表来自配置文件；配置读不到时只是不显示费用，不影响统计。
 	cfg, _ := config.LoadConfig(cfgPath)
 	st := stats.AggregateStats(records, 50, stats.WithCostFunc(pricing.Func(cfg)))

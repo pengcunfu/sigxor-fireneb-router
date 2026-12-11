@@ -48,7 +48,7 @@ const draft = reactive({
   providers: {},
   models: {},
   windows: [],
-  pricing: { currency: 'CNY', rules: [] },
+  pricing: { currency: 'CNY', unit: 1000000, rules: [] },
 })
 
 // extraTop 保存设置页不编辑的顶层字段（例如凭证页的 require_key），
@@ -117,6 +117,7 @@ function applyDraft(cfg) {
   draft.windows.splice(0, draft.windows.length, ...(n.windows || []))
   const pricing = n.pricing && typeof n.pricing === 'object' ? n.pricing : {}
   draft.pricing.currency = pricing.currency || 'CNY'
+  draft.pricing.unit = Number(pricing.unit) > 0 ? Number(pricing.unit) : 1000000
   draft.pricing.rules.splice(
     0,
     draft.pricing.rules.length,
@@ -191,6 +192,7 @@ function collect() {
     }))
     if (rules.length) {
       body.pricing.currency = String(body.pricing.currency || 'CNY').trim() || 'CNY'
+      body.pricing.unit = Number(body.pricing.unit) > 0 ? Number(body.pricing.unit) : 1000000
       body.pricing.rules = rules
     } else {
       delete body.pricing

@@ -62,6 +62,29 @@ func TestPricingCost(t *testing.T) {
 	}
 }
 
+func TestPricingTokenUnit(t *testing.T) {
+	p := &Pricing{
+		Unit:  1000,
+		Rules: []PriceRule{{Provider: "p", Model: "*", Input: 0.002}},
+	}
+	if got := p.TokenUnit(); got != 1000 {
+		t.Fatalf("TokenUnit = %d, want 1000", got)
+	}
+	// 每千 token 0.002 元，5000 token 应为 0.01 元。
+	cost, ok := p.Cost("p", "m", 5000, 0, 0, 0)
+	if !ok || math.Abs(cost-0.01) > 1e-9 {
+		t.Fatalf("Cost = %v, want 0.01", cost)
+	}
+	// 未配置单位时按每百万 token 计算。
+	empty := &Pricing{Rules: []PriceRule{{Provider: "p", Input: 2}}}
+	if got := empty.TokenUnit(); got != DefaultPriceUnit {
+		t.Fatalf("默认 TokenUnit = %d, want %d", got, DefaultPriceUnit)
+	}
+	if cost, _ := empty.Cost("p", "m", 5000, 0, 0, 0); math.Abs(cost-0.01) > 1e-9 {
+		t.Fatalf("默认单位 Cost = %v, want 0.01", cost)
+	}
+}
+
 func TestPricingValidation(t *testing.T) {
 	base := func(p *Pricing) *Config {
 		return &Config{

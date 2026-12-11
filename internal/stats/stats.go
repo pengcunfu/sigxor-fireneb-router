@@ -593,41 +593,88 @@ func RecentCalls(records []CallRecord, limit int) []CallRecord {
 
 // FilterSince 过滤掉 since 之前的记录。since 为零值时不过滤。
 func FilterSince(records []CallRecord, since time.Time) []CallRecord {
-	if since.IsZero() {
+	return FilterRange(records, TimeRange{Since: since})
+}
+
+// TimeRange 是一个统计时间区间：Since 为起点（含），Until 为终点（不含）。
+// 零值字段表示该端不限制。
+type TimeRange struct {
+	Since time.Time
+	Until time.Time
+}
+
+// Contains 判断时间是否落在区间内。
+func (r TimeRange) Contains(t time.Time) bool {
+	if !r.Since.IsZero() && t.Before(r.Since) {
+		return false
+	}
+	if !r.Until.IsZero() && !t.Before(r.Until) {
+		return false
+	}
+	return true
+}
+
+// FilterRange 按时间区间过滤记录。两端都为零值时返回原切片。
+func FilterRange(records []CallRecord, r TimeRange) []CallRecord {
+	if r.Since.IsZero() && r.Until.IsZero() {
 		return records
 	}
 	out := make([]CallRecord, 0, len(records))
-	for _, r := range records {
-		if !r.Timestamp.Before(since) {
-			out = append(out, r)
+	for _, rec := range records {
+		if r.Contains(rec.Timestamp) {
+			out = append(out, rec)
 		}
 	}
 	return out
 }
 
-// ParseSince 解析时间过滤参数，支持 2006-01-02 与 24h / 7d 两种写法。
-// 空字符串表示不过滤。
-func ParseSince(s string) (time.Time, error) {
+// ParseRange 解析时间范围参数，支持自然日与滚动窗口两种写法：
+//
+//   - 空字符串：全部；
+//   - today / 今天：今天 00:00 到明天 00:00；
+//   - yesterday / 昨天：昨天 00:00 到今天 00:00；
+//   - 24h / 7d / 30d：从当前时刻向前滚动；
+//   - 2006-01-02：从该日 00:00 起（不设终点，与旧版 --since 一致）。
+func ParseRange(s string) (TimeRange, error) {
 	s = strings.TrimSpace(s)
 	if s == "" {
-		return time.Time{}, nil
+		return TimeRange{}, nil
 	}
+	now := time.Now()
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.Local)
+	switch strings.ToLower(s) {
+	case "today", "今天":
+		return TimeRange{Since: today, Until: today.AddDate(0, 0, 1)}, nil
+	case "yesterday", "昨天":
+		return TimeRange{Since: today.AddDate(0, 0, -1), Until: today}, nil
+	}
+
 	if unit := s[len(s)-1]; unit == 'h' || unit == 'd' {
 		n, err := strconv.Atoi(s[:len(s)-1])
 		if err != nil || n <= 0 {
-			return time.Time{}, fmt.Errorf("时间范围无效: %q（支持 2006-01-02 或 24h / 7d）", s)
+			return TimeRange{}, fmt.Errorf("时间范围无效: %q（支持 today / yesterday / 24h / 7d 或 2006-01-02）", s)
 		}
 		d := time.Duration(n) * time.Hour
 		if unit == 'd' {
 			d *= 24
 		}
-		return time.Now().Add(-d), nil
+		return TimeRange{Since: now.Add(-d)}, nil
 	}
 	t, err := time.ParseInLocation("2006-01-02", s, time.Local)
 	if err != nil {
-		return time.Time{}, fmt.Errorf("时间范围无效: %q（支持 2006-01-02 或 24h / 7d）", s)
+		return TimeRange{}, fmt.Errorf("时间范围无效: %q（支持 today / yesterday / 24h / 7d 或 2006-01-02）", s)
 	}
-	return t, nil
+	return TimeRange{Since: t}, nil
+}
+
+// ParseSince 解析时间过滤参数并只返回起点，保留给只需要下界的调用方。
+// 语义与 ParseRange 一致；日期写法仍为「从该日起」。
+func ParseSince(s string) (time.Time, error) {
+	r, err := ParseRange(s)
+	if err != nil {
+		return time.Time{}, err
+	}
+	return r.Since, nil
 }
 
 // LimitBuckets 把分组结果截断到前 n 个。n <= 0 表示不截断。

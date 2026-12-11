@@ -244,6 +244,7 @@ const Template = `{
   ],
   "pricing": {
     "currency": "CNY",
+    "unit": 1000000,
     "rules": []
   }
 }

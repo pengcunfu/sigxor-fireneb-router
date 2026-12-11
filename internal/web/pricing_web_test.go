@@ -102,7 +102,13 @@ func TestStatsAndCallsIncludeCost(t *testing.T) {
 		if st.Currency != "CNY" {
 			t.Errorf("Currency = %q, want CNY", st.Currency)
 		}
-		if len(st.Recent) != 2 || !st.Recent[0].Priced || st.Recent[0].Cost != 2 {
+		var priced *stats.CallRecord
+		for i := range st.Recent {
+			if st.Recent[i].Provider == "p" {
+				priced = &st.Recent[i]
+			}
+		}
+		if priced == nil || !priced.Priced || priced.Cost != 2 {
 			t.Errorf("recent 未附带费用: %+v", st.Recent)
 		}
 	})

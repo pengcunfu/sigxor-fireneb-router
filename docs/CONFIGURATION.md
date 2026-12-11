@@ -124,7 +124,7 @@ dist\FirenebRouter.exe gen-config
 - `default_model` 不在 `models` 中
 - 时段引用了不存在的 provider，或时间不是 `HH:MM`
 - `context_length` 超出 `1024` ~ `10000000`（0 表示未配置）
-- `pricing.rules[*].provider` 不存在、单价为负，或厂商与模型组合重复
+- `pricing.rules[*].provider` 不存在、单价为负、`pricing.unit` 为负，或厂商与模型组合重复
 
 ---
 
@@ -427,7 +427,7 @@ FirenebRouter stats --clear
 FirenebRouter stats --file D:\tmp\other.db
 ```
 
-`--since` 支持 `YYYY-MM-DD`、`24h`、`7d`。`--clear` 只清空调用统计，不删运行日志。
+`--since` 支持 `YYYY-MM-DD`（从该日起）、`24h` / `7d`（滚动窗口）以及 `today` / `yesterday`（按本地自然日，后者只统计昨天 00:00 到 24:00）。`--clear` 只清空调用统计，不删运行日志。
 
 ### 7.2 客户端配置命令
 
@@ -531,11 +531,12 @@ token 用量来自上游响应：流式响应逐条解析 SSE `data`，非流式
 
 ### 8.3 费用估算（`pricing`）
 
-`pricing` 是一张按「厂商 + 上游模型」匹配的价格表，单价单位是**每 100 万 token 的货币金额**：
+`pricing` 是一张按「厂商 + 上游模型」匹配的价格表，单价单位由 `unit` 指定（默认每 100 万 token）：
 
 ```json
 "pricing": {
   "currency": "CNY",
+  "unit": 1000000,
   "rules": [
     { "provider": "deepseek", "model": "deepseek-chat", "input": 2, "output": 8, "cache_read": 0.2, "cache_write": 2 },
     { "provider": "deepseek", "model": "*", "input": 1, "output": 4 },
@@ -547,6 +548,7 @@ token 用量来自上游响应：流式响应逐条解析 SSE `data`，非流式
 | 字段 | 说明 |
 | --- | --- |
 | `currency` | 展示用币种，默认 `CNY`。只影响符号，不做汇率换算 |
+| `unit` | 单价对应的 token 数量，默认 `1000000`（每百万 token）；填 `1000` 即按每千 token 计价 |
 | `rules[].provider` | 必须是 `providers` 的键，或 `*` 表示任意厂商 |
 | `rules[].model` | 对应调用记录里的上游模型名；`*` 或留空表示任意模型 |
 | `rules[].input` | 未命中缓存的输入 token 单价 |
@@ -560,9 +562,9 @@ token 用量来自上游响应：流式响应逐条解析 SSE `data`，非流式
 2. 厂商与模型名不区分大小写；
 3. 未命中任何规则的调用不计费，面板中标为「未配置」，不会被当成免费调用。
 
-费用 = 四类 token 数分别乘以对应单价后求和，再除以 100 万。费用由统计聚合时按**当前价格表**实时计算：调整价格后，历史调用的费用会随之下次刷新一起变化。这是预估值，不处理阶梯价、最低消费、批量折扣与汇率换算；跨币种厂商请先换算成同一种货币再填写。
+费用 = 四类 token 数分别乘以对应单价后求和，再除以 `unit`（默认 100 万）。费用由统计聚合时按**当前价格表**实时计算：调整价格后，历史调用的费用会随之下次刷新一起变化。这是预估值，不处理阶梯价、最低消费、批量折扣与汇率换算；跨币种厂商请先换算成同一种货币再填写。
 
-面板「设置 → 价格」可以表格方式维护同一份配置；`stats` 命令配置价格后会在报告与各维度中附带费用。
+面板「设置 → 价格」可以卡片方式维护同一份配置，厂商与上游模型都可以从已配置的模型中选择，也可以手动输入；`stats` 命令配置价格后会在报告与各维度中附带费用。
 
 ---
 
@@ -656,8 +658,8 @@ codex -m minimax-m3
 | POST | `/dashboard/api/model` | 切换默认模型，body `{"model":"minimax-m3"}` |
 | GET | `/dashboard/api/config` | 读取配置 JSON 原文 |
 | PUT | `/dashboard/api/config` | 整份覆盖配置；返回 `restart_required` |
-| GET | `/dashboard/api/stats?since=24h` | 聚合统计 |
-| GET | `/dashboard/api/calls?since=...&limit=...` | 最近调用明细 |
+| GET | `/dashboard/api/stats?since=24h` | 聚合统计。`since` 取 `today` / `yesterday` / `Nh` / `Nd` / `YYYY-MM-DD`，留空为全部 |
+| GET | `/dashboard/api/calls?since=...&limit=...` | 最近调用明细，`since` 取值同上 |
 | GET | `/dashboard/api/stream` | SSE 实时推送：有新记录时发 `event: stats`，25 秒心跳 |
 | GET | `/dashboard/api/agent-setup/{target}` | 查询 Claude/Codex 接入状态 |
 | POST | `/dashboard/api/agent-setup/{target}/apply` | 一键接入（自动写入真实访问凭证） |

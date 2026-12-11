@@ -91,6 +91,8 @@ onUnmounted(() => {
         style="width: 140px"
         :options="[
           { label: '全部', value: '' },
+          { label: '今天', value: 'today' },
+          { label: '昨天', value: 'yesterday' },
           { label: '近 24 小时', value: '24h' },
           { label: '近 7 天', value: '7d' },
           { label: '近 30 天', value: '30d' },
