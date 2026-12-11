@@ -263,6 +263,7 @@ func (a *App) startProxy() error {
 	dash, err := web.NewHandler(cfg.StatsFile,
 		web.WithConfig(holder),
 		web.WithAbout(appinfo.About(versionString(), releaseDateString())),
+		web.WithChangelog(changelogMarkdown),
 		web.WithAutostart(a.cfgPath),
 		web.WithRecorder(rec),
 		web.WithKeys(ks),

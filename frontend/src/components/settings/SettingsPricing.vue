@@ -75,10 +75,32 @@ function removeWindow(row, idx) {
   row.windows.splice(idx, 1)
 }
 
+const WEEKDAY_NAMES = { 1: '一', 2: '二', 3: '三', 4: '四', 5: '五', 6: '六', 7: '日' }
+
+// 面板只提供「仅工作日」开关；手工配置的其他星期组合也能正确显示。
+function isWorkdays(w) {
+  const days = w.days || []
+  return days.length === 5 && [1, 2, 3, 4, 5].every((d) => days.includes(d))
+}
+
+function setWorkdays(w, checked) {
+  if (checked) w.days = [1, 2, 3, 4, 5]
+  else delete w.days
+}
+
+function dayLabel(days) {
+  if (!Array.isArray(days) || !days.length) return ''
+  if (isWorkdays({ days })) return '工作日'
+  return '周' + days.map((d) => WEEKDAY_NAMES[d] || d).join('、')
+}
+
 // 规则头部摘要：多个时段用顿号连接，未配置时段显示「全天」。
 function windowSummary(row) {
   const ws = (row.windows || []).filter((w) => w.start && w.end)
-  return ws.length ? ws.map((w) => `${w.start}-${w.end}`).join('、') : '全天'
+  if (!ws.length) return '全天'
+  return ws
+    .map((w) => `${w.start}-${w.end}${w.days?.length ? `（${dayLabel(w.days)}）` : ''}`)
+    .join('、')
 }
 
 function removeRule(idx) {
@@ -138,6 +160,17 @@ function onProviderChange(row) {
       <div class="pricing-meta-field">
         <span class="pricing-meta-label">计价单位</span>
         <InlineSelect v-model="draft.pricing.unit" style="width: 150px" :options="UNIT_OPTIONS" />
+      </div>
+      <div class="pricing-meta-field">
+        <span class="pricing-meta-label">节假日</span>
+        <el-date-picker
+          v-model="draft.pricing.holidays"
+          type="dates"
+          size="small"
+          value-format="YYYY-MM-DD"
+          placeholder="这些日期按空闲价"
+          style="width: 240px"
+        />
       </div>
       <span class="muted">跨币种厂商请先换算成同一种货币再填写</span>
     </div>
@@ -220,12 +253,19 @@ function onProviderChange(row) {
                   placeholder="结束"
                   style="width: 104px"
                 />
+                <el-checkbox
+                  :model-value="isWorkdays(w)"
+                  size="small"
+                  @change="(v) => setWorkdays(w, v)"
+                >
+                  仅工作日
+                </el-checkbox>
                 <el-button type="danger" link size="small" @click="removeWindow(row, wi)">删除</el-button>
               </div>
               <div class="pricing-window-add">
                 <el-button link size="small" @click="addWindow(row)">添加时段</el-button>
                 <span class="muted pricing-window-hint">
-                  不添加表示全天；结束早于开始表示跨天
+                  不添加表示全天；勾选「仅工作日」后只在周一至周五生效；结束早于开始表示跨天
                 </span>
               </div>
             </div>

@@ -210,6 +210,13 @@ export function fetchAbout() {
   return loadAbout(request)
 }
 
+/** 读取随二进制内嵌的更新日志 Markdown 原文。 */
+export function fetchChangelog() {
+  return request('/changelog').then((data) =>
+    data && typeof data.markdown === 'string' ? data.markdown : '',
+  )
+}
+
 export function fetchConfig() {
   return request('/config')
 }

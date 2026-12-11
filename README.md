@@ -442,26 +442,27 @@ token 用量来自上游响应里的 `usage` 字段：流式响应按 SSE 的 `d
 "pricing": {
   "currency": "CNY",
   "unit": 1000000,
+  "holidays": ["2026-10-01", "2026-10-02"],
   "rules": [
     {
       "provider": "deepseek",
       "model": "deepseek-chat",
       "windows": [
-        { "start": "00:30", "end": "08:30" },
-        { "start": "12:00", "end": "14:00" }
+        { "start": "09:00", "end": "12:00", "days": [1, 2, 3, 4, 5] },
+        { "start": "14:00", "end": "18:00", "days": [1, 2, 3, 4, 5] }
       ],
-      "input": 1,
-      "output": 4
+      "input": 2,
+      "output": 8
     },
-    { "provider": "deepseek", "model": "deepseek-chat", "input": 2, "output": 8, "cache_read": 0.2, "cache_write": 2 },
-    { "provider": "minimax", "model": "*", "input": 1, "output": 4 }
+    { "provider": "deepseek", "model": "deepseek-chat", "input": 1, "output": 4 }
   ]
 }
 ```
 
 - `currency` 是展示币种，默认 `CNY`；`unit` 是单价对应的 token 数量，默认 `1000000`（每百万 token），也可以设为 `1000`（每千 token）；
 - `input` / `output` / `cache_read` / `cache_write` 分别对应四类用量，按 `unit` 指定的 token 数量计价；
-- `windows` 是可选的多段生效时段（本地时间 `HH:MM`），调用时间落在任意一段内即命中；不写表示全天，`end` 早于 `start` 表示跨天。旧版的单段 `start` / `end` 仍兼容，但不能与 `windows` 同时配置；
+- `windows` 是可选的多段生效时段（本地时间 `HH:MM`），调用时间落在任意一段内即命中；不写表示全天，`end` 早于 `start` 表示跨天。`days` 限定星期（`1`=周一 … `7`=周日），空表示每天。旧版单段 `start` / `end` 仍兼容，但不能与 `windows` 同时配置；
+- `holidays` 是法定节假日日期（`YYYY-MM-DD`）。这些日期只匹配不限定时段的规则，因此工作日高峰规则会自动回落到后面的全天空闲规则；
 - `cache_write` 可以省略，省略时按 `output` 单价计费，适合没有单独缓存写价格的模型；显式写 `0` 表示缓存写免费；
 - `provider` 必须是 `providers` 的键，`model` 对应记录里的上游模型名；两者都支持 `*` 通配，留空同样视为通配；
 - 规则**按顺序匹配，第一条命中为准**，精确规则写在前面、通配规则写在后面；
@@ -496,6 +497,7 @@ token 用量来自上游响应里的 `usage` 字段：流式响应按 SSE 的 `d
 - **访问凭证**：创建、复制、吊销凭证，设置有效期，并一键复制 Claude Code / Codex / curl 的 URL、模型名与 Token。
 - **Claude Code / Codex**：编辑各自的全局配置、一键接入与还原。
 - **设置**：表单编辑 `config.json` 全部字段（基础、providers、models、windows、价格）。保存后路由相关立即生效；`listen` / `log_file` / `stats_file` 需重启。写配置接口只接受本机请求，改动前留 `config.json.bak`。
+- **关于**：查看版本与发布日期，以及随二进制内嵌的更新日志；版本按时间倒序展示，最新版本默认展开。
 
 前端开发：
 

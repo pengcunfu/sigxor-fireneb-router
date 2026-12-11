@@ -54,6 +54,7 @@ func cmdWeb(cfgPath string, opts Options, args []string) error {
 	handler, err := web.NewHandler(statsPath,
 		web.WithConfig(holder),
 		web.WithAbout(opts.About),
+		web.WithChangelog(opts.Changelog),
 		web.WithAutostart(cfgPath),
 		web.WithKeys(ks),
 		web.WithStaticFS(static),

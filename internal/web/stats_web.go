@@ -90,6 +90,8 @@ type dashOptions struct {
 	static fs.FS
 	// adminToken 非空时保护面板数据接口，供 Web 远程部署使用。
 	adminToken string
+	// changelog 是随二进制内嵌的更新日志原文（Markdown）。
+	changelog string
 
 	// cache 缓存调用记录快照与聚合结果。
 	// 面板一次刷新要读全表再聚合（3 万行约 120ms），而 SSE 每条记录都会触发刷新，
@@ -116,6 +118,11 @@ func WithRecorder(rec *stats.StatsRecorder) dashOption {
 // WithAbout 注入版本号等产品信息；未设置时 version 为 dev。
 func WithAbout(info AboutInfo) dashOption {
 	return func(o *dashOptions) { o.about = info }
+}
+
+// WithChangelog 注入更新日志原文（Markdown），供「关于」页展示。
+func WithChangelog(text string) dashOption {
+	return func(o *dashOptions) { o.changelog = text }
 }
 
 // WithAutostart 让面板能查看并切换当前用户的开机自启。
@@ -170,6 +177,11 @@ func NewHandler(statsPath string, opts ...dashOption) (http.Handler, error) {
 			info.Tagline = "本地多协议代理"
 		}
 		writeJSON(w, http.StatusOK, info)
+	})
+
+	// 更新日志随二进制内嵌，前端「关于」页直接展示，不再依赖仓库文件。
+	mux.HandleFunc("GET /dashboard/api/changelog", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]any{"markdown": o.changelog})
 	})
 
 	mux.HandleFunc("GET /dashboard/api/models", func(w http.ResponseWriter, r *http.Request) {

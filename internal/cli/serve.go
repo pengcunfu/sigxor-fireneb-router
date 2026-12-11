@@ -92,6 +92,7 @@ func cmdServe(cfgPath string, opts Options, args []string) error {
 	dash, err := web.NewHandler(cfg.StatsFile,
 		web.WithConfig(holder),
 		web.WithAbout(opts.About),
+		web.WithChangelog(opts.Changelog),
 		web.WithKeys(ks),
 		web.WithRecorder(rec),
 		web.WithStaticFS(static),

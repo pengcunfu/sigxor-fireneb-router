@@ -16,9 +16,13 @@ const DefaultPriceUnit int64 = 1_000_000
 
 // PricePeriod 是规则生效的一个本地时间段（HH:MM）。
 // End 早于 Start 表示跨天，例如 22:00 到 06:00。
+//
+// Days 限定生效的星期（1=周一 ... 7=周日），空表示每天生效。
+// 工作日高峰可写成 [1,2,3,4,5]。
 type PricePeriod struct {
 	Start string `json:"start"`
 	End   string `json:"end"`
+	Days  []int  `json:"days,omitempty"`
 }
 
 // PriceRule 是一条定价规则，单价单位为「每 unit 个 token 的货币金额」。
@@ -51,10 +55,20 @@ type PriceRule struct {
 	windowReady bool
 }
 
-// parsedPeriod 是解析后的分钟数区间。
+// parsedPeriod 是解析后的分钟数区间与星期集合。
 type parsedPeriod struct {
 	startMin int
 	endMin   int
+	// days 是星期位掩码：bit1=周一 ... bit7=周日；0 表示每天。
+	days uint8
+}
+
+// matches 判断分钟数与星期是否落在该时段内。
+func (p parsedPeriod) matches(minutes, weekday int) bool {
+	if p.days != 0 && p.days&(1<<weekday) == 0 {
+		return false
+	}
+	return inDailyWindow(p.startMin, p.endMin, minutes)
 }
 
 // CacheWritePrice 返回缓存写单价；未单独配置时沿用输出单价。
@@ -73,8 +87,14 @@ type Pricing struct {
 	Currency string `json:"currency,omitempty"`
 	// Unit 是单价对应的 token 数量，例如 1000 表示每千 token、1000000 表示每百万 token。
 	// 省略或为 0 时按每百万 token 计算。
-	Unit  int64       `json:"unit,omitempty"`
-	Rules []PriceRule `json:"rules,omitempty"`
+	Unit int64 `json:"unit,omitempty"`
+	// Holidays 是法定节假日日期（2006-01-02），这些日期只匹配不限定时间段的规则，
+	// 用于让工作日高峰规则在节假日自动回落到空闲价格。
+	Holidays []string    `json:"holidays,omitempty"`
+	Rules    []PriceRule `json:"rules,omitempty"`
+
+	holidaySet   map[string]bool
+	holidayReady bool
 }
 
 // TokenUnit 返回每份单价对应的 token 数量；未配置时为 100 万。
@@ -104,7 +124,8 @@ func (p *Pricing) Match(provider, model string) (PriceRule, bool) {
 // MatchAt 按规则顺序查找第一条命中的价格。
 //
 // 只有厂商、模型匹配且调用时间落在规则生效时段内才算命中；
-// 没写时段的规则视为全天生效。
+// 没写时段的规则视为全天生效。法定节假日只匹配全天规则，
+// 让工作日高峰规则自动回落到空闲价格。
 func (p *Pricing) MatchAt(provider, model string, at time.Time) (PriceRule, bool) {
 	if p == nil {
 		return PriceRule{}, false
@@ -113,6 +134,8 @@ func (p *Pricing) MatchAt(provider, model string, at time.Time) (PriceRule, bool
 	model = strings.TrimSpace(model)
 	local := at.In(time.Local)
 	minutes := local.Hour()*60 + local.Minute()
+	weekday := isoWeekday(local)
+	holiday := p.isHoliday(local.Format("2006-01-02"))
 	for i := range p.Rules {
 		r := &p.Rules[i]
 		if !matchPriceName(r.Provider, provider) {
@@ -121,7 +144,12 @@ func (p *Pricing) MatchAt(provider, model string, at time.Time) (PriceRule, bool
 		if !matchPriceName(r.Model, model) {
 			continue
 		}
-		if !r.matchesTime(minutes) {
+		if holiday {
+			if _, constrained := r.effectivePeriods(); constrained {
+				continue
+			}
+		}
+		if !r.matchesTime(minutes, weekday) {
 			continue
 		}
 		return *r, true
@@ -129,18 +157,43 @@ func (p *Pricing) MatchAt(provider, model string, at time.Time) (PriceRule, bool
 	return PriceRule{}, false
 }
 
-// matchesTime 判断分钟数是否落在规则的任意一个生效时段内。
+// isoWeekday 返回 1=周一 ... 7=周日。
+func isoWeekday(t time.Time) int {
+	wd := int(t.Weekday())
+	if wd == 0 {
+		return 7
+	}
+	return wd
+}
+
+// isHoliday 判断日期是否在法定节假日列表中。
+func (p *Pricing) isHoliday(day string) bool {
+	if p == nil {
+		return false
+	}
+	if p.holidayReady {
+		return p.holidaySet[day]
+	}
+	for _, h := range p.Holidays {
+		if strings.TrimSpace(h) == day {
+			return true
+		}
+	}
+	return false
+}
+
+// matchesTime 判断分钟数与星期是否落在规则的任意一个生效时段内。
 //
 // 校验过的规则使用预解析结果；尚未校验的价格表（测试或手工构造）
 // 退化为现场解析。规则写了时段但都无法解析时不命中，避免把
 // 限定规则误当成全天规则。
-func (r *PriceRule) matchesTime(minutes int) bool {
+func (r *PriceRule) matchesTime(minutes, weekday int) bool {
 	periods, constrained := r.effectivePeriods()
 	if !constrained {
 		return true
 	}
 	for _, p := range periods {
-		if inDailyWindow(p.startMin, p.endMin, minutes) {
+		if p.matches(minutes, weekday) {
 			return true
 		}
 	}
@@ -171,7 +224,8 @@ func (r *PriceRule) effectivePeriods() ([]parsedPeriod, bool) {
 		if err1 != nil || err2 != nil || s == e {
 			continue
 		}
-		out = append(out, parsedPeriod{startMin: s, endMin: e})
+		days, _ := weekdayMask(w.Days)
+		out = append(out, parsedPeriod{startMin: s, endMin: e, days: days})
 	}
 	return out, true
 }
@@ -228,6 +282,19 @@ func (c *Config) validatePricing() error {
 	if p.Unit < 0 {
 		return fmt.Errorf("配置错误: pricing.unit 不能为负数: %d（0 表示默认每百万 token）", p.Unit)
 	}
+	p.holidaySet = make(map[string]bool, len(p.Holidays))
+	for i := range p.Holidays {
+		h := strings.TrimSpace(p.Holidays[i])
+		if h == "" {
+			return fmt.Errorf("配置错误: pricing.holidays[%d] 不能为空", i)
+		}
+		if _, err := time.ParseInLocation("2006-01-02", h, time.Local); err != nil {
+			return fmt.Errorf("配置错误: pricing.holidays[%d] 不是 2006-01-02 格式: %q", i, h)
+		}
+		p.Holidays[i] = h
+		p.holidaySet[h] = true
+	}
+	p.holidayReady = true
 
 	seen := make(map[string]int, len(p.Rules))
 	for i := range p.Rules {
@@ -292,7 +359,11 @@ func (c *Config) validatePricing() error {
 			if start == end {
 				return fmt.Errorf("配置错误: %s 的 start 与 end 相同（%s），请检查", wlabel, w.Start)
 			}
-			periods = append(periods, parsedPeriod{startMin: start, endMin: end})
+			days, err := weekdayMask(w.Days)
+			if err != nil {
+				return fmt.Errorf("配置错误: %s.%s", wlabel, err)
+			}
+			periods = append(periods, parsedPeriod{startMin: start, endMin: end, days: days})
 		}
 		r.periods = periods
 		r.windowReady = true
@@ -315,10 +386,22 @@ func pricePeriodsKey(periods []parsedPeriod) string {
 	}
 	parts := make([]string, 0, len(periods))
 	for _, p := range periods {
-		parts = append(parts, fmt.Sprintf("%04d-%04d", p.startMin, p.endMin))
+		parts = append(parts, fmt.Sprintf("%04d-%04d-%02d", p.startMin, p.endMin, p.days))
 	}
 	sort.Strings(parts)
 	return strings.Join(parts, ",")
+}
+
+// weekdayMask 把星期列表转成位掩码；1=周一 ... 7=周日。
+func weekdayMask(days []int) (uint8, error) {
+	var mask uint8
+	for _, d := range days {
+		if d < 1 || d > 7 {
+			return 0, fmt.Errorf("星期取值应在 1-7（1=周一，7=周日）: %d", d)
+		}
+		mask |= 1 << d
+	}
+	return mask, nil
 }
 
 // priceWindowsLabel 把规则时段显示成更易读的文案。
@@ -328,9 +411,37 @@ func priceWindowsLabel(windows []PricePeriod) string {
 	}
 	parts := make([]string, 0, len(windows))
 	for _, w := range windows {
-		parts = append(parts, strings.TrimSpace(w.Start)+"-"+strings.TrimSpace(w.End))
+		label := strings.TrimSpace(w.Start) + "-" + strings.TrimSpace(w.End)
+		if len(w.Days) > 0 {
+			label += "(" + weekdayLabel(w.Days) + ")"
+		}
+		parts = append(parts, label)
 	}
 	return strings.Join(parts, "、")
+}
+
+// weekdayLabel 把星期列表显示成更易读的文案。
+func weekdayLabel(days []int) string {
+	names := []string{"", "周一", "周二", "周三", "周四", "周五", "周六", "周日"}
+	if len(days) == 5 {
+		workdays := true
+		for i, d := range days {
+			if d != i+1 {
+				workdays = false
+				break
+			}
+		}
+		if workdays {
+			return "工作日"
+		}
+	}
+	parts := make([]string, 0, len(days))
+	for _, d := range days {
+		if d >= 1 && d <= 7 {
+			parts = append(parts, names[d])
+		}
+	}
+	return strings.Join(parts, "/")
 }
 
 // priceModelLabel 把通配模型名显示成更易读的文案。

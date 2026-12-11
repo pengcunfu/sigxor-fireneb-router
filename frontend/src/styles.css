@@ -204,7 +204,7 @@ body,
 }
 
 .about-page {
-  max-width: 560px;
+  max-width: 640px;
 }
 
 .about-card {
@@ -254,6 +254,93 @@ body,
   padding: 4px 8px;
   background: var(--fn-surface-2);
   border-radius: 6px;
+}
+
+.about-changelog {
+  margin-top: 10px;
+}
+
+.about-changelog-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+
+.about-changelog-head h3 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.about-changelog-hint {
+  color: var(--fn-muted);
+  font-size: 11px;
+}
+
+.changelog-collapse {
+  border-top: none;
+}
+
+.changelog-collapse .el-collapse-item__header {
+  font-size: 13px;
+}
+
+.changelog-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.changelog-version {
+  font-weight: 600;
+}
+
+.changelog-date {
+  color: var(--fn-muted);
+  font-size: 12px;
+}
+
+.changelog-badge {
+  font-size: 10px;
+  color: var(--fn-s1);
+  background: rgba(51, 112, 255, 0.1);
+  border-radius: 8px;
+  padding: 1px 6px;
+}
+
+.changelog-section h4 {
+  margin: 10px 0 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--fn-text-2);
+}
+
+.changelog-items {
+  margin: 0;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.changelog-item {
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--fn-text);
+}
+
+.changelog-item strong {
+  font-weight: 600;
+}
+
+.changelog-item code {
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 11px;
+  background: var(--fn-surface-2);
+  border: 1px solid var(--fn-border);
+  border-radius: 4px;
+  padding: 0 3px;
 }
 
 .app-body {

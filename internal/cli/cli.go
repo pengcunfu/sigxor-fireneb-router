@@ -31,6 +31,8 @@ type Options struct {
 	Version string
 	// About 是面板「关于」信息。
 	About web.AboutInfo
+	// Changelog 是随二进制内嵌的更新日志原文（Markdown），供「关于」页展示。
+	Changelog string
 	// RunDesktop 以 Wails 桌面窗口运行代理；为 nil 时 run 命令不可用。
 	RunDesktop func(cfgPath string, guiLaunch bool) error
 }

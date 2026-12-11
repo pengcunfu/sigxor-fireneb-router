@@ -124,7 +124,7 @@ dist\FirenebRouter.exe gen-config
 - `default_model` 不在 `models` 中
 - 时段引用了不存在的 provider，或时间不是 `HH:MM`
 - `context_length` 超出 `1024` ~ `10000000`（0 表示未配置）
-- `pricing.rules[*].provider` 不存在、单价为负、`pricing.unit` 为负、时段未成对配置或格式无效、`windows` 与旧版 `start` / `end` 混用，或厂商、模型与时段组合重复
+- `pricing.rules[*].provider` 不存在、单价为负、`pricing.unit` 为负、时段未成对配置或格式无效、`windows` 与旧版 `start` / `end` 混用、`days` 不在 1-7、`holidays` 日期格式无效，或厂商、模型与时段组合重复
 
 ---
 
@@ -537,20 +537,20 @@ token 用量来自上游响应：流式响应逐条解析 SSE `data`，非流式
 "pricing": {
   "currency": "CNY",
   "unit": 1000000,
+  "holidays": ["2026-10-01", "2026-10-02"],
   "rules": [
     {
       "provider": "deepseek",
       "model": "deepseek-chat",
       "windows": [
-        { "start": "00:30", "end": "08:30" },
-        { "start": "12:00", "end": "14:00" }
+        { "start": "09:00", "end": "12:00", "days": [1, 2, 3, 4, 5] },
+        { "start": "14:00", "end": "18:00", "days": [1, 2, 3, 4, 5] }
       ],
-      "input": 1,
-      "output": 4
+      "input": 2,
+      "output": 8,
+      "cache_read": 0.04
     },
-    { "provider": "deepseek", "model": "deepseek-chat", "input": 2, "output": 8, "cache_read": 0.2, "cache_write": 2 },
-    { "provider": "deepseek", "model": "*", "input": 1, "output": 4 },
-    { "provider": "minimax", "model": "*", "input": 1, "output": 4 }
+    { "provider": "deepseek", "model": "deepseek-chat", "input": 1, "output": 4, "cache_read": 0.02 }
   ]
 }
 ```
@@ -559,9 +559,10 @@ token 用量来自上游响应：流式响应逐条解析 SSE `data`，非流式
 | --- | --- |
 | `currency` | 展示用币种，默认 `CNY`。只影响符号，不做汇率换算 |
 | `unit` | 单价对应的 token 数量，默认 `1000000`（每百万 token）；填 `1000` 即按每千 token 计价 |
+| `holidays` | 法定节假日日期数组（`YYYY-MM-DD`）。这些日期只匹配不限定时段的规则，工作日高峰规则会自动回落到后面的全天规则 |
 | `rules[].provider` | 必须是 `providers` 的键，或 `*` 表示任意厂商 |
 | `rules[].model` | 对应调用记录里的上游模型名；`*` 或留空表示任意模型 |
-| `rules[].windows` | 可选的多段生效时段数组，每项为 `{ "start": "HH:MM", "end": "HH:MM" }`（本地时间）；空数组表示全天，`end` 早于 `start` 表示跨天 |
+| `rules[].windows` | 可选的多段生效时段数组，每项为 `{ "start": "HH:MM", "end": "HH:MM", "days": [1,2,3,4,5] }`（本地时间）；`days` 为 `1`=周一 … `7`=周日，省略表示每天；空数组表示全天，`end` 早于 `start` 表示跨天 |
 | `rules[].start` / `rules[].end` | 旧版单段时段写法，仍兼容，但不能与 `windows` 同时配置 |
 | `rules[].input` | 未命中缓存的输入 token 单价 |
 | `rules[].output` | 输出 token 单价 |
@@ -571,9 +572,10 @@ token 用量来自上游响应：流式响应逐条解析 SSE `data`，非流式
 匹配规则：
 
 1. **按数组顺序**逐条匹配，第一条同时满足厂商、模型与生效时段的规则生效，因此精确规则和空闲时段规则要写在前面；
-2. 厂商与模型名不区分大小写；时段使用调用记录时间换算到本地时区后判断，左闭右开，多段时段任意一段命中即可；
-3. 同一厂商与模型可以按不同时段配置多条规则，例如先写空闲时段，再写不填时段的高峰规则兜底；
-4. 未命中任何规则的调用不计费，面板中标为「未配置」，不会被当成免费调用。
+2. 厂商与模型名不区分大小写；时段使用调用记录时间换算到本地时区后判断，左闭右开；多段时段任意一段命中即可，配置了 `days` 时还要匹配星期；
+3. `holidays` 中的日期跳过所有限定时间段的规则，只匹配全天规则，用于让工作日高峰自动回落到空闲价格；
+4. 同一厂商与模型可以按不同时段配置多条规则，例如先写高峰时段，再写不填时段的空闲规则兜底；
+5. 未命中任何规则的调用不计费，面板中标为「未配置」，不会被当成免费调用。
 
 费用 = 四类 token 数分别乘以对应单价后求和，再除以 `unit`（默认 100 万）。缓存写单价未配置时沿用输出价。计价时间取**调用记录自身的时间戳**，所以历史记录会按当时的空闲 / 高峰时段计算；价格表使用当前配置，调整单价后历史费用会随之下次刷新一起变化。这是预估值，不处理阶梯价、最低消费、批量折扣与汇率换算；跨币种厂商请先换算成同一种货币再填写。
 
@@ -667,6 +669,7 @@ codex -m minimax-m3
 | --- | --- | --- |
 | GET | `/dashboard/api/health` | 健康检查，返回 `{"ok":true}` |
 | GET | `/dashboard/api/about` | 产品名与版本 |
+| GET | `/dashboard/api/changelog` | 内嵌的更新日志 Markdown 原文 |
 | GET | `/dashboard/api/models` | 模型列表与当前默认模型 |
 | POST | `/dashboard/api/model` | 切换默认模型，body `{"model":"minimax-m3"}` |
 | GET | `/dashboard/api/config` | 读取配置 JSON 原文 |

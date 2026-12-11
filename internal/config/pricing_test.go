@@ -191,6 +191,46 @@ func TestCacheWriteFallsBackToOutput(t *testing.T) {
 	}
 }
 
+func TestPricingWeekdayAndHoliday(t *testing.T) {
+	workdays := []int{1, 2, 3, 4, 5}
+	p := &Pricing{
+		Holidays: []string{"2026-12-14"},
+		Rules: []PriceRule{
+			{
+				Provider: "p", Model: "m",
+				Windows: []PricePeriod{
+					{Start: "09:00", End: "12:00", Days: workdays},
+					{Start: "14:00", End: "18:00", Days: workdays},
+				},
+				Input: 2,
+			},
+			{Provider: "p", Model: "m", Input: 1},
+		},
+	}
+	at := func(y int, mo time.Month, d, h, mi int) time.Time {
+		return time.Date(y, mo, d, h, mi, 0, 0, time.Local)
+	}
+	cases := []struct {
+		name string
+		at   time.Time
+		want float64
+	}{
+		{"工作日高峰", at(2026, 12, 11, 10, 0), 2},  // 周五 10:00
+		{"工作日午休", at(2026, 12, 11, 12, 30), 1}, // 周五 12:30
+		{"工作日高峰下午", at(2026, 12, 11, 15, 0), 2},
+		{"周六高峰时段仍空闲", at(2026, 12, 12, 10, 0), 1},
+		{"周日在高峰时段仍空闲", at(2026, 12, 13, 15, 0), 1},
+		{"节假日回落空闲", at(2026, 12, 14, 10, 0), 1}, // 周一，但在节假日列表
+		{"节假日后工作日高峰", at(2026, 12, 15, 10, 0), 2},
+	}
+	for _, c := range cases {
+		cost, ok := p.CostAt(c.at, "p", "m", 1_000_000, 0, 0, 0)
+		if !ok || math.Abs(cost-c.want) > 1e-9 {
+			t.Errorf("%s: 费用 = %v (ok=%v), want %v", c.name, cost, ok, c.want)
+		}
+	}
+}
+
 func TestPricingValidation(t *testing.T) {
 	base := func(p *Pricing) *Config {
 		return &Config{
@@ -321,6 +361,24 @@ func TestPricingValidation(t *testing.T) {
 		}
 		if got := len(cfg.Pricing.Rules[0].periods); got != 2 {
 			t.Errorf("解析出的时段数 = %d, want 2", got)
+		}
+	})
+
+	t.Run("星期取值无效", func(t *testing.T) {
+		cfg := base(&Pricing{Rules: []PriceRule{{
+			Provider: "p", Model: "m",
+			Windows: []PricePeriod{{Start: "09:00", End: "12:00", Days: []int{0}}},
+			Input:   1,
+		}}})
+		if err := cfg.validate(); err == nil || !strings.Contains(err.Error(), "星期取值") {
+			t.Fatalf("err = %v, want 星期取值错误", err)
+		}
+	})
+
+	t.Run("节假日日期格式无效", func(t *testing.T) {
+		cfg := base(&Pricing{Holidays: []string{"2026/12/14"}})
+		if err := cfg.validate(); err == nil || !strings.Contains(err.Error(), "2006-01-02") {
+			t.Fatalf("err = %v, want 日期格式错误", err)
 		}
 	})
 }
