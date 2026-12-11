@@ -38,6 +38,26 @@ export function fmtMs(n) {
   return (n / 60000).toFixed(1) + U + 'min'
 }
 
+/**
+ * 金额展示：不足 1 的金额保留 4 位小数，其余保留 2 位。
+ *
+ * 币种只做展示，换算由使用者按价格表自行处理。
+ */
+export function fmtMoney(n, currency = 'CNY') {
+  n = Number(n ?? 0)
+  if (!Number.isFinite(n)) n = 0
+  const c = String(currency || 'CNY').toUpperCase()
+  const symbol = c === 'CNY' || c === 'RMB' ? '¥' : c === 'USD' ? '$' : c ? c + U : '¥'
+  const digits = n !== 0 && Math.abs(n) < 1 ? 4 : 2
+  return (
+    symbol +
+    n.toLocaleString('zh-CN', {
+      minimumFractionDigits: digits,
+      maximumFractionDigits: digits,
+    })
+  )
+}
+
 export function fmtBytes(n) {
   n = n ?? 0
   if (n < 1024) return n + U + 'B'

@@ -3,7 +3,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { fetchCallDetail, fetchCalls, watchStats } from '../api'
 import InlineSelect from '../components/InlineSelect.vue'
-import { fmtBytes, fmtCacheRate, fmtInt, fmtMsShort, fmtTime } from '../utils/format'
+import { fmtBytes, fmtCacheRate, fmtInt, fmtMoney, fmtMsShort, fmtTime } from '../utils/format'
 
 const props = defineProps({
   active: { type: Boolean, default: true },
@@ -50,6 +50,8 @@ const rows = computed(() =>
       tokenCache: fmtInt(cacheTotal),
       hasCache: cacheTotal > 0,
       cacheRate: fmtCacheRate(cacheRead, promptTotal),
+      // 未命中价格规则的调用显示占位符，避免把「免费」和「没配置」混在一起。
+      costLabel: c.priced ? fmtMoney(c.cost, c.currency) : '—',
       // 审计来源：客户端 IP + 命中的访问凭证名称。
       sourceLabel: [c.client_ip, c.key_name].filter(Boolean).join(' · ') || '—',
       sourceTitle: [c.user_agent, c.request_id ? `请求 ID ${c.request_id}` : '']
@@ -294,6 +296,9 @@ onUnmounted(() => {
                 <template v-if="row.cacheRate"> · 缓存率 {{ row.cacheRate }}</template>
               </span>
             </span>
+            <span class="call-sep">·</span>
+            <span class="call-label">费用</span>
+            <span class="call-val">{{ row.costLabel }}</span>
             <span class="call-sep">·</span>
             <span class="call-label">来源</span>
             <span class="call-val" :title="row.sourceTitle">{{ row.sourceLabel }}</span>

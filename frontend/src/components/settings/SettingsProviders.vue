@@ -50,6 +50,13 @@ function removeProvider(name) {
   ;(props.draft.windows || []).forEach((w) => {
     if (w && w.provider === name) w.provider = props.draft.default_provider
   })
+  // 价格规则依赖厂商名，厂商删掉后这些规则无法再命中，一并移除。
+  const rules = props.draft.pricing?.rules
+  if (Array.isArray(rules)) {
+    for (let i = rules.length - 1; i >= 0; i--) {
+      if (rules[i]?.provider === name) rules.splice(i, 1)
+    }
+  }
 }
 
 function renameProvider(oldName, newName) {
@@ -69,6 +76,9 @@ function renameProvider(oldName, newName) {
   })
   ;(props.draft.windows || []).forEach((w) => {
     if (w && w.provider === oldName) w.provider = newName
+  })
+  ;(props.draft.pricing?.rules || []).forEach((r) => {
+    if (r && r.provider === oldName) r.provider = newName
   })
 }
 
@@ -127,6 +137,8 @@ function modelsForProvider(provider) {
       name,
       model: props.draft.models[name]?.model || '',
       context_length: props.draft.models[name]?.context_length || null,
+      // 上游模型留空时实际继承厂商默认模型，占位符直接写出来，避免猜。
+      inheritedModel: props.draft.providers[provider]?.model || '',
     }))
 }
 
@@ -203,11 +215,12 @@ function providerSummary(name) {
   const protos = enabledProtos(name).map((x) => x.label)
   const mapCount = modelsForProvider(name).filter((row) => !isDraftModelKey(row.name)).length
   const parts = []
-  if (p.model) parts.push(p.model)
+  parts.push(p.model || '未填默认模型')
+  if (!p.api_key) parts.push('未填 Key')
   if (p.context_length) parts.push(fmtContextLength(p.context_length) + ' 上下文')
   if (protos.length) parts.push(protos.join(' · '))
   if (mapCount) parts.push(mapCount + ' 映射')
-  return parts.join(' · ') || '未填写默认模型'
+  return parts.join(' · ')
 }
 
 const advancedOpen = ref({})
@@ -273,127 +286,141 @@ watch(
         </template>
 
         <div class="provider-card">
-          <el-form label-position="top" size="small" class="settings-form-compact">
-            <el-row :gutter="10">
-              <el-col :xs="24" :sm="6">
-                <el-form-item label="名称">
-                  <el-input
-                    :model-value="getDraftEdit('provider', name, name)"
-                    @update:model-value="(v) => setDraftEdit('provider', name, v)"
-                    @change="(v) => commitProviderName(name, v)"
-                  />
-                </el-form-item>
-              </el-col>
-              <el-col :xs="24" :sm="6">
-                <el-form-item label="API Key">
-                  <el-input v-model="draft.providers[name].api_key" show-password placeholder="必填" />
-                </el-form-item>
-              </el-col>
-              <el-col :xs="24" :sm="6">
-                <el-form-item label="默认上游模型">
-                  <el-input v-model="draft.providers[name].model" placeholder="如 deepseek-chat" />
-                </el-form-item>
-              </el-col>
-              <el-col :xs="24" :sm="6">
-                <el-form-item label="上下文长度（tokens）">
-                  <el-input-number
-                    v-model="draft.providers[name].context_length"
-                    :min="0"
-                    :max="CONTEXT_MAX"
-                    :step="1000"
-                    :controls="false"
-                    placeholder="留空 = 客户端默认"
-                    style="width: 100%"
-                  />
-                </el-form-item>
-              </el-col>
-              <el-col :xs="24" :sm="12">
-                <el-form-item label="认证头">
-                  <InlineSelect
-                    v-model="draft.providers[name].auth_header"
-                    clearable
-                    placeholder="默认 Bearer"
-                    style="width: 100%"
-                    :options="AUTH_OPTIONS"
-                  />
-                </el-form-item>
-              </el-col>
-              <el-col :xs="24" :sm="12">
-                <el-form-item label=" ">
-                  <div class="provider-inline-actions">
-                    <el-checkbox v-model="draft.providers[name].override_model">请求可覆盖模型名</el-checkbox>
-                    <el-button type="danger" link size="small" @click="removeProvider(name)">删除厂商</el-button>
-                  </div>
-                </el-form-item>
-              </el-col>
-            </el-row>
-          </el-form>
-
-          <div class="proto-toolbar">
-            <span class="proto-toolbar-label">协议</span>
-            <el-check-tag
-              v-for="p in PROTOS"
-              :key="p.key"
-              :checked="isProtoEnabled(name, p.key)"
-              class="proto-tag"
-              @change="(v) => toggleProto(name, p.key, v)"
-            >
-              {{ p.label }}
-            </el-check-tag>
-          </div>
-
-          <div v-for="p in enabledProtos(name)" :key="p.key" class="proto-panel">
-            <div class="proto-panel-head">
-              <span class="proto-panel-title">{{ p.label }}</span>
-              <span class="muted">{{ p.hint }}</span>
+          <div class="settings-subblock">
+            <div class="settings-subblock-head">
+              <div>
+                <h3>基本信息</h3>
+                <p class="desc">API Key、默认模型与上下文长度会被未单独覆盖的协议端点继承。</p>
+              </div>
             </div>
             <el-form label-position="top" size="small" class="settings-form-compact">
-              <el-form-item label="Base URL">
-                <el-input
-                  v-model="draft.providers[name].protocols[p.key].base_url"
-                  placeholder="https://api.example.com/v1"
-                />
-              </el-form-item>
-              <button
-                type="button"
-                class="proto-advanced-toggle"
-                :class="{ open: isAdvancedOpen(name, p.key) || hasAdvancedFields(name, p.key) }"
-                @click="toggleAdvanced(name, p.key)"
-              >
-                {{ isAdvancedOpen(name, p.key) ? '收起覆盖项' : '覆盖项（可选）' }}
-              </button>
-              <el-row v-show="isAdvancedOpen(name, p.key)" :gutter="10" class="proto-advanced-fields">
+              <el-row :gutter="10">
                 <el-col :xs="24" :sm="8">
-                  <el-form-item label="覆盖 API Key">
-                    <el-input v-model="draft.providers[name].protocols[p.key].api_key" show-password />
+                  <el-form-item label="名称">
+                    <el-input
+                      :model-value="getDraftEdit('provider', name, name)"
+                      @update:model-value="(v) => setDraftEdit('provider', name, v)"
+                      @change="(v) => commitProviderName(name, v)"
+                    />
+                  </el-form-item>
+                </el-col>
+                <el-col :xs="24" :sm="16">
+                  <el-form-item label="API Key">
+                    <el-input v-model="draft.providers[name].api_key" show-password placeholder="必填" />
                   </el-form-item>
                 </el-col>
                 <el-col :xs="24" :sm="8">
-                  <el-form-item label="覆盖模型">
-                    <el-input v-model="draft.providers[name].protocols[p.key].model" />
+                  <el-form-item label="默认上游模型">
+                    <el-input v-model="draft.providers[name].model" placeholder="如 deepseek-chat" />
                   </el-form-item>
                 </el-col>
                 <el-col :xs="24" :sm="8">
-                  <el-form-item label="覆盖认证头">
+                  <el-form-item label="上下文长度（tokens）">
+                    <el-input-number
+                      v-model="draft.providers[name].context_length"
+                      :min="0"
+                      :max="CONTEXT_MAX"
+                      :step="1000"
+                      :controls="false"
+                      placeholder="留空 = 客户端默认"
+                      style="width: 100%"
+                    />
+                  </el-form-item>
+                </el-col>
+                <el-col :xs="24" :sm="8">
+                  <el-form-item label="认证头">
                     <InlineSelect
-                      v-model="draft.providers[name].protocols[p.key].auth_header"
+                      v-model="draft.providers[name].auth_header"
                       clearable
-                      placeholder="继承厂商"
+                      placeholder="默认 Bearer"
                       style="width: 100%"
                       :options="AUTH_OPTIONS"
                     />
                   </el-form-item>
                 </el-col>
                 <el-col :span="24">
-                  <el-checkbox v-model="draft.providers[name].protocols[p.key].override_model">
-                    允许客户端覆盖该端点模型名
-                  </el-checkbox>
+                  <div class="provider-inline-actions">
+                    <el-checkbox v-model="draft.providers[name].override_model">请求可覆盖模型名</el-checkbox>
+                    <el-button type="danger" link size="small" @click="removeProvider(name)">删除厂商</el-button>
+                  </div>
                 </el-col>
               </el-row>
             </el-form>
           </div>
 
-          <div class="provider-models">
+          <div class="settings-subblock">
+            <div class="settings-subblock-head proto-head">
+              <div>
+                <h3>协议端点</h3>
+                <p class="desc">勾选客户端会使用的协议；Base URL 必填，覆盖项留空时继承厂商默认。</p>
+              </div>
+              <div class="proto-toolbar">
+                <el-check-tag
+                  v-for="p in PROTOS"
+                  :key="p.key"
+                  :checked="isProtoEnabled(name, p.key)"
+                  class="proto-tag"
+                  @change="(v) => toggleProto(name, p.key, v)"
+                >
+                  {{ p.label }}
+                </el-check-tag>
+              </div>
+            </div>
+
+            <div v-if="!enabledProtos(name).length" class="proto-empty">
+              未启用协议端点，点击上方标签启用
+            </div>
+            <div v-else class="proto-grid">
+              <div v-for="p in enabledProtos(name)" :key="p.key" class="proto-panel">
+                <div class="proto-panel-head">
+                  <span class="proto-panel-title">{{ p.label }}</span>
+                  <span class="muted">{{ p.hint }}</span>
+                </div>
+                <el-form label-position="top" size="small" class="settings-form-compact">
+                  <el-form-item label="Base URL">
+                    <el-input
+                      v-model="draft.providers[name].protocols[p.key].base_url"
+                      placeholder="https://api.example.com/v1"
+                    />
+                  </el-form-item>
+                  <button
+                    type="button"
+                    class="proto-advanced-toggle"
+                    :class="{ open: isAdvancedOpen(name, p.key) || hasAdvancedFields(name, p.key) }"
+                    @click="toggleAdvanced(name, p.key)"
+                  >
+                    {{ isAdvancedOpen(name, p.key) ? '收起覆盖项' : '覆盖项（可选）' }}
+                  </button>
+                  <div v-show="isAdvancedOpen(name, p.key)" class="proto-advanced-fields">
+                    <el-form-item label="覆盖 API Key">
+                      <el-input
+                        v-model="draft.providers[name].protocols[p.key].api_key"
+                        show-password
+                        placeholder="继承厂商"
+                      />
+                    </el-form-item>
+                    <el-form-item label="覆盖模型">
+                      <el-input v-model="draft.providers[name].protocols[p.key].model" placeholder="继承厂商" />
+                    </el-form-item>
+                    <el-form-item label="覆盖认证头">
+                      <InlineSelect
+                        v-model="draft.providers[name].protocols[p.key].auth_header"
+                        clearable
+                        placeholder="继承厂商"
+                        style="width: 100%"
+                        :options="AUTH_OPTIONS"
+                      />
+                    </el-form-item>
+                    <el-checkbox v-model="draft.providers[name].protocols[p.key].override_model">
+                      允许客户端覆盖该端点模型名
+                    </el-checkbox>
+                  </div>
+                </el-form>
+              </div>
+            </div>
+          </div>
+
+          <div class="settings-subblock">
             <div class="provider-models-head">
               <div>
                 <h3>模型映射</h3>
@@ -407,7 +434,7 @@ watch(
               :data="modelsForProvider(name)"
               size="small"
               class="settings-table"
-              empty-text="暂无映射"
+              empty-text="暂无映射，客户端可直接使用厂商默认模型"
             >
               <el-table-column label="客户端模型名" min-width="140">
                 <template #default="{ row }">
@@ -425,7 +452,7 @@ watch(
                   <el-input
                     size="small"
                     :model-value="row.model"
-                    placeholder="继承厂商默认"
+                    :placeholder="row.inheritedModel ? `继承 ${row.inheritedModel}` : '继承厂商默认'"
                     @update:model-value="(v) => setUpstreamModel(row.name, v)"
                   />
                 </template>

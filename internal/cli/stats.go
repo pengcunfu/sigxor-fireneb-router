@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"ccproxy/internal/config"
+	"ccproxy/internal/pricing"
 	"ccproxy/internal/stats"
 )
 
@@ -50,7 +51,10 @@ func cmdStats(cfgPath string, args []string) error {
 	if err != nil {
 		return fmt.Errorf("读取调用记录失败: %w", err)
 	}
-	st := stats.AggregateStats(records, 50)
+	// 价格表来自配置文件；配置读不到时只是不显示费用，不影响统计。
+	cfg, _ := config.LoadConfig(cfgPath)
+	st := stats.AggregateStats(records, 50, stats.WithCostFunc(pricing.Func(cfg)))
+	st.Currency = pricing.Currency(cfg)
 	if top > 0 {
 		st.ByProvider = stats.LimitBuckets(st.ByProvider, top)
 		st.ByModel = stats.LimitBuckets(st.ByModel, top)
@@ -112,24 +116,35 @@ func printStatsText(path string, st stats.Stats) {
 		fmt.Printf("缓存 token  读 %s  写 %s\n",
 			formatTokens(st.CacheReadTokens), formatTokens(st.CacheWriteTokens))
 	}
+	if st.PricedCalls > 0 || st.UnpricedCalls > 0 {
+		fmt.Printf("预估费用 %.4f %s", st.Cost, st.Currency)
+		if st.UnpricedCalls > 0 {
+			fmt.Printf("（另有 %d 次调用未配置价格）", st.UnpricedCalls)
+		}
+		fmt.Println()
+	}
 
-	printBuckets("按 provider", st.ByProvider)
-	printBuckets("按协议", st.ByProtocol)
-	printBuckets("按模型", st.ByModel)
-	printBuckets("按状态码", st.ByStatus)
-	printBuckets("按时段", st.ByWindow)
-	printBuckets("按小时", st.ByHour)
+	printBuckets("按 provider", st.ByProvider, st.Currency)
+	printBuckets("按协议", st.ByProtocol, st.Currency)
+	printBuckets("按模型", st.ByModel, st.Currency)
+	printBuckets("按状态码", st.ByStatus, st.Currency)
+	printBuckets("按时段", st.ByWindow, st.Currency)
+	printBuckets("按小时", st.ByHour, st.Currency)
 }
 
 // printBuckets 打印一个维度的分布。
-func printBuckets(title string, buckets []stats.StatsBucket) {
+func printBuckets(title string, buckets []stats.StatsBucket, currency string) {
 	if len(buckets) == 0 {
 		return
 	}
 	fmt.Printf("\n%s:\n", title)
 	for _, b := range buckets {
-		fmt.Printf("  %-28s %6d 次  失败 %-4d  平均 %s  token %s\n",
+		fmt.Printf("  %-28s %6d 次  失败 %-4d  平均 %s  token %s",
 			b.Name, b.Count, b.Failed, formatDuration(b.AvgLatencyMS), formatTokens(b.TotalTokens()))
+		if b.PricedCalls > 0 {
+			fmt.Printf("  费用 %.4f %s", b.Cost, currency)
+		}
+		fmt.Println()
 	}
 }
 

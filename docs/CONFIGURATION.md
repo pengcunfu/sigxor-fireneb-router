@@ -83,7 +83,13 @@ dist\FirenebRouter.exe gen-config
   "windows": [
     { "name": "早高峰", "start": "09:00", "end": "12:00", "provider": "minimax" },
     { "name": "晚高峰", "start": "14:00", "end": "18:00", "provider": "minimax" }
-  ]
+  ],
+  "pricing": {
+    "currency": "CNY",
+    "rules": [
+      { "provider": "deepseek", "model": "*", "input": 2, "output": 8, "cache_read": 0.2, "cache_write": 2 }
+    ]
+  }
 }
 ```
 
@@ -108,6 +114,7 @@ dist\FirenebRouter.exe gen-config
 | `models` | object | 否 | 空 | 客户端模型名到 provider 的直连映射 |
 | `providers` | object | **是** | 无 | 至少一个 provider |
 | `windows` | array | 否 | 空 | 时段路由规则 |
+| `pricing` | object | 否 | 空 | 费用估算价格表，见 8.3；不配置时面板与 `stats` 不显示费用 |
 
 校验在启动和每次配置重载时执行。任何一条不满足都会拒绝配置并给出中文错误，例如：
 
@@ -117,6 +124,7 @@ dist\FirenebRouter.exe gen-config
 - `default_model` 不在 `models` 中
 - 时段引用了不存在的 provider，或时间不是 `HH:MM`
 - `context_length` 超出 `1024` ~ `10000000`（0 表示未配置）
+- `pricing.rules[*].provider` 不存在、单价为负，或厂商与模型组合重复
 
 ---
 
@@ -498,7 +506,7 @@ logs/fireneb-router.log  →  logs/fireneb-router.2026-12-02.log
 | `provider` | 命中的 provider |
 | `window` | 时段名；未命中为「空闲」，直连模型为「指定模型」，走默认模型为「默认模型」 |
 | `protocol` | `anthropic` / `responses` / `chat` |
-| `model` | 实际发往上游的模型名；透传客户端模型时为空 |
+| `model` | 实际发往上游的模型名；未覆盖模型名时记录客户端传来的模型 |
 | `method` / `path` | 客户端请求方法与原始路径 |
 | `upstream` | 实际上游 URL |
 | `status` | 上游状态码；转发失败记 502；2xx/3xx 计为成功 |
@@ -520,6 +528,41 @@ token 用量来自上游响应：流式响应逐条解析 SSE `data`，非流式
 - **OpenAI** 的 `prompt_tokens` / `input_tokens` 已包含缓存命中，解析时会从 `input_tokens` 扣掉缓存，避免重复计数；
 - **流式响应**以 `message_delta` / `response.completed` 的终值为准，`message_start` 的估算值会被覆盖，防止缓存被算两遍；
 - 面板的「消耗 Token」= 输入 + 输出 + 缓存读 + 缓存写，与上表字段相加一致。
+
+### 8.3 费用估算（`pricing`）
+
+`pricing` 是一张按「厂商 + 上游模型」匹配的价格表，单价单位是**每 100 万 token 的货币金额**：
+
+```json
+"pricing": {
+  "currency": "CNY",
+  "rules": [
+    { "provider": "deepseek", "model": "deepseek-chat", "input": 2, "output": 8, "cache_read": 0.2, "cache_write": 2 },
+    { "provider": "deepseek", "model": "*", "input": 1, "output": 4 },
+    { "provider": "minimax", "model": "*", "input": 1, "output": 4 }
+  ]
+}
+```
+
+| 字段 | 说明 |
+| --- | --- |
+| `currency` | 展示用币种，默认 `CNY`。只影响符号，不做汇率换算 |
+| `rules[].provider` | 必须是 `providers` 的键，或 `*` 表示任意厂商 |
+| `rules[].model` | 对应调用记录里的上游模型名；`*` 或留空表示任意模型 |
+| `rules[].input` | 未命中缓存的输入 token 单价 |
+| `rules[].output` | 输出 token 单价 |
+| `rules[].cache_read` | 缓存命中读取的 token 单价 |
+| `rules[].cache_write` | 缓存写入的 token 单价 |
+
+匹配规则：
+
+1. **按数组顺序**逐条匹配，第一条命中的规则生效，因此精确规则要写在通配规则前面；
+2. 厂商与模型名不区分大小写；
+3. 未命中任何规则的调用不计费，面板中标为「未配置」，不会被当成免费调用。
+
+费用 = 四类 token 数分别乘以对应单价后求和，再除以 100 万。费用由统计聚合时按**当前价格表**实时计算：调整价格后，历史调用的费用会随之下次刷新一起变化。这是预估值，不处理阶梯价、最低消费、批量折扣与汇率换算；跨币种厂商请先换算成同一种货币再填写。
+
+面板「设置 → 价格」可以表格方式维护同一份配置；`stats` 命令配置价格后会在报告与各维度中附带费用。
 
 ---
 

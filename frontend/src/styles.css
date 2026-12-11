@@ -393,6 +393,47 @@ body,
   color: var(--fn-muted);
 }
 
+.kpi-cost {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  margin-top: 6px;
+  white-space: nowrap;
+}
+
+.kpi-cost-label {
+  font-size: 11px;
+  color: var(--fn-muted);
+}
+
+.kpi-cost-value {
+  font-size: 15px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  color: var(--fn-text);
+}
+
+.kpi-cost-value.muted {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--fn-muted);
+}
+
+.kpi-cost-hint {
+  font-size: 11px;
+  color: var(--fn-muted);
+}
+
+.pricing-currency {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+  font-size: 12px;
+}
+
 .kpi-panel-token .label {
   color: var(--fn-muted);
   font-size: 12px;
@@ -987,6 +1028,22 @@ body,
   color: var(--fn-text-2);
 }
 
+.settings-subblock-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.settings-subblock-head h3 {
+  margin: 0 0 2px;
+}
+
+.settings-subblock-head .desc {
+  margin: 0;
+}
+
 .settings-form-compact .el-form-item {
   margin-bottom: 8px;
 }
@@ -1065,12 +1122,6 @@ body,
   padding: 4px 0 8px;
 }
 
-.provider-models {
-  margin-top: 12px;
-  padding-top: 12px;
-  border-top: 1px solid var(--fn-border);
-}
-
 .provider-models-head {
   display: flex;
   align-items: flex-start;
@@ -1096,19 +1147,23 @@ body,
 .provider-inline-actions {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  justify-content: flex-start;
+  gap: 16px;
   min-height: 24px;
+}
+
+.proto-head {
+  flex-wrap: wrap;
 }
 
 .proto-toolbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  margin: 4px 0 10px;
-  padding: 8px 10px;
-  background: var(--fn-surface-2);
+  gap: 6px;
+  margin: 0;
+  padding: 2px 0;
+  background: none;
   border-radius: 8px;
 }
 
@@ -1123,12 +1178,27 @@ body,
   font-size: 12px;
 }
 
+.proto-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 8px;
+  align-items: start;
+}
+
 .proto-panel {
-  margin-bottom: 8px;
   padding: 8px 10px 4px;
   border: 1px solid var(--fn-border);
   border-radius: 8px;
   background: var(--fn-surface-2);
+}
+
+.proto-empty {
+  padding: 14px 12px;
+  text-align: center;
+  color: var(--fn-muted);
+  font-size: 12px;
+  border: 1px dashed var(--fn-border);
+  border-radius: 8px;
 }
 
 .proto-panel-head {

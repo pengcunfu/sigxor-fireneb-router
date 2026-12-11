@@ -134,6 +134,8 @@ type Config struct {
 	Models    map[string]*ModelRoute `json:"models,omitempty"`
 	Providers map[string]*Provider   `json:"providers"`
 	Windows   []Window               `json:"windows"`
+	// Pricing 是调用费用估算的价格表；未配置时面板不显示费用。
+	Pricing *Pricing `json:"pricing,omitempty"`
 	// LogRetentionDays 是运行日志文件的保留天数。
 	// 省略或为 0 时使用默认值 7；-1 表示永久保留。
 	LogRetentionDays int `json:"log_retention_days,omitempty"`
@@ -239,7 +241,11 @@ const Template = `{
   "windows": [
     { "name": "早高峰", "start": "09:00", "end": "12:00", "provider": "minimax" },
     { "name": "晚高峰", "start": "14:00", "end": "18:00", "provider": "minimax" }
-  ]
+  ],
+  "pricing": {
+    "currency": "CNY",
+    "rules": []
+  }
 }
 `
 
@@ -362,6 +368,9 @@ func (c *Config) validate() error {
 	}
 	if c.PayloadRetentionDays < KeepForever {
 		return fmt.Errorf("配置错误: payload_retention_days 不能小于 %d（-1 表示永久保留）", KeepForever)
+	}
+	if err := c.validatePricing(); err != nil {
+		return err
 	}
 
 	for i := range c.Windows {

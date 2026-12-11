@@ -159,7 +159,13 @@ fireneb-router/
   "windows": [
     { "name": "早高峰", "start": "09:00", "end": "12:00", "provider": "minimax" },
     { "name": "晚高峰", "start": "14:00", "end": "18:00", "provider": "minimax" }
-  ]
+  ],
+  "pricing": {
+    "currency": "CNY",
+    "rules": [
+      { "provider": "deepseek", "model": "*", "input": 2, "output": 8, "cache_read": 0.2, "cache_write": 2 }
+    ]
+  }
 }
 ```
 
@@ -185,6 +191,7 @@ fireneb-router/
 | `providers.<name>.auth_header` | 可选 `bearer`（默认）/ `x-api-key` / `both` |
 | `protocols.<proto>.base_url` | 该协议的上游地址，必填 |
 | `protocols.<proto>.api_key/model/override_model/auth_header` | 可选，覆盖 provider 级默认值 |
+| `pricing` | 可选的费用估算价格表，用于统计面板与 `stats` 命令；不配置时不显示费用。见下文「费用估算」 |
 
 ### 模型选择与 `auto`
 
@@ -410,7 +417,7 @@ fireneb-router-linux-amd64 serve -c config.json
 | `provider` | 命中的 provider |
 | `window` | 命中的时段名；未命中时是"空闲"，直连指定模型时是"指定模型"，走默认模型时是"默认模型" |
 | `protocol` | `anthropic` / `responses` / `chat` |
-| `model` | 实际发往上游的模型名；透传客户端 model 时为空 |
+| `model` | 实际发往上游的模型名；未覆盖模型名时记录客户端传来的模型 |
 | `status` | 上游返回的状态码（转发失败记 502） |
 | `latency_ms` | 从收到请求到响应写完的耗时 |
 | `bytes` | 写给客户端的响应体字节数 |
@@ -426,6 +433,28 @@ fireneb-router-linux-amd64 serve -c config.json
 token 用量来自上游响应里的 `usage` 字段：流式响应按 SSE 的 `data` 逐条解析，非流式响应解析整个响应体。上游没返回 `usage` 时这几个字段就是 0。
 
 统计口径统一为「输入 + 输出 + 缓存读 + 缓存写」互不重叠：Anthropic 的 `input_tokens` 不含缓存；OpenAI 的 `prompt_tokens` 含缓存，解析时会扣掉缓存再落库；流式响应以 `message_delta` / `response.completed` 的终值为准，`message_start` 的估算值会被覆盖。这样不同厂商、不同协议的总量可以直接相加比较。
+
+### 费用估算（`pricing`）
+
+面板与 `stats` 命令可以按 token 用量估算调用费用，价格表写在配置的 `pricing` 里：
+
+```json
+"pricing": {
+  "currency": "CNY",
+  "rules": [
+    { "provider": "deepseek", "model": "deepseek-chat", "input": 2, "output": 8, "cache_read": 0.2, "cache_write": 2 },
+    { "provider": "minimax", "model": "*", "input": 1, "output": 4 }
+  ]
+}
+```
+
+- 单价单位是**每 100 万 token 的货币金额**，`input` / `output` / `cache_read` / `cache_write` 分别对应四类用量；
+- `provider` 必须是 `providers` 的键，`model` 对应记录里的上游模型名；两者都支持 `*` 通配，留空同样视为通配；
+- 规则**按顺序匹配，第一条命中为准**，精确规则写在前面、通配规则写在后面；
+- 只有命中规则的调用才计入费用；未命中的调用在面板里显示「未配置」，不会被当成免费；
+- 费用是按当前价格表对历史记录重新计算的预估值，调整价格后历史费用会随之变化；不处理阶梯价、最低消费与汇率换算，跨币种厂商请先换算成同一种货币再填写。
+
+配置也可以在面板「设置 → 价格」里用表格维护。
 
 调用记录与 Token 统计全部来自 SQLite 数据库，不解析运行日志。数据库默认永久保留；`stats_retention_days` 设为正整数时才会按天清理。运行日志文件单独由 `log_retention_days` 控制，默认保留 7 天。
 
@@ -445,13 +474,13 @@ token 用量来自上游响应里的 `usage` 字段：流式响应按 SSE 的 `d
 
 - **统计**：实时推送（有新的调用记录时自动刷新；「实时更新」关掉后只手动刷新）
   - 桌面窗口走 Wails 事件推送；浏览器走 `/dashboard/api/stream` 的 SSE，连不上时自动退回轮询
-  - **概览**：总调用、错误率、P50 / 平均 / P95 / 最长耗时、总 token、缓存 token、响应总量
-  - **图表**：按小时分布、Token 构成、按 provider / 模型 / 协议 / 时段分布、状态码、平均耗时、失败排行等；每张图可切表格视图
+  - **概览**：总调用、错误率、P50 / 平均 / P95 / 最长耗时、总 token、缓存 token、响应总量；配置 `pricing` 后还会显示预估费用
+  - **图表**：按小时分布、Token 构成、按 provider / 模型 / 协议 / 时段分布、状态码、平均耗时、失败排行等；每张图可切表格视图，按模型 / 厂商的表格包含预估费用列
   - **最近调用**：明细表；顶部可切时间范围与默认模型
 - **最近调用**：完整调用明细，支持时间范围筛选。
 - **访问凭证**：创建、复制、吊销凭证，设置有效期，并一键复制 Claude Code / Codex / curl 的 URL、模型名与 Token。
 - **Claude Code / Codex**：编辑各自的全局配置、一键接入与还原。
-- **设置**：表单编辑 `config.json` 全部字段（基础、providers、models、windows）。保存后路由相关立即生效；`listen` / `log_file` / `stats_file` 需重启。写配置接口只接受本机请求，改动前留 `config.json.bak`。
+- **设置**：表单编辑 `config.json` 全部字段（基础、providers、models、windows、价格）。保存后路由相关立即生效；`listen` / `log_file` / `stats_file` 需重启。写配置接口只接受本机请求，改动前留 `config.json.bak`。
 
 前端开发：
 
@@ -480,7 +509,7 @@ FirenebRouter stats --top 5            ;; 每个维度只显示前 5 项
 FirenebRouter stats --clear            ;; 清空调用记录
 ```
 
-`--since` 支持 `2006-01-02` 和 `24h` / `7d` 两种写法。终端与面板用的是同一套聚合逻辑，数字一致。
+`--since` 支持 `2006-01-02` 和 `24h` / `7d` 两种写法。终端与面板用的是同一套聚合逻辑，数字一致。配置了 `pricing` 时，报告末尾与各维度会附带预估费用。
 
 ## 配置管理
 

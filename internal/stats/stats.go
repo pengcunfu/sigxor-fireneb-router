@@ -52,6 +52,12 @@ type CallRecord struct {
 	OutputTokens     int64 `json:"output_tokens,omitempty"`
 	CacheReadTokens  int64 `json:"cache_read_tokens,omitempty"`
 	CacheWriteTokens int64 `json:"cache_write_tokens,omitempty"`
+
+	// 费用字段由面板按当前价格表计算，仅用于展示，不写入数据库。
+	// Priced 为 false 表示这次调用没有命中任何价格规则。
+	Cost     float64 `json:"cost,omitempty"`
+	Priced   bool    `json:"priced,omitempty"`
+	Currency string  `json:"currency,omitempty"`
 }
 
 // CallPayload 是一次调用的请求 / 响应详情。
@@ -332,6 +338,9 @@ type StatsBucket struct {
 	OutputTokens     int64  `json:"output_tokens"`
 	CacheReadTokens  int64  `json:"cache_read_tokens"`
 	CacheWriteTokens int64  `json:"cache_write_tokens"`
+	// Cost 是该维度下命中价格规则的调用费用合计；PricedCalls 是参与计费的调用数。
+	Cost        float64 `json:"cost,omitempty"`
+	PricedCalls int     `json:"priced_calls,omitempty"`
 }
 
 // TotalTokens 返回该维度下的 token 总量：输入 + 输出 + 缓存读 + 缓存写。
@@ -343,34 +352,62 @@ func (b StatsBucket) TotalTokens() int64 {
 
 // Stats 是一次聚合的结果，终端命令与 Web 接口共用同一份结构。
 type Stats struct {
-	Total            int           `json:"total"`
-	OK               int           `json:"ok"`
-	Failed           int           `json:"failed"`
-	ErrorRate        float64       `json:"error_rate"`
-	AvgLatencyMS     int64         `json:"avg_latency_ms"`
-	MedianLatencyMS  int64         `json:"median_latency_ms"`
-	P95LatencyMS     int64         `json:"p95_latency_ms"`
-	MaxLatencyMS     int64         `json:"max_latency_ms"`
-	MinLatencyMS     int64         `json:"min_latency_ms"`
-	TotalBytes       int64         `json:"total_bytes"`
-	InputTokens      int64         `json:"input_tokens"`
-	OutputTokens     int64         `json:"output_tokens"`
-	CacheReadTokens  int64         `json:"cache_read_tokens"`
-	CacheWriteTokens int64         `json:"cache_write_tokens"`
-	TotalTokens      int64         `json:"total_tokens"`
-	From             time.Time     `json:"from,omitzero"`
-	To               time.Time     `json:"to,omitzero"`
-	ByProvider       []StatsBucket `json:"by_provider"`
-	ByProtocol       []StatsBucket `json:"by_protocol"`
-	ByModel          []StatsBucket `json:"by_model"`
-	ByStatus         []StatsBucket `json:"by_status"`
-	ByWindow         []StatsBucket `json:"by_window"`
-	ByHour           []StatsBucket `json:"by_hour"`
-	Recent           []CallRecord  `json:"recent"`
+	Total            int     `json:"total"`
+	OK               int     `json:"ok"`
+	Failed           int     `json:"failed"`
+	ErrorRate        float64 `json:"error_rate"`
+	AvgLatencyMS     int64   `json:"avg_latency_ms"`
+	MedianLatencyMS  int64   `json:"median_latency_ms"`
+	P95LatencyMS     int64   `json:"p95_latency_ms"`
+	MaxLatencyMS     int64   `json:"max_latency_ms"`
+	MinLatencyMS     int64   `json:"min_latency_ms"`
+	TotalBytes       int64   `json:"total_bytes"`
+	InputTokens      int64   `json:"input_tokens"`
+	OutputTokens     int64   `json:"output_tokens"`
+	CacheReadTokens  int64   `json:"cache_read_tokens"`
+	CacheWriteTokens int64   `json:"cache_write_tokens"`
+	TotalTokens      int64   `json:"total_tokens"`
+	// Cost 是命中价格规则的调用费用合计；Currency 由上层按价格表填写。
+	// PricedCalls / UnpricedCalls 用于提示覆盖情况，两者都为 0 表示未启用价格计算。
+	Cost          float64       `json:"cost"`
+	Currency      string        `json:"currency,omitempty"`
+	PricedCalls   int           `json:"priced_calls"`
+	UnpricedCalls int           `json:"unpriced_calls"`
+	From          time.Time     `json:"from,omitzero"`
+	To            time.Time     `json:"to,omitzero"`
+	ByProvider    []StatsBucket `json:"by_provider"`
+	ByProtocol    []StatsBucket `json:"by_protocol"`
+	ByModel       []StatsBucket `json:"by_model"`
+	ByStatus      []StatsBucket `json:"by_status"`
+	ByWindow      []StatsBucket `json:"by_window"`
+	ByHour        []StatsBucket `json:"by_hour"`
+	Recent        []CallRecord  `json:"recent"`
+}
+
+// CostFunc 计算一条调用记录的费用。第二个返回值为 false 表示未命中价格规则。
+type CostFunc func(rec *CallRecord) (float64, bool)
+
+// AggregateOption 用于给 AggregateStats 注入可选能力。
+type AggregateOption func(*aggregateOptions)
+
+// aggregateOptions 汇总聚合时的可选项。
+type aggregateOptions struct {
+	cost CostFunc
+}
+
+// WithCostFunc 让聚合结果附带费用估算。未注入时不计算费用。
+func WithCostFunc(f CostFunc) AggregateOption {
+	return func(o *aggregateOptions) { o.cost = f }
 }
 
 // AggregateStats 把调用记录聚合成统计结果。records 为空时返回零值结果。
-func AggregateStats(records []CallRecord, recentLimit int) Stats {
+func AggregateStats(records []CallRecord, recentLimit int, opts ...AggregateOption) Stats {
+	var ao aggregateOptions
+	for _, opt := range opts {
+		if opt != nil {
+			opt(&ao)
+		}
+	}
 	st := Stats{Total: len(records)}
 	if len(records) == 0 {
 		return st
@@ -401,6 +438,19 @@ func AggregateStats(records []CallRecord, recentLimit int) Stats {
 		st.CacheReadTokens += r.CacheReadTokens
 		st.CacheWriteTokens += r.CacheWriteTokens
 
+		// 费用只在注入了价格函数时计算；未命中规则记为未计价，不污染合计。
+		var cost float64
+		priced := false
+		if ao.cost != nil {
+			cost, priced = ao.cost(r)
+			if priced {
+				st.Cost += cost
+				st.PricedCalls++
+			} else {
+				st.UnpricedCalls++
+			}
+		}
+
 		if st.From.IsZero() || r.Timestamp.Before(st.From) {
 			st.From = r.Timestamp
 		}
@@ -408,12 +458,12 @@ func AggregateStats(records []CallRecord, recentLimit int) Stats {
 			st.To = r.Timestamp
 		}
 
-		addBucket(providers, r.Provider, ok, r)
-		addBucket(protocols, r.Protocol, ok, r)
-		addBucket(models, modelLabel(r.Model), ok, r)
-		addBucket(statuses, strconv.Itoa(r.Status), ok, r)
-		addBucket(windows, r.Window, ok, r)
-		addBucket(hours, r.Timestamp.Local().Format("2006-01-02 15:00"), ok, r)
+		addBucket(providers, r.Provider, ok, r, cost, priced)
+		addBucket(protocols, r.Protocol, ok, r, cost, priced)
+		addBucket(models, modelLabel(r.Model), ok, r, cost, priced)
+		addBucket(statuses, strconv.Itoa(r.Status), ok, r, cost, priced)
+		addBucket(windows, r.Window, ok, r, cost, priced)
+		addBucket(hours, r.Timestamp.Local().Format("2006-01-02 15:00"), ok, r, cost, priced)
 	}
 
 	st.ErrorRate = float64(st.Failed) / float64(st.Total)
@@ -446,6 +496,15 @@ func AggregateStats(records []CallRecord, recentLimit int) Stats {
 	st.ByWindow = sortedBuckets(windows, true)
 	st.ByHour = sortedBuckets(hours, false)
 	st.Recent = RecentCalls(records, recentLimit)
+	if ao.cost != nil {
+		// RecentCalls 返回的是副本，可以安全地在这里补上费用，不影响缓存里的记录。
+		for i := range st.Recent {
+			if c, ok := ao.cost(&st.Recent[i]); ok {
+				st.Recent[i].Cost = c
+				st.Recent[i].Priced = true
+			}
+		}
+	}
 	return st
 }
 
@@ -469,7 +528,7 @@ func modelLabel(model string) string {
 }
 
 // addBucket 往某个维度的计数表里累加一次调用。
-func addBucket(m map[string]*StatsBucket, name string, ok bool, r *CallRecord) {
+func addBucket(m map[string]*StatsBucket, name string, ok bool, r *CallRecord, cost float64, priced bool) {
 	if name == "" {
 		name = "(未知)"
 	}
@@ -490,6 +549,10 @@ func addBucket(m map[string]*StatsBucket, name string, ok bool, r *CallRecord) {
 	b.OutputTokens += r.OutputTokens
 	b.CacheReadTokens += r.CacheReadTokens
 	b.CacheWriteTokens += r.CacheWriteTokens
+	if priced {
+		b.Cost += cost
+		b.PricedCalls++
+	}
 }
 
 // sortedBuckets 把计数表转成切片。byCount 为真时按次数倒序，否则按名字升序。

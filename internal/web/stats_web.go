@@ -18,6 +18,7 @@ import (
 	"ccproxy/internal/config"
 	"ccproxy/internal/daemon"
 	"ccproxy/internal/keys"
+	"ccproxy/internal/pricing"
 	"ccproxy/internal/stats"
 )
 
@@ -360,7 +361,9 @@ func NewHandler(statsPath string, opts ...dashOption) (http.Handler, error) {
 			return
 		}
 		records := stats.FilterSince(o.records(), since)
-		writeJSON(w, http.StatusOK, stats.RecentCalls(records, queryInt(r, "limit", 100)))
+		calls := stats.RecentCalls(records, queryInt(r, "limit", 100))
+		o.annotateCosts(calls)
+		writeJSON(w, http.StatusOK, calls)
 	})
 
 	// 单条调用的请求 / 响应详情。列表接口不带大字段，点开详情时才按 id 读取。
@@ -413,8 +416,9 @@ func (o *dashOptions) statsPath() string {
 // buildStats 读取并聚合当前统计。since 参数由调用方校验后再调用。
 //
 // 记录快照由 recordCache 维护：SQLite 下按 id 增量追加，避免每条记录都全表扫描。
-// 聚合结果按「路径 + 查询参数 + 快照版本」再缓存一层，重复刷新几乎零成本。
+// 聚合结果按「路径 + 查询参数 + 快照版本 + 价格表」再缓存一层，重复刷新几乎零成本。
 func (o *dashOptions) buildStats(r *http.Request) stats.Stats {
+	cfg := o.currentConfig()
 	path := o.statsPath()
 	since, _ := stats.ParseSince(r.URL.Query().Get("since"))
 	top := queryInt(r, "top", 20)
@@ -423,7 +427,7 @@ func (o *dashOptions) buildStats(r *http.Request) stats.Stats {
 	records := stats.FilterSince(o.records(), since)
 
 	key := path + "|" + r.URL.Query().Get("since") + "|" + strconv.Itoa(top) + "|" + strconv.Itoa(recent) +
-		"|" + strconv.FormatUint(o.cache.Generation(), 10)
+		"|" + strconv.FormatUint(o.cache.Generation(), 10) + "|" + pricingKey(cfg)
 	o.aggMu.Lock()
 	if o.aggValid && o.aggKey == key {
 		st := o.aggStats
@@ -432,7 +436,15 @@ func (o *dashOptions) buildStats(r *http.Request) stats.Stats {
 	}
 	o.aggMu.Unlock()
 
-	st := stats.AggregateStats(records, recent)
+	st := stats.AggregateStats(records, recent, stats.WithCostFunc(pricing.Func(cfg)))
+	st.Currency = pricing.Currency(cfg)
+	if st.Currency != "" {
+		for i := range st.Recent {
+			if st.Recent[i].Priced {
+				st.Recent[i].Currency = st.Currency
+			}
+		}
+	}
 	if top > 0 {
 		st.ByProvider = stats.LimitBuckets(st.ByProvider, top)
 		st.ByModel = stats.LimitBuckets(st.ByModel, top)
@@ -447,6 +459,35 @@ func (o *dashOptions) buildStats(r *http.Request) stats.Stats {
 	o.aggValid = true
 	o.aggMu.Unlock()
 	return st
+}
+
+// pricingKey 生成价格表指纹，价格调整后让聚合缓存立即失效。
+func pricingKey(cfg *config.Config) string {
+	if cfg == nil || cfg.Pricing == nil {
+		return ""
+	}
+	b, err := json.Marshal(cfg.Pricing)
+	if err != nil {
+		return fmt.Sprintf("%p", cfg.Pricing)
+	}
+	return string(b)
+}
+
+// annotateCosts 给调用列表补上费用。RecentCalls 返回的是副本，可安全修改。
+func (o *dashOptions) annotateCosts(calls []stats.CallRecord) {
+	cfg := o.currentConfig()
+	fn := pricing.Func(cfg)
+	if fn == nil {
+		return
+	}
+	currency := pricing.Currency(cfg)
+	for i := range calls {
+		if cost, ok := fn(&calls[i]); ok {
+			calls[i].Cost = cost
+			calls[i].Priced = true
+			calls[i].Currency = currency
+		}
+	}
 }
 
 // writeJSON 输出 JSON 响应。

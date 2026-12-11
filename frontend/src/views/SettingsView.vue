@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import SettingsBasic from '../components/settings/SettingsBasic.vue'
+import SettingsPricing from '../components/settings/SettingsPricing.vue'
 import SettingsProviders from '../components/settings/SettingsProviders.vue'
 import SettingsWindows from '../components/settings/SettingsWindows.vue'
 import { fetchConfig, saveConfig } from '../api'
@@ -18,6 +19,7 @@ const visitedTabs = reactive({
   basic: true,
   providers: false,
   windows: false,
+  pricing: false,
 })
 
 const panelsEl = ref(null)
@@ -31,6 +33,7 @@ const tabItems = computed(() => [
   { id: 'basic', label: '基础' },
   { id: 'providers', label: '上游厂商', count: Object.keys(draft.providers || {}).length },
   { id: 'windows', label: '时段路由', count: (draft.windows || []).length },
+  { id: 'pricing', label: '价格', count: (draft.pricing?.rules || []).length },
 ])
 const draft = reactive({
   listen: '',
@@ -45,6 +48,7 @@ const draft = reactive({
   providers: {},
   models: {},
   windows: [],
+  pricing: { currency: 'CNY', rules: [] },
 })
 
 // extraTop 保存设置页不编辑的顶层字段（例如凭证页的 require_key），
@@ -63,6 +67,7 @@ const EDITABLE_TOP_KEYS = new Set([
   'providers',
   'models',
   'windows',
+  'pricing',
 ])
 
 function normalizeConfig(data) {
@@ -110,6 +115,13 @@ function applyDraft(cfg) {
   syncRecord(draft.providers, n.providers || {})
   syncRecord(draft.models, n.models || {})
   draft.windows.splice(0, draft.windows.length, ...(n.windows || []))
+  const pricing = n.pricing && typeof n.pricing === 'object' ? n.pricing : {}
+  draft.pricing.currency = pricing.currency || 'CNY'
+  draft.pricing.rules.splice(
+    0,
+    draft.pricing.rules.length,
+    ...(Array.isArray(pricing.rules) ? pricing.rules.map((r) => ({ ...r })) : []),
+  )
   extraTop.value = Object.fromEntries(
     Object.entries(n).filter(([key]) => !EDITABLE_TOP_KEYS.has(key)),
   )
@@ -163,6 +175,29 @@ function collect() {
   Object.keys(body.models || {}).forEach((k) => {
     if (String(k).startsWith('__draft_')) delete body.models[k]
   })
+  // 价格表：清空字段统一按 0 处理，规则为空时不写入配置。
+  if (body.pricing && typeof body.pricing === 'object') {
+    const num = (v) => {
+      const n = Number(v)
+      return Number.isFinite(n) && n > 0 ? n : 0
+    }
+    const rules = (Array.isArray(body.pricing.rules) ? body.pricing.rules : []).map((r) => ({
+      provider: String(r.provider || '*').trim() || '*',
+      model: String(r.model || '*').trim() || '*',
+      input: num(r.input),
+      output: num(r.output),
+      cache_read: num(r.cache_read),
+      cache_write: num(r.cache_write),
+    }))
+    if (rules.length) {
+      body.pricing.currency = String(body.pricing.currency || 'CNY').trim() || 'CNY'
+      body.pricing.rules = rules
+    } else {
+      delete body.pricing
+    }
+  } else {
+    delete body.pricing
+  }
   return body
 }
 
@@ -236,6 +271,7 @@ onBeforeUnmount(() => {
         <SettingsBasic v-if="visitedTabs.basic" v-show="settingsTab === 'basic'" :draft="draft" />
         <SettingsProviders v-if="visitedTabs.providers" v-show="settingsTab === 'providers'" :draft="draft" />
         <SettingsWindows v-if="visitedTabs.windows" v-show="settingsTab === 'windows'" :draft="draft" />
+        <SettingsPricing v-if="visitedTabs.pricing" v-show="settingsTab === 'pricing'" :draft="draft" />
       </div>
     </section>
   </div>

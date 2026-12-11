@@ -1,6 +1,6 @@
 <script setup>
 import { computed } from 'vue'
-import { fmtBytes, fmtInt, fmtMs, fmtTokenCN } from '../../utils/format'
+import { fmtBytes, fmtInt, fmtMoney, fmtMs, fmtTokenCN } from '../../utils/format'
 
 const props = defineProps({
   stats: { type: Object, default: null },
@@ -11,6 +11,16 @@ const cacheTotal = computed(() => {
   if (!s) return 0
   return (s.cache_read_tokens ?? 0) + (s.cache_write_tokens ?? 0)
 })
+
+// 至少有一条调用命中价格规则时才认为启用了费用估算。
+const priced = computed(() => (props.stats?.priced_calls ?? 0) > 0)
+const priceLabel = computed(() => {
+  const s = props.stats
+  if (!s || !s.total) return '—'
+  if (!priced.value) return '未配置'
+  return fmtMoney(s.cost, s.currency)
+})
+const unpricedCalls = computed(() => props.stats?.unpriced_calls ?? 0)
 
 const tiles = computed(() => {
   const s = props.stats
@@ -49,6 +59,13 @@ const tiles = computed(() => {
         缓存读 {{ fmtInt(stats.cache_read_tokens) }} · 缓存写 {{ fmtInt(stats.cache_write_tokens) }}
       </div>
       <div v-else-if="stats" class="kpi-token-cache muted">无缓存 token 上报</div>
+      <div v-if="stats" class="kpi-cost">
+        <span class="kpi-cost-label">预估费用</span>
+        <span class="kpi-cost-value" :class="{ muted: !priced }">{{ priceLabel }}</span>
+        <span v-if="unpricedCalls > 0" class="kpi-cost-hint">
+          {{ fmtInt(unpricedCalls) }} 次未配置价格
+        </span>
+      </div>
     </section>
     <section class="kpi-panel-metrics">
       <div class="kpi-metrics-grid">

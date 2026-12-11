@@ -1,7 +1,7 @@
 <script setup>
 import { computed } from 'vue'
 import ChartPanel from '../ChartPanel.vue'
-import { fmtInt, fmtMs, fmtTokens, pct } from '../../utils/format'
+import { fmtInt, fmtMoney, fmtMs, fmtTokens, pct } from '../../utils/format'
 import { PAL, lighten } from '../../utils/palette'
 import { distOption, hourOption, tipHelpers, tokenOption } from '../../utils/charts'
 
@@ -10,6 +10,16 @@ const props = defineProps({
 })
 
 const { tipRow, fmtInt: ti, fmtMs: tm, fmtTokens: tt } = tipHelpers()
+
+const currency = computed(() => props.stats?.currency || 'CNY')
+
+function bucketCost(b) {
+  return b.priced_calls > 0 ? fmtMoney(b.cost, currency.value) : '—'
+}
+
+function costTip(b) {
+  return b.priced_calls > 0 ? tipRow('预估费用', fmtMoney(b.cost, currency.value)) : ''
+}
 
 function bucketRows(buckets, total) {
   return (buckets || []).map((b) => ({
@@ -20,6 +30,7 @@ function bucketRows(buckets, total) {
     failed: fmtInt(b.failed),
     latency: fmtMs(b.avg_latency_ms),
     tokens: fmtInt((b.input_tokens ?? 0) + (b.output_tokens ?? 0) + (b.cache_read_tokens ?? 0) + (b.cache_write_tokens ?? 0)),
+    cost: bucketCost(b),
   }))
 }
 
@@ -31,6 +42,7 @@ const bucketCols = [
   { prop: 'failed', label: '失败', align: 'right' },
   { prop: 'latency', label: '平均耗时', align: 'right', minWidth: 100 },
   { prop: 'tokens', label: 'token', align: 'right' },
+  { prop: 'cost', label: '预估费用', align: 'right', minWidth: 100 },
 ]
 
 const hourOpt = computed(() => hourOption(props.stats?.by_hour || []))
@@ -44,7 +56,8 @@ const providerOpt = computed(() =>
       tipRow('成功', ti(b.ok)) +
       tipRow('失败', ti(b.failed)) +
       tipRow('平均耗时', tm(b.avg_latency_ms)) +
-      tipRow('token', tt((b.input_tokens ?? 0) + (b.output_tokens ?? 0) + (b.cache_read_tokens ?? 0) + (b.cache_write_tokens ?? 0))),
+      tipRow('token', tt((b.input_tokens ?? 0) + (b.output_tokens ?? 0) + (b.cache_read_tokens ?? 0) + (b.cache_write_tokens ?? 0))) +
+      costTip(b),
   }),
 )
 const modelOpt = computed(() =>
@@ -56,7 +69,8 @@ const modelOpt = computed(() =>
       tipRow('成功', ti(b.ok)) +
       tipRow('失败', ti(b.failed)) +
       tipRow('平均耗时', tm(b.avg_latency_ms)) +
-      tipRow('token', tt((b.input_tokens ?? 0) + (b.output_tokens ?? 0) + (b.cache_read_tokens ?? 0) + (b.cache_write_tokens ?? 0))),
+      tipRow('token', tt((b.input_tokens ?? 0) + (b.output_tokens ?? 0) + (b.cache_read_tokens ?? 0) + (b.cache_write_tokens ?? 0))) +
+      costTip(b),
   }),
 )
 const protocolOpt = computed(() =>
@@ -178,11 +192,13 @@ const tokenTable = computed(() => {
         { prop: 'name', label: '模型' },
         { prop: 'tokens', label: 'token', align: 'right' },
         { prop: 'count', label: '调用次数', align: 'right' },
+        { prop: 'cost', label: '预估费用', align: 'right' },
       ]"
       :table-data="(stats?.by_model || []).map((b) => ({
         name: b.name,
         tokens: fmtInt((b.input_tokens ?? 0) + (b.output_tokens ?? 0) + (b.cache_read_tokens ?? 0) + (b.cache_write_tokens ?? 0)),
         count: fmtInt(b.count),
+        cost: bucketCost(b),
       }))"
     />
     <ChartPanel

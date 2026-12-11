@@ -331,6 +331,11 @@ func NewProxy(baseCfg *config.Config, lg *logx.Logger, opts ...ProxyOption) http
 				rec.Model = rt.model
 				rec.Upstream = rt.upstreamURL()
 			}
+			// 未开启 model 覆盖时 rt.model 为空，上游收到的就是客户端模型名。
+			// 这里补上实际模型，价格表才能按模型匹配到这条调用。
+			if rec.Model == "" {
+				rec.Model = strings.TrimSpace(effectiveModel)
+			}
 			rec.RequestBody, rec.RequestTruncated = truncatePayload(reqBody)
 			rec.ResponseBody, rec.ResponseTruncated = sw.CapturedBody()
 			o.stats.Record(rec)
