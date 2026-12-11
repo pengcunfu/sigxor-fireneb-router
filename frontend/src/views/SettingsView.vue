@@ -121,7 +121,21 @@ function applyDraft(cfg) {
   draft.pricing.rules.splice(
     0,
     draft.pricing.rules.length,
-    ...(Array.isArray(pricing.rules) ? pricing.rules.map((r) => ({ start: '', end: '', ...r })) : []),
+    ...(Array.isArray(pricing.rules)
+      ? pricing.rules.map((r) => {
+          // 旧版单时段 start/end 自动迁移为 windows 列表。
+          const rule = { ...r }
+          delete rule.start
+          delete rule.end
+          rule.windows = Array.isArray(r.windows)
+            ? r.windows.map((w) => ({ start: '', end: '', ...w }))
+            : []
+          if (!rule.windows.length && r.start && r.end) {
+            rule.windows = [{ start: r.start, end: r.end }]
+          }
+          return rule
+        })
+      : []),
   )
   extraTop.value = Object.fromEntries(
     Object.entries(n).filter(([key]) => !EDITABLE_TOP_KEYS.has(key)),
@@ -189,12 +203,18 @@ function collect() {
         input: num(r.input),
         output: num(r.output),
         cache_read: num(r.cache_read),
-        cache_write: num(r.cache_write),
       }
-      const start = String(r.start || '').trim()
-      const end = String(r.end || '').trim()
-      if (start) rule.start = start
-      if (end) rule.end = end
+      // 缓存写留空表示按输出价计费；显式填 0 才表示免费。
+      if (r.cache_write !== undefined && r.cache_write !== null && String(r.cache_write).trim() !== '') {
+        rule.cache_write = num(r.cache_write)
+      }
+      const windows = (Array.isArray(r.windows) ? r.windows : [])
+        .map((w) => ({
+          start: String(w?.start || '').trim(),
+          end: String(w?.end || '').trim(),
+        }))
+        .filter((w) => w.start || w.end)
+      if (windows.length) rule.windows = windows
       return rule
     })
     if (rules.length) {

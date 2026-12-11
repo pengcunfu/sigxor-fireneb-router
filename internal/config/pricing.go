@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"math"
+	"sort"
 	"strings"
 	"time"
 )
@@ -13,31 +14,55 @@ const DefaultCurrency = "CNY"
 // DefaultPriceUnit 是价格表未填写计价单位时使用的 token 数量：每百万 token。
 const DefaultPriceUnit int64 = 1_000_000
 
-// PriceRule 是一条定价规则，单价单位为「每 100 万 token 的货币金额」。
+// PricePeriod 是规则生效的一个本地时间段（HH:MM）。
+// End 早于 Start 表示跨天，例如 22:00 到 06:00。
+type PricePeriod struct {
+	Start string `json:"start"`
+	End   string `json:"end"`
+}
+
+// PriceRule 是一条定价规则，单价单位为「每 unit 个 token 的货币金额」。
 //
 // Provider / Model 支持 "*" 通配，留空同样视为通配。
 // 规则按配置顺序匹配，第一条命中为准，因此把精确规则写在前面、
 // 通配规则写在后面即可。
 //
-// Start / End 是该规则生效的本地时间段（HH:MM），留空表示全天生效。
-// End 早于 Start 表示跨天，例如 22:00 到 06:00。高峰与空闲时段
-// 通过两条规则表达：空闲时段规则写 Start/End 放在前面，高峰规则
-// 不写时间放在后面兜底。
+// Windows 是该规则生效的本地时间段列表，空列表表示全天生效。
+// 一条规则可以配置多个时段（例如空闲时段分成早晚两段），
+// 只要调用时间落在任意一段内即命中。
+//
+// Start / End 是旧版的单时段写法，仍兼容；与 Windows 不能同时配置。
+//
+// CacheWrite 省略时按 Output 单价计费，用于没有单独缓存写价格的模型；
+// 显式写 0 表示缓存写免费。
 type PriceRule struct {
-	Provider   string  `json:"provider"`
-	Model      string  `json:"model,omitempty"`
-	Start      string  `json:"start,omitempty"`
-	End        string  `json:"end,omitempty"`
-	Input      float64 `json:"input,omitempty"`
-	Output     float64 `json:"output,omitempty"`
-	CacheRead  float64 `json:"cache_read,omitempty"`
-	CacheWrite float64 `json:"cache_write,omitempty"`
+	Provider   string        `json:"provider"`
+	Model      string        `json:"model,omitempty"`
+	Start      string        `json:"start,omitempty"`
+	End        string        `json:"end,omitempty"`
+	Windows    []PricePeriod `json:"windows,omitempty"`
+	Input      float64       `json:"input,omitempty"`
+	Output     float64       `json:"output,omitempty"`
+	CacheRead  float64       `json:"cache_read,omitempty"`
+	CacheWrite *float64      `json:"cache_write,omitempty"`
 
-	// 下面三项在校验时预先解析，避免聚合时对每条记录重复解析时间。
-	startMin    int
-	endMin      int
-	windowed    bool
+	// 下面两项在校验时预先解析，避免聚合时对每条记录重复解析时间。
+	periods     []parsedPeriod
 	windowReady bool
+}
+
+// parsedPeriod 是解析后的分钟数区间。
+type parsedPeriod struct {
+	startMin int
+	endMin   int
+}
+
+// CacheWritePrice 返回缓存写单价；未单独配置时沿用输出单价。
+func (r *PriceRule) CacheWritePrice() float64 {
+	if r.CacheWrite != nil {
+		return *r.CacheWrite
+	}
+	return r.Output
 }
 
 // Pricing 是调用费用估算使用的价格表。
@@ -104,27 +129,51 @@ func (p *Pricing) MatchAt(provider, model string, at time.Time) (PriceRule, bool
 	return PriceRule{}, false
 }
 
-// matchesTime 判断分钟数是否落在规则生效时段内。
+// matchesTime 判断分钟数是否落在规则的任意一个生效时段内。
 //
 // 校验过的规则使用预解析结果；尚未校验的价格表（测试或手工构造）
-// 退化为现场解析，解析失败时按全天处理，避免整条规则失效。
+// 退化为现场解析。规则写了时段但都无法解析时不命中，避免把
+// 限定规则误当成全天规则。
 func (r *PriceRule) matchesTime(minutes int) bool {
-	if r.windowReady {
-		if !r.windowed {
+	periods, constrained := r.effectivePeriods()
+	if !constrained {
+		return true
+	}
+	for _, p := range periods {
+		if inDailyWindow(p.startMin, p.endMin, minutes) {
 			return true
 		}
-		return inDailyWindow(r.startMin, r.endMin, minutes)
 	}
-	start, end := strings.TrimSpace(r.Start), strings.TrimSpace(r.End)
-	if start == "" || end == "" {
-		return true
+	return false
+}
+
+// effectivePeriods 返回解析后的时段列表，以及规则是否配置了时段。
+// 未校验的规则会兼容旧版 Start / End。
+func (r *PriceRule) effectivePeriods() ([]parsedPeriod, bool) {
+	if r.windowReady {
+		return r.periods, len(r.periods) > 0
 	}
-	s, err1 := parseClock(start)
-	e, err2 := parseClock(end)
-	if err1 != nil || err2 != nil || s == e {
-		return true
+	raw := r.Windows
+	if len(raw) == 0 && (strings.TrimSpace(r.Start) != "" || strings.TrimSpace(r.End) != "") {
+		raw = []PricePeriod{{Start: r.Start, End: r.End}}
 	}
-	return inDailyWindow(s, e, minutes)
+	if len(raw) == 0 {
+		return nil, false
+	}
+	out := make([]parsedPeriod, 0, len(raw))
+	for _, w := range raw {
+		start, end := strings.TrimSpace(w.Start), strings.TrimSpace(w.End)
+		if start == "" || end == "" {
+			continue
+		}
+		s, err1 := parseClock(start)
+		e, err2 := parseClock(end)
+		if err1 != nil || err2 != nil || s == e {
+			continue
+		}
+		out = append(out, parsedPeriod{startMin: s, endMin: e})
+	}
+	return out, true
 }
 
 // inDailyWindow 判断分钟数是否在 [start, end) 内；start > end 表示跨天。
@@ -151,7 +200,7 @@ func (p *Pricing) CostAt(at time.Time, provider, model string, input, output, ca
 	total := float64(input)*rule.Input +
 		float64(output)*rule.Output +
 		float64(cacheRead)*rule.CacheRead +
-		float64(cacheWrite)*rule.CacheWrite
+		float64(cacheWrite)*rule.CacheWritePrice()
 	cost := total / float64(p.TokenUnit())
 	// 保留 6 位小数：避免浮点误差把 0.1 累加成 0.30000000000000004。
 	return math.Round(cost*1e6) / 1e6, true
@@ -197,56 +246,91 @@ func (c *Config) validatePricing() error {
 				return fmt.Errorf("配置错误: %s.provider 引用了不存在的厂商 %q", label, r.Provider)
 			}
 		}
-		for name, v := range map[string]float64{
-			"input":       r.Input,
-			"output":      r.Output,
-			"cache_read":  r.CacheRead,
-			"cache_write": r.CacheWrite,
-		} {
+
+		prices := map[string]float64{
+			"input":      r.Input,
+			"output":     r.Output,
+			"cache_read": r.CacheRead,
+		}
+		if r.CacheWrite != nil {
+			prices["cache_write"] = *r.CacheWrite
+		}
+		for name, v := range prices {
 			if v < 0 || math.IsNaN(v) || math.IsInf(v, 0) {
 				return fmt.Errorf("配置错误: %s.%s 不能为负数: %v", label, name, v)
 			}
 		}
 
-		// 时段要么都不写（全天），要么同时写；结束早于开始表示跨天。
-		r.windowReady = true
-		r.windowed = false
-		switch {
-		case r.Start == "" && r.End == "":
-		case r.Start == "" || r.End == "":
-			return fmt.Errorf("配置错误: %s 的 start 与 end 需要同时配置（留空表示全天）", label)
-		default:
-			start, err := parseClock(r.Start)
-			if err != nil {
-				return fmt.Errorf("配置错误: %s 的 start 无效: %w", label, err)
+		// 时段：新版用 windows 列表，旧版单时段 start/end 仍兼容，但不能混用。
+		if len(r.Windows) > 0 && (r.Start != "" || r.End != "") {
+			return fmt.Errorf("配置错误: %s 不能同时配置 windows 与旧版 start/end，请只保留 windows", label)
+		}
+		raw := r.Windows
+		if len(raw) == 0 && (r.Start != "" || r.End != "") {
+			if r.Start == "" || r.End == "" {
+				return fmt.Errorf("配置错误: %s 的 start 与 end 需要同时配置（留空表示全天）", label)
 			}
-			end, err := parseClock(r.End)
+			raw = []PricePeriod{{Start: r.Start, End: r.End}}
+		}
+		periods := make([]parsedPeriod, 0, len(raw))
+		for j := range raw {
+			w := &raw[j]
+			w.Start = strings.TrimSpace(w.Start)
+			w.End = strings.TrimSpace(w.End)
+			wlabel := fmt.Sprintf("%s.windows[%d]", label, j)
+			if w.Start == "" || w.End == "" {
+				return fmt.Errorf("配置错误: %s 的 start 与 end 需要同时配置", wlabel)
+			}
+			start, err := parseClock(w.Start)
 			if err != nil {
-				return fmt.Errorf("配置错误: %s 的 end 无效: %w", label, err)
+				return fmt.Errorf("配置错误: %s 的 start 无效: %w", wlabel, err)
+			}
+			end, err := parseClock(w.End)
+			if err != nil {
+				return fmt.Errorf("配置错误: %s 的 end 无效: %w", wlabel, err)
 			}
 			if start == end {
-				return fmt.Errorf("配置错误: %s 的 start 与 end 相同（%s），请检查", label, r.Start)
+				return fmt.Errorf("配置错误: %s 的 start 与 end 相同（%s），请检查", wlabel, w.Start)
 			}
-			r.startMin, r.endMin, r.windowed = start, end, true
+			periods = append(periods, parsedPeriod{startMin: start, endMin: end})
 		}
+		r.periods = periods
+		r.windowReady = true
 
-		// 同一厂商与模型可以按不同时段配置多条规则，因此键里带上时段。
-		key := strings.ToLower(r.Provider) + "|" + strings.ToLower(r.Model) + "|" + r.Start + "|" + r.End
+		// 同一厂商与模型可以按不同时段配置多条规则，因此键里带上时段集合。
+		key := strings.ToLower(r.Provider) + "|" + strings.ToLower(r.Model) + "|" + pricePeriodsKey(periods)
 		if prev, ok := seen[key]; ok {
 			return fmt.Errorf("配置错误: pricing.rules[%d] 与 pricing.rules[%d] 的厂商、模型与时段完全相同（%s / %s / %s）",
-				prev, i, r.Provider, priceModelLabel(r.Model), priceWindowLabel(r.Start, r.End))
+				prev, i, r.Provider, priceModelLabel(r.Model), priceWindowsLabel(raw))
 		}
 		seen[key] = i
 	}
 	return nil
 }
 
-// priceWindowLabel 把规则时段显示成更易读的文案。
-func priceWindowLabel(start, end string) string {
-	if start == "" && end == "" {
+// pricePeriodsKey 生成与顺序无关的时段集合键，用于发现重复规则。
+func pricePeriodsKey(periods []parsedPeriod) string {
+	if len(periods) == 0 {
+		return "all"
+	}
+	parts := make([]string, 0, len(periods))
+	for _, p := range periods {
+		parts = append(parts, fmt.Sprintf("%04d-%04d", p.startMin, p.endMin))
+	}
+	sort.Strings(parts)
+	return strings.Join(parts, ",")
+}
+
+// priceWindowsLabel 把规则时段显示成更易读的文案。
+func priceWindowsLabel(windows []PricePeriod) string {
+	if len(windows) == 0 {
 		return "全天"
 	}
-	return start + "-" + end
+	parts := make([]string, 0, len(windows))
+	for _, w := range windows {
+		parts = append(parts, strings.TrimSpace(w.Start)+"-"+strings.TrimSpace(w.End))
+	}
+	return strings.Join(parts, "、")
 }
 
 // priceModelLabel 把通配模型名显示成更易读的文案。

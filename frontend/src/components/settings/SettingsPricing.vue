@@ -24,10 +24,10 @@ const UNIT_OPTIONS = [
 ]
 
 const PRICE_FIELDS = [
-  { key: 'input', label: '输入' },
-  { key: 'output', label: '输出' },
-  { key: 'cache_read', label: '缓存读' },
-  { key: 'cache_write', label: '缓存写' },
+  { key: 'input', label: '输入', placeholder: '0' },
+  { key: 'output', label: '输出', placeholder: '0' },
+  { key: 'cache_read', label: '缓存读', placeholder: '0' },
+  { key: 'cache_write', label: '缓存写', placeholder: '留空 = 输出价' },
 ]
 
 // 上游模型下拉的候选值：厂商默认模型、各协议端点覆盖模型、
@@ -58,13 +58,27 @@ function addRule() {
   props.draft.pricing.rules.push({
     provider: '*',
     model: '*',
-    start: '',
-    end: '',
+    windows: [],
     input: 0,
     output: 0,
     cache_read: 0,
-    cache_write: 0,
+    // cache_write 留空表示按输出价计费；显式填 0 才表示免费。
   })
+}
+
+function addWindow(row) {
+  row.windows ||= []
+  row.windows.push({ start: '', end: '' })
+}
+
+function removeWindow(row, idx) {
+  row.windows.splice(idx, 1)
+}
+
+// 规则头部摘要：多个时段用顿号连接，未配置时段显示「全天」。
+function windowSummary(row) {
+  const ws = (row.windows || []).filter((w) => w.start && w.end)
+  return ws.length ? ws.map((w) => `${w.start}-${w.end}`).join('、') : '全天'
 }
 
 function removeRule(idx) {
@@ -86,8 +100,14 @@ function normalizeModel(row) {
 
 // 价格输入用普通文本框，避免数字控件强制补齐小数位；
 // 失焦时转回数字，非法或负数按 0 处理，与后端校验保持一致。
+// 缓存写留空时保持为空，交给后端按输出价计费。
 function normalizePrice(row, key) {
-  const n = Number(row[key])
+  const raw = String(row[key] ?? '').trim()
+  if (key === 'cache_write' && raw === '') {
+    row[key] = undefined
+    return
+  }
+  const n = Number(raw)
   row[key] = Number.isFinite(n) && n > 0 ? n : 0
 }
 
@@ -129,8 +149,7 @@ function onProviderChange(row) {
       <div v-for="(row, idx) in draft.pricing.rules" :key="idx" class="pricing-rule">
         <div class="pricing-rule-head">
           <span class="pricing-rule-index">
-            规则 {{ idx + 1 }}
-            <template v-if="row.start && row.end"> · {{ row.start }}-{{ row.end }}</template>
+            规则 {{ idx + 1 }} · {{ windowSummary(row) }}
           </span>
           <div class="pricing-rule-actions">
             <el-button link size="small" :disabled="idx === 0" @click="moveRule(idx, -1)">上移</el-button>
@@ -182,27 +201,33 @@ function onProviderChange(row) {
             </el-col>
           </el-row>
           <el-form-item label="生效时段（可选，本地时间）">
-            <div class="pricing-window">
-              <el-time-picker
-                v-model="row.start"
-                size="small"
-                format="HH:mm"
-                value-format="HH:mm"
-                placeholder="开始"
-                style="width: 104px"
-              />
-              <span class="muted">至</span>
-              <el-time-picker
-                v-model="row.end"
-                size="small"
-                format="HH:mm"
-                value-format="HH:mm"
-                placeholder="结束"
-                style="width: 104px"
-              />
-              <span class="muted pricing-window-hint">
-                留空为全天；结束早于开始表示跨天
-              </span>
+            <div class="pricing-windows">
+              <div v-for="(w, wi) in row.windows || []" :key="wi" class="pricing-window">
+                <el-time-picker
+                  v-model="w.start"
+                  size="small"
+                  format="HH:mm"
+                  value-format="HH:mm"
+                  placeholder="开始"
+                  style="width: 104px"
+                />
+                <span class="muted">至</span>
+                <el-time-picker
+                  v-model="w.end"
+                  size="small"
+                  format="HH:mm"
+                  value-format="HH:mm"
+                  placeholder="结束"
+                  style="width: 104px"
+                />
+                <el-button type="danger" link size="small" @click="removeWindow(row, wi)">删除</el-button>
+              </div>
+              <div class="pricing-window-add">
+                <el-button link size="small" @click="addWindow(row)">添加时段</el-button>
+                <span class="muted pricing-window-hint">
+                  不添加表示全天；结束早于开始表示跨天
+                </span>
+              </div>
             </div>
           </el-form-item>
           <div class="pricing-prices">
@@ -211,7 +236,7 @@ function onProviderChange(row) {
                 v-model="row[f.key]"
                 size="small"
                 inputmode="decimal"
-                placeholder="0"
+                :placeholder="f.placeholder"
                 @change="normalizePrice(row, f.key)"
               />
             </el-form-item>

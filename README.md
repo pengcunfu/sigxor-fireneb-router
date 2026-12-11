@@ -443,7 +443,16 @@ token 用量来自上游响应里的 `usage` 字段：流式响应按 SSE 的 `d
   "currency": "CNY",
   "unit": 1000000,
   "rules": [
-    { "provider": "deepseek", "model": "deepseek-chat", "start": "00:30", "end": "08:30", "input": 1, "output": 4 },
+    {
+      "provider": "deepseek",
+      "model": "deepseek-chat",
+      "windows": [
+        { "start": "00:30", "end": "08:30" },
+        { "start": "12:00", "end": "14:00" }
+      ],
+      "input": 1,
+      "output": 4
+    },
     { "provider": "deepseek", "model": "deepseek-chat", "input": 2, "output": 8, "cache_read": 0.2, "cache_write": 2 },
     { "provider": "minimax", "model": "*", "input": 1, "output": 4 }
   ]
@@ -452,7 +461,8 @@ token 用量来自上游响应里的 `usage` 字段：流式响应按 SSE 的 `d
 
 - `currency` 是展示币种，默认 `CNY`；`unit` 是单价对应的 token 数量，默认 `1000000`（每百万 token），也可以设为 `1000`（每千 token）；
 - `input` / `output` / `cache_read` / `cache_write` 分别对应四类用量，按 `unit` 指定的 token 数量计价；
-- `start` / `end` 是可选的生效时段（本地时间，`HH:MM`），留空表示全天；`end` 早于 `start` 表示跨天。空闲时段规则写时段放在前面，高峰规则不写时段放在后面兜底；
+- `windows` 是可选的多段生效时段（本地时间 `HH:MM`），调用时间落在任意一段内即命中；不写表示全天，`end` 早于 `start` 表示跨天。旧版的单段 `start` / `end` 仍兼容，但不能与 `windows` 同时配置；
+- `cache_write` 可以省略，省略时按 `output` 单价计费，适合没有单独缓存写价格的模型；显式写 `0` 表示缓存写免费；
 - `provider` 必须是 `providers` 的键，`model` 对应记录里的上游模型名；两者都支持 `*` 通配，留空同样视为通配；
 - 规则**按顺序匹配，第一条命中为准**，精确规则写在前面、通配规则写在后面；
 - 只有厂商、模型与调用时间都命中规则的调用才计入费用；未命中的调用在面板里显示「未配置」，不会被当成免费；

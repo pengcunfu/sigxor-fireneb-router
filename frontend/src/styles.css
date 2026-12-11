@@ -491,6 +491,20 @@ body,
   gap: 6px;
 }
 
+.pricing-windows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+}
+
+.pricing-window-add {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
 .pricing-window-hint {
   font-size: 11px;
 }

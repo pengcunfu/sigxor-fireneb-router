@@ -40,7 +40,7 @@ func TestPricingCost(t *testing.T) {
 	p := &Pricing{
 		Currency: "CNY",
 		Rules: []PriceRule{
-			{Provider: "p", Model: "m", Input: 2, Output: 8, CacheRead: 0.2, CacheWrite: 2.5},
+			{Provider: "p", Model: "m", Input: 2, Output: 8, CacheRead: 0.2, CacheWrite: f64(2.5)},
 		},
 	}
 	// (1M*2 + 1M*8 + 1M*0.2 + 1M*2.5) / 1M = 12.7
@@ -139,6 +139,58 @@ func TestPricingCrossMidnightWindow(t *testing.T) {
 	}
 }
 
+func TestPricingMultiWindows(t *testing.T) {
+	// 一条规则支持多个时段：早间与午间两个空闲窗口。
+	p := &Pricing{
+		Rules: []PriceRule{
+			{
+				Provider: "p",
+				Model:    "m",
+				Windows: []PricePeriod{
+					{Start: "00:30", End: "08:30"},
+					{Start: "12:00", End: "14:00"},
+				},
+				Input: 1,
+			},
+			{Provider: "p", Model: "m", Input: 2},
+		},
+	}
+	at := func(h, m int) time.Time { return time.Date(2026, 12, 11, h, m, 0, 0, time.Local) }
+	for _, c := range []struct {
+		h, m int
+		want float64
+	}{
+		{3, 0, 1},  // 第一个窗口
+		{8, 30, 2}, // 第一个窗口结束
+		{13, 0, 1}, // 第二个窗口
+		{14, 0, 2}, // 第二个窗口结束
+		{20, 0, 2}, // 都不在
+	} {
+		cost, _ := p.CostAt(at(c.h, c.m), "p", "m", 1_000_000, 0, 0, 0)
+		if math.Abs(cost-c.want) > 1e-9 {
+			t.Errorf("%02d:%02d 费用 = %v, want %v", c.h, c.m, cost, c.want)
+		}
+	}
+}
+
+func TestCacheWriteFallsBackToOutput(t *testing.T) {
+	// 未填缓存写单价时按输出价计费。
+	p := &Pricing{
+		Rules: []PriceRule{{Provider: "p", Model: "m", Input: 1, Output: 8}},
+	}
+	cost, _ := p.CostAt(time.Now(), "p", "m", 0, 0, 0, 1_000_000)
+	if math.Abs(cost-8) > 1e-9 {
+		t.Fatalf("未配置缓存写时费用 = %v, want 8（输出价）", cost)
+	}
+
+	// 显式填写 0 表示缓存写免费。
+	p.Rules[0].CacheWrite = f64(0)
+	cost, _ = p.CostAt(time.Now(), "p", "m", 0, 0, 0, 1_000_000)
+	if math.Abs(cost) > 1e-9 {
+		t.Fatalf("缓存写显式为 0 时费用 = %v, want 0", cost)
+	}
+}
+
 func TestPricingValidation(t *testing.T) {
 	base := func(p *Pricing) *Config {
 		return &Config{
@@ -223,11 +275,55 @@ func TestPricingValidation(t *testing.T) {
 		if err := cfg.validate(); err != nil {
 			t.Fatalf("validate: %v", err)
 		}
-		if !cfg.Pricing.Rules[0].windowReady || !cfg.Pricing.Rules[0].windowed {
+		if !cfg.Pricing.Rules[0].windowReady || len(cfg.Pricing.Rules[0].periods) == 0 {
 			t.Error("时段规则未预解析")
 		}
-		if cfg.Pricing.Rules[1].windowed {
-			t.Error("全天规则不应被标记为有时段")
+		if len(cfg.Pricing.Rules[1].periods) != 0 {
+			t.Error("全天规则不应被解析出时段")
+		}
+	})
+
+	t.Run("windows 与旧版 start/end 不能混用", func(t *testing.T) {
+		cfg := base(&Pricing{Rules: []PriceRule{{
+			Provider: "p", Model: "m",
+			Start:   "00:30",
+			End:     "08:30",
+			Windows: []PricePeriod{{Start: "12:00", End: "14:00"}},
+			Input:   1,
+		}}})
+		if err := cfg.validate(); err == nil || !strings.Contains(err.Error(), "不能同时配置") {
+			t.Fatalf("err = %v, want 混用错误", err)
+		}
+	})
+
+	t.Run("windows 内时段必须成对", func(t *testing.T) {
+		cfg := base(&Pricing{Rules: []PriceRule{{
+			Provider: "p", Model: "m",
+			Windows: []PricePeriod{{Start: "00:30", End: ""}},
+			Input:   1,
+		}}})
+		if err := cfg.validate(); err == nil || !strings.Contains(err.Error(), "同时配置") {
+			t.Fatalf("err = %v, want 时段成对错误", err)
+		}
+	})
+
+	t.Run("多时段规则校验通过", func(t *testing.T) {
+		cfg := base(&Pricing{Rules: []PriceRule{{
+			Provider: "p", Model: "m",
+			Windows: []PricePeriod{
+				{Start: "00:30", End: "08:30"},
+				{Start: "12:00", End: "14:00"},
+			},
+			Input: 1,
+		}}})
+		if err := cfg.validate(); err != nil {
+			t.Fatalf("validate: %v", err)
+		}
+		if got := len(cfg.Pricing.Rules[0].periods); got != 2 {
+			t.Errorf("解析出的时段数 = %d, want 2", got)
 		}
 	})
 }
+
+// f64 用于构造可选单价指针。
+func f64(v float64) *float64 { return &v }
