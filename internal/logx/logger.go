@@ -12,13 +12,19 @@ import (
 
 const DaemonEnvKey = "FIRENEB_ROUTER_DAEMON"
 
+// DefaultRetentionDays 是日志文件的默认保留天数（含当天）。
+const DefaultRetentionDays = 7
+
 // Logger 是极简的并发安全日志器：控制台 + 按日切分的日志文件。
 type Logger struct {
-	mu       sync.Mutex
-	out      io.Writer
-	f        *os.File
-	basePath string
-	day      string
+	mu        sync.Mutex
+	out       io.Writer
+	f         *os.File
+	basePath  string
+	day       string
+	retention int
+	// lastCleanDay 记录上次清理过期日志的日期，跨天切换时再清理一次。
+	lastCleanDay string
 }
 
 // DailyLogPath 根据配置里的 log_file 生成某天的实际日志路径。
@@ -70,7 +76,17 @@ func parseDay(day string) time.Time {
 }
 
 func NewLogger(path string) *Logger {
-	l := &Logger{out: os.Stdout, basePath: strings.TrimSpace(path)}
+	return NewLoggerWithRetention(path, DefaultRetentionDays)
+}
+
+// NewLoggerWithRetention 创建日志器，并按 retention 天清理过期的按日文件。
+// retention <= 0 表示不自动清理；保留天数包含当天（7 天即今天 + 前 6 天）。
+func NewLoggerWithRetention(path string, retention int) *Logger {
+	l := &Logger{
+		out:       os.Stdout,
+		basePath:  strings.TrimSpace(path),
+		retention: retention,
+	}
 	if l.basePath == "" {
 		return l
 	}
@@ -79,7 +95,63 @@ func NewLogger(path string) *Logger {
 		l.basePath = ""
 		return &Logger{out: os.Stdout}
 	}
+	l.cleanupLocked(time.Now())
 	return l
+}
+
+// cleanupLocked 删除超过保留天数的按日日志文件。调用方持有锁。
+//
+// 只匹配与当前日志同一个基名、日期后缀合法的文件，
+// 不会碰同目录里的其他日志或用户文件。
+func (l *Logger) cleanupLocked(now time.Time) {
+	if l.basePath == "" || l.retention <= 0 {
+		return
+	}
+	day := now.In(time.Local).Format("2006-01-02")
+	if l.lastCleanDay == day {
+		return
+	}
+	l.lastCleanDay = day
+	cutoff := startOfDay(now).AddDate(0, 0, -(l.retention - 1))
+	prefix, suffix := dailyFilePattern(l.basePath)
+	entries, err := os.ReadDir(filepath.Dir(l.basePath))
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		name := entry.Name()
+		if !strings.HasPrefix(name, prefix) || !strings.HasSuffix(name, suffix) {
+			continue
+		}
+		mid := strings.TrimSuffix(strings.TrimPrefix(name, prefix), suffix)
+		day, err := time.ParseInLocation("2006-01-02", mid, time.Local)
+		if err != nil {
+			continue
+		}
+		if day.Before(cutoff) {
+			_ = os.Remove(filepath.Join(filepath.Dir(l.basePath), name))
+		}
+	}
+}
+
+// dailyFilePattern 返回按日日志文件名在日期前后的固定部分。
+// fireneb-router.log -> ("fireneb-router.", ".log")
+// noext -> ("noext.", ".log")
+func dailyFilePattern(base string) (prefix, suffix string) {
+	name := filepath.Base(strings.TrimSpace(base))
+	ext := filepath.Ext(name)
+	if ext == "" {
+		return name + ".", ".log"
+	}
+	return strings.TrimSuffix(name, ext) + ".", ext
+}
+
+func startOfDay(t time.Time) time.Time {
+	t = t.In(time.Local)
+	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.Local)
 }
 
 func (l *Logger) openDayLocked(now time.Time) error {
@@ -115,7 +187,9 @@ func (l *Logger) ensureDayLocked() {
 	}
 	if err := l.openDayLocked(time.Now()); err != nil {
 		fmt.Fprintf(os.Stderr, "警告: 切换日志文件失败: %v\n", err)
+		return
 	}
+	l.cleanupLocked(time.Now())
 }
 
 func (l *Logger) Printf(format string, args ...any) {

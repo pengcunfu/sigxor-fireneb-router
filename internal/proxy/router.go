@@ -29,6 +29,8 @@ const DefaultModelLabel = "默认模型"
 
 // chosenRoute 是单次请求选中的 provider 端点，通过 context 传给 ReverseProxy。
 type chosenRoute struct {
+	// ID 是本次请求的审计 ID，启动日志与完成日志用它关联。
+	ID           string
 	ProviderName string
 	Provider     *config.Provider
 	Protocol     string
@@ -178,8 +180,8 @@ func NewProxy(baseCfg *config.Config, lg *logx.Logger, opts ...ProxyOption) http
 			if rt.ModelOverride != "" {
 				modelInfo = " model=" + rt.ModelOverride
 			}
-			lg.Printf("%s %s → %s [%s] [%s] %s%s%s",
-				req.Method, origPath, rt.ProviderName, label, rt.Protocol,
+			lg.Printf("[%s] %s %s → %s [%s] [%s] %s%s%s",
+				rt.ID, req.Method, origPath, rt.ProviderName, label, rt.Protocol,
 				ep.Base().Scheme+"://"+ep.Base().Host, upPath, modelInfo)
 		},
 		ErrorLog:      log.New(lg.Writer(), "", 0),
@@ -210,10 +212,29 @@ func NewProxy(baseCfg *config.Config, lg *logx.Logger, opts ...ProxyOption) http
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
+		// Claude Code 等 Anthropic 客户端启动时会发 HEAD /api/hello 做连接预热。
+		// 这是健康探测，不是模型调用：本地直接返回 200，不转发上游、不计入统计。
+		if isHelloProbe(r) {
+			serveHelloProbe(w, r)
+			return
+		}
 
 		start := time.Now()
 		origPath := r.URL.Path
 		protocol := detectProtocol(r)
+		sw := newStatusWriter(w)
+		reqID := newRequestID()
+		clientIP, peerIP := requestClient(r)
+		ev := &auditEvent{
+			ID:       reqID,
+			ClientIP: clientIP,
+			PeerIP:   peerIP,
+			Protocol: protocol,
+		}
+		var rt *chosenRoute
+		defer func() {
+			lg.Printf("%s", ev.line(r, sw, start, rt))
+		}()
 
 		// 面板可能刚改过配置，每次请求都取当前生效的那份。
 		cfg := o.currentConfig(baseCfg)
@@ -235,21 +256,26 @@ func NewProxy(baseCfg *config.Config, lg *logx.Logger, opts ...ProxyOption) http
 				}
 			}
 			if okKey == nil {
+				ev.Reason = reason
 				lg.Printf("拒绝请求 %s %s [%s]: 凭证校验失败 (%s)", r.Method, origPath, protocol, reason)
-				writeProxyError(w, protocol, http.StatusUnauthorized, "访问凭证无效、已过期或已吊销")
+				writeProxyError(sw, protocol, http.StatusUnauthorized, "访问凭证无效、已过期或已吊销")
 				return
 			}
+			ev.KeyID = okKey.ID
+			ev.KeyName = okKey.Name
 			o.keys.Touch(okKey.ID)
 		}
 
 		// 模型列表由本代理直接回答：返回 config.json 里配置的全部客户端可用模型名，
 		// 而不是当前选中上游的模型表，否则客户端只能看到上游自己的名字。
-		if tryServeModelList(w, r, cfg, protocol) {
+		if tryServeModelList(sw, r, cfg, protocol) {
+			ev.Provider = "local"
+			ev.Window = "模型列表"
 			return
 		}
 
 		// 先读客户端 model 决定选路；读完把请求体原样放回，后续照常转发。
-		clientModel, err := readRequestModel(r)
+		clientModel, reqBody, err := readRequestModel(r)
 		if err != nil {
 			lg.Printf("读取请求 model 失败 %s %s: %v", r.Method, origPath, err)
 		}
@@ -265,16 +291,16 @@ func NewProxy(baseCfg *config.Config, lg *logx.Logger, opts ...ProxyOption) http
 		case modelRoute != nil:
 			windowName = DirectWindowLabel
 		}
+		ev.Provider = name
+		ev.Window = windowName
 		// 走默认模型时，上游模型名按配置里的模型名解析，
 		// 不能把客户端的 "auto" 透传给上游。
 		effectiveModel := clientModel
 		if sel.ViaDefault {
 			effectiveModel = sel.ModelName
 		}
-		sw := newStatusWriter(w)
 
 		// rt 由下面的 Director 补齐上游地址与模型，defer 里据此写调用记录。
-		var rt *chosenRoute
 		defer func() {
 			if o.stats == nil {
 				return
@@ -289,6 +315,11 @@ func NewProxy(baseCfg *config.Config, lg *logx.Logger, opts ...ProxyOption) http
 				Status:    sw.Status(),
 				LatencyMS: time.Since(start).Milliseconds(),
 				Bytes:     sw.Bytes(),
+				ClientIP:  clientIP,
+				KeyID:     ev.KeyID,
+				KeyName:   ev.KeyName,
+				UserAgent: truncateUserAgent(r.UserAgent()),
+				RequestID: reqID,
 			}
 			if u := sw.Usage(); !u.isZero() {
 				rec.InputTokens = u.Input
@@ -300,10 +331,13 @@ func NewProxy(baseCfg *config.Config, lg *logx.Logger, opts ...ProxyOption) http
 				rec.Model = rt.model
 				rec.Upstream = rt.upstreamURL()
 			}
+			rec.RequestBody, rec.RequestTruncated = truncatePayload(reqBody)
+			rec.ResponseBody, rec.ResponseTruncated = sw.CapturedBody()
 			o.stats.Record(rec)
 		}()
 
 		if p == nil {
+			ev.Model = strings.TrimSpace(effectiveModel)
 			writeProxyError(sw, protocol, http.StatusBadGateway, "没有可用的 provider")
 			return
 		}
@@ -315,14 +349,21 @@ func NewProxy(baseCfg *config.Config, lg *logx.Logger, opts ...ProxyOption) http
 			return
 		}
 
+		upstreamModel := resolveUpstreamModel(effectiveModel, modelRoute, ep)
+		ev.Model = upstreamModel
+		if ev.Model == "" {
+			// 未开启 override 时上游收到的就是客户端模型名。
+			ev.Model = strings.TrimSpace(effectiveModel)
+		}
 		rt = &chosenRoute{
+			ID:            reqID,
 			ProviderName:  name,
 			Provider:      p,
 			Protocol:      protocol,
 			Endpoint:      ep,
 			Window:        win,
 			Label:         windowName,
-			ModelOverride: resolveUpstreamModel(effectiveModel, modelRoute, ep),
+			ModelOverride: upstreamModel,
 		}
 		r = r.WithContext(context.WithValue(r.Context(), routeKey{}, rt))
 		proxy.ServeHTTP(sw, r)
@@ -408,24 +449,25 @@ func setRequestBody(req *http.Request, body []byte) {
 }
 
 // readRequestModel 读取请求体顶层的 model 字段，并把请求体复位供后续转发。
-// 非 JSON、无 model、解析失败都返回空字符串。
-func readRequestModel(req *http.Request) (string, error) {
+// 同时返回原始请求体，供面板「调用详情」展示；非 JSON、无 model、解析失败时
+// body 仍按原样返回（能读到时），model 为空字符串。
+func readRequestModel(req *http.Request) (string, []byte, error) {
 	if req.Body == nil || req.Body == http.NoBody || !isJSONRequest(req) {
-		return "", nil
+		return "", nil, nil
 	}
 	body, err := io.ReadAll(req.Body)
 	_ = req.Body.Close()
 	setRequestBody(req, body)
 	if err != nil {
-		return "", err
+		return "", body, err
 	}
 	var payload struct {
 		Model string `json:"model"`
 	}
 	if err := json.Unmarshal(body, &payload); err != nil {
-		return "", nil
+		return "", body, nil
 	}
-	return strings.TrimSpace(payload.Model), nil
+	return strings.TrimSpace(payload.Model), body, nil
 }
 
 // rewriteModel 把请求体 JSON 里的 model 字段改写为指定模型。

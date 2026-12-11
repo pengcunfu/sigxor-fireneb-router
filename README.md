@@ -59,10 +59,10 @@ sh scripts/upgrade.sh --from dist/FirenebRouter.exe \
   --config D:/App/Tools/FirenebRouter/config.json --dry-run
 ```
 
-版本号默认取 `git describe --tags --always --dirty`，也可以显式指定：
+版本号以项目根目录的 `VERSION` 文件为准（当前 `v0.2.0`），每次发版前修改该文件；`VERSION` 缺失时回退到最近的 git tag。发布日期默认取构建当天，也可以在构建时显式指定：
 
 ```bat
-make build VERSION=v0.1.0
+make build VERSION=v0.2.0 RELEASE_DATE=2026-12-11
 scripts\build.cmd v0.1.0
 ```
 
@@ -169,7 +169,10 @@ fireneb-router/
 | --- | --- |
 | `listen` | 监听地址，默认 `127.0.0.1:4169`。改端口只改这里 |
 | `log_file` | 日志文件；相对路径按配置文件所在目录解析 |
-| `stats_file` | 调用记录文件（JSONL），默认 `fireneb-router-calls.jsonl`；相对路径按配置文件所在目录解析 |
+| `log_retention_days` | 运行日志文件的保留天数（含当天），默认 `7`；`-1` 表示永久保留 |
+| `stats_retention_days` | 调用记录（SQLite）的保留天数，默认 `0`（永久保留）；正整数表示只保留最近 N 天 |
+| `payload_retention_days` | 调用详情（请求 / 响应内容）保留天数，默认 `7`；`-1` 表示永久保留 |
+| `stats_file` | 调用记录文件（SQLite），默认 `fireneb-router-stats.db`；相对路径按配置文件所在目录解析 |
 | `default_provider` | 未命中任何时段时使用的 provider |
 | `auto_model` | 触发按时段自动路由的客户端模型名，默认 `auto` |
 | `default_model` | 全局默认模型。客户端没指定可识别的模型时直连它；留空表示按时段自动路由。可在 Web 面板里切换，改动会写回本文件 |
@@ -411,6 +414,10 @@ fireneb-router-linux-amd64 serve -c config.json
 | `status` | 上游返回的状态码（转发失败记 502） |
 | `latency_ms` | 从收到请求到响应写完的耗时 |
 | `bytes` | 写给客户端的响应体字节数 |
+| `client_ip` | 客户端 IP；优先取 `X-Forwarded-For` / `X-Real-IP` |
+| `key_id` / `key_name` | 命中的访问凭证；未启用凭证时为空 |
+| `user_agent` | 客户端 User-Agent（截断到 160 字符） |
+| `request_id` | 请求审计 ID，与运行日志的 `id=` 对应 |
 | `input_tokens` | 上游返回的输入 token 数；已扣除缓存命中 |
 | `output_tokens` | 上游返回的输出 token 数 |
 | `cache_read_tokens` | 缓存命中 token 数（Anthropic 的 `cache_read_input_tokens`、OpenAI 的 `cached_tokens`） |
@@ -420,7 +427,11 @@ token 用量来自上游响应里的 `usage` 字段：流式响应按 SSE 的 `d
 
 统计口径统一为「输入 + 输出 + 缓存读 + 缓存写」互不重叠：Anthropic 的 `input_tokens` 不含缓存；OpenAI 的 `prompt_tokens` 含缓存，解析时会扣掉缓存再落库；流式响应以 `message_delta` / `response.completed` 的终值为准，`message_start` 的估算值会被覆盖。这样不同厂商、不同协议的总量可以直接相加比较。
 
-记录文件超过 16 MB 自动轮转（`calls.jsonl` → `calls.jsonl.1`，只留一份备份）。
+调用记录与 Token 统计全部来自 SQLite 数据库，不解析运行日志。数据库默认永久保留；`stats_retention_days` 设为正整数时才会按天清理。运行日志文件单独由 `log_retention_days` 控制，默认保留 7 天。
+
+请求与响应内容会压缩后完整写入 `call_payloads` 表，在「最近调用」里点任意一条即可查看详情。正常请求与响应不截断；仅超过 64 MB 的异常报文会截断并标记。详情默认保留 7 天，由 `payload_retention_days` 控制，调用记录与 Token 统计不受影响。
+
+> Claude Code 启动时会发 `HEAD /api/hello` 做连接预热。代理在本地直接返回 200，不转发上游、不计入调用统计，避免出现指向上游 `/api/hello` 的 404 记录。
 
 ### 面板（Vue）
 

@@ -35,6 +35,9 @@ const tabItems = computed(() => [
 const draft = reactive({
   listen: '',
   log_file: '',
+  log_retention_days: 7,
+  stats_retention_days: 0,
+  payload_retention_days: 7,
   stats_file: '',
   default_provider: '',
   auto_model: 'auto',
@@ -50,6 +53,9 @@ const extraTop = ref({})
 const EDITABLE_TOP_KEYS = new Set([
   'listen',
   'log_file',
+  'log_retention_days',
+  'stats_retention_days',
+  'payload_retention_days',
   'stats_file',
   'default_provider',
   'auto_model',
@@ -94,6 +100,9 @@ function applyDraft(cfg) {
   const n = normalizeConfig(cfg)
   draft.listen = n.listen || ''
   draft.log_file = n.log_file || ''
+  draft.log_retention_days = n.log_retention_days ?? 7
+  draft.stats_retention_days = n.stats_retention_days ?? 0
+  draft.payload_retention_days = n.payload_retention_days ?? 7
   draft.stats_file = n.stats_file || ''
   draft.default_provider = n.default_provider || ''
   draft.auto_model = n.auto_model || 'auto'

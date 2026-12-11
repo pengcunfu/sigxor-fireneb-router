@@ -23,7 +23,6 @@ const page = ref('stats')
 const modelState = ref({ current: '', models: [], window: {}, auto_model: 'auto' })
 const modelLoading = ref(false)
 const modelOpen = ref(false)
-const menuOpen = ref(false)
 const updatedAt = ref('')
 const appVersion = ref('…')
 
@@ -120,12 +119,10 @@ function quitApp() {
 }
 
 function openAbout() {
-  menuOpen.value = false
   onPageSelect('about')
 }
 
 function quitFromMenu() {
-  menuOpen.value = false
   quitApp()
 }
 
@@ -268,32 +265,25 @@ onBeforeUnmount(() => {
           </el-menu-item>
         </el-menu>
         <div class="aside-footer">
-          <div class="aside-menu-wrap">
+          <div class="aside-actions">
+            <span class="aside-version">{{ appVersion }}</span>
             <button
               type="button"
-              class="aside-menu-btn"
-              :class="{ active: menuOpen }"
-              :aria-expanded="menuOpen ? 'true' : 'false'"
-              @click="menuOpen = !menuOpen"
+              class="aside-action-btn"
+              :class="{ active: page === 'about' }"
+              @click="openAbout"
             >
-              <span>菜单</span>
-              <span class="aside-menu-arrow" aria-hidden="true">▴</span>
+              关于
             </button>
-            <div v-if="menuOpen" class="aside-menu-mask" @click="menuOpen = false" />
-            <ul v-if="menuOpen" class="aside-menu-pop" role="menu">
-              <li
-                role="menuitem"
-                :class="{ active: page === 'about' }"
-                @click="openAbout"
-              >
-                关于
-              </li>
-              <li v-if="isDesktop" role="menuitem" class="danger" @click="quitFromMenu">
-                退出
-              </li>
-            </ul>
+            <button
+              v-if="isDesktop"
+              type="button"
+              class="aside-action-btn danger"
+              @click="quitFromMenu"
+            >
+              退出
+            </button>
           </div>
-          <span class="aside-version">{{ appVersion }}</span>
         </div>
       </aside>
 

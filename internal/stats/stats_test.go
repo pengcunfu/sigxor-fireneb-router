@@ -162,6 +162,146 @@ func TestStatsRecorderAppendAndRead(t *testing.T) {
 	}
 }
 
+// TestStatsRecorderRetention 验证启动时清理超过保留期的记录，
+// 保留期内的记录与审计字段原样保留。
+func TestStatsRecorderRetention(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "calls.db")
+	seed, err := NewStatsRecorder(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	seed.Record(CallRecord{
+		Timestamp: now.AddDate(0, 0, -8),
+		Provider:  "old",
+		Status:    200,
+		ClientIP:  "198.51.100.1",
+		KeyID:     "kid",
+		KeyName:   "测试凭证",
+		UserAgent: "ua/1.0",
+		RequestID: "abcd1234",
+	})
+	seed.Record(CallRecord{Timestamp: now.AddDate(0, 0, -5), Provider: "keep", Status: 200})
+	if err := seed.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	rec, err := NewStatsRecorder(path, WithRetentionDays(7))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := rec.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	records, err := ReadCallRecords(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(records) != 1 {
+		t.Fatalf("保留后剩余 %d 条, want 1: %+v", len(records), records)
+	}
+	got := records[0]
+	if got.Provider != "keep" {
+		t.Errorf("保留的是 %q, want keep", got.Provider)
+	}
+	if got.ClientIP != "" || got.KeyName != "" {
+		t.Errorf("7 天前的记录应被清理，当前记录不应带审计字段: %+v", got)
+	}
+}
+
+// TestAuditFieldsRoundTrip 验证审计字段写入 SQLite 后能完整读出。
+func TestAuditFieldsRoundTrip(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "calls.db")
+	rec, err := NewStatsRecorder(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec.Record(CallRecord{
+		Timestamp: time.Now(),
+		Provider:  "p",
+		Status:    200,
+		ClientIP:  "203.0.113.9",
+		KeyID:     "kid",
+		KeyName:   "cli",
+		UserAgent: "claude-cli/1.0",
+		RequestID: "deadbeef",
+	})
+	if err := rec.Close(); err != nil {
+		t.Fatal(err)
+	}
+	records, err := ReadCallRecords(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(records) != 1 {
+		t.Fatalf("读到 %d 条记录, want 1", len(records))
+	}
+	got := records[0]
+	if got.ClientIP != "203.0.113.9" || got.KeyID != "kid" || got.KeyName != "cli" ||
+		got.UserAgent != "claude-cli/1.0" || got.RequestID != "deadbeef" {
+		t.Errorf("审计字段未完整保留: %+v", got)
+	}
+}
+
+// TestCallPayloadRoundTrip 验证请求 / 响应详情压缩写入后可按 id 读回。
+func TestCallPayloadRoundTrip(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "calls.db")
+	rec, err := NewStatsRecorder(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reqBody := `{"model":"m","messages":[{"role":"user","content":"你好"}]}`
+	respBody := `{"choices":[{"message":{"content":"hello"}}]}`
+	rec.Record(CallRecord{
+		Timestamp:        time.Now(),
+		Provider:         "p",
+		Status:           200,
+		RequestBody:      reqBody,
+		ResponseBody:     respBody,
+		RequestTruncated: true,
+	})
+	if err := rec.Close(); err != nil {
+		t.Fatal(err)
+	}
+	records, err := ReadCallRecords(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(records) != 1 || records[0].ID == 0 {
+		t.Fatalf("记录或 id 不对: %+v", records)
+	}
+	payload, found, err := ReadCallPayload(path, records[0].ID)
+	if err != nil || !found {
+		t.Fatalf("读取详情失败: found=%v err=%v", found, err)
+	}
+	if payload.RequestBody != reqBody || payload.ResponseBody != respBody {
+		t.Errorf("详情内容不一致: %+v", payload)
+	}
+	if !payload.RequestTruncated || payload.ResponseTruncated {
+		t.Errorf("截断标记不对: %+v", payload)
+	}
+
+	if _, found, err := ReadCallPayload(path, 999999); err != nil || found {
+		t.Errorf("不存在的 id 应返回 found=false: found=%v err=%v", found, err)
+	}
+	// 详情保留 7 天：把旧记录的详情清理掉，但调用记录本身保留。
+	store, err := openSQLiteStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.PrunePayloads(time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	_ = store.Close()
+	if _, found, _ := ReadCallPayload(path, records[0].ID); found {
+		t.Error("超过保留期的详情应该被清理")
+	}
+	if records, _ := ReadCallRecords(path); len(records) != 1 {
+		t.Errorf("清理详情不应删除调用记录，剩余 %d 条", len(records))
+	}
+}
+
 func TestStatsJSONLMigrateToSQLite(t *testing.T) {
 	dir := t.TempDir()
 	jsonl := filepath.Join(dir, "calls.jsonl")

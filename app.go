@@ -189,7 +189,7 @@ func (a *App) requestQuit() {
 // OpenDevTools 打开 WebView2 开发者工具（构建需带 devtools，见 wails build -devtools）。
 // GetAbout 返回产品名与构建版本（与 GET /dashboard/api/about 一致）。
 func (a *App) GetAbout() web.AboutInfo {
-	return appinfo.About(versionString())
+	return appinfo.About(versionString(), releaseDateString())
 }
 
 func (a *App) OpenDevTools() error {
@@ -246,8 +246,10 @@ func (a *App) startProxy() error {
 	if err != nil {
 		return err
 	}
-	lg := logx.NewLogger(cfg.LogFile)
-	rec, err := stats.NewStatsRecorder(cfg.StatsFile)
+	lg := logx.NewLoggerWithRetention(cfg.LogFile, cfg.RetentionDays())
+	rec, err := stats.NewStatsRecorder(cfg.StatsFile,
+		stats.WithRetentionDays(cfg.CallRecordRetentionDays()),
+		stats.WithPayloadRetentionDays(cfg.CallPayloadRetentionDays()))
 	if err != nil {
 		lg.Printf("警告: 打开调用记录文件失败: %v", err)
 	}
@@ -260,7 +262,7 @@ func (a *App) startProxy() error {
 	holder := config.NewConfigHolder(a.cfgPath, cfg)
 	dash, err := web.NewHandler(cfg.StatsFile,
 		web.WithConfig(holder),
-		web.WithAbout(appinfo.About(versionString())),
+		web.WithAbout(appinfo.About(versionString(), releaseDateString())),
 		web.WithAutostart(a.cfgPath),
 		web.WithRecorder(rec),
 		web.WithKeys(ks),
@@ -382,9 +384,28 @@ func (a *App) startTray() {
 	})
 }
 
+// retentionLabel 把保留天数转成日志里的可读文案。
+func retentionLabel(days int) string {
+	if days <= 0 {
+		return "永久"
+	}
+	return fmt.Sprintf("%d 天", days)
+}
+
+// statsRetentionLabel 把调用记录保留天数转成日志文案（0 表示永久）。
+func statsRetentionLabel(days int) string {
+	if days <= 0 {
+		return "永久"
+	}
+	return fmt.Sprintf("%d 天", days)
+}
+
 func (a *App) logStartup(lg *logx.Logger, cfg *config.Config) {
 	lg.Printf("%s 启动 | 监听 %s | 配置 %s", brand.Name, cfg.Listen, a.cfgPath)
 	lg.Printf("调用记录 %s | 统计面板 http://%s%s", cfg.StatsFile, cfg.Listen, web.Prefix)
+	lg.Printf("运行日志 %s | 保留 %s | 调用记录保留 %s | 调用详情保留 %s",
+		cfg.LogFile, retentionLabel(cfg.RetentionDays()), statsRetentionLabel(cfg.CallRecordRetentionDays()),
+		retentionLabel(cfg.CallPayloadRetentionDays()))
 	for _, name := range cfg.ProviderNames() {
 		p := cfg.Providers[name]
 		for _, proto := range p.EndpointNames() {

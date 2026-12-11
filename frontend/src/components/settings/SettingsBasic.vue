@@ -71,6 +71,45 @@ onMounted(loadAutostart)
               <el-input v-model="draft.stats_file" placeholder="fireneb-router-stats.db" />
             </el-form-item>
           </el-col>
+          <el-col :xs="24" :sm="8">
+            <el-form-item label="日志保留天数">
+              <el-input-number
+                v-model="draft.log_retention_days"
+                :min="-1"
+                :max="3650"
+                :step="1"
+                controls-position="right"
+                style="width: 100%"
+              />
+              <span class="desc">只作用于按日运行日志文件；-1 表示永久保留，默认 7 天。</span>
+            </el-form-item>
+          </el-col>
+          <el-col :xs="24" :sm="8">
+            <el-form-item label="调用记录保留天数">
+              <el-input-number
+                v-model="draft.stats_retention_days"
+                :min="-1"
+                :max="3650"
+                :step="1"
+                controls-position="right"
+                style="width: 100%"
+              />
+              <span class="desc">统计库里的调用记录；0 或 -1 表示永久保留（默认）。</span>
+            </el-form-item>
+          </el-col>
+          <el-col :xs="24" :sm="8">
+            <el-form-item label="调用详情保留天数">
+              <el-input-number
+                v-model="draft.payload_retention_days"
+                :min="-1"
+                :max="3650"
+                :step="1"
+                controls-position="right"
+                style="width: 100%"
+              />
+              <span class="desc">请求 / 响应内容；-1 表示永久保留，默认 7 天。</span>
+            </el-form-item>
+          </el-col>
         </el-row>
       </el-form>
     </div>

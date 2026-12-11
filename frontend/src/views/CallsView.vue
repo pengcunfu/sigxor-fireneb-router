@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
-import { fetchCalls, watchStats } from '../api'
+import { fetchCallDetail, fetchCalls, watchStats } from '../api'
 import InlineSelect from '../components/InlineSelect.vue'
 import { fmtBytes, fmtCacheRate, fmtInt, fmtMsShort, fmtTime } from '../utils/format'
 
@@ -19,6 +19,15 @@ const limit = ref(100)
 let stopWatch = null
 let reloading = false
 let queued = false
+
+// 调用详情弹窗：列表只带摘要，点开后才按 id 拉取请求 / 响应内容。
+const detailVisible = ref(false)
+const detailLoading = ref(false)
+const detailError = ref('')
+const detail = ref(null)
+const detailRow = ref(null)
+const detailTab = ref('request')
+const showRawResponse = ref(false)
 
 const rows = computed(() =>
   (calls.value || []).map((c) => {
@@ -41,10 +50,103 @@ const rows = computed(() =>
       tokenCache: fmtInt(cacheTotal),
       hasCache: cacheTotal > 0,
       cacheRate: fmtCacheRate(cacheRead, promptTotal),
+      // 审计来源：客户端 IP + 命中的访问凭证名称。
+      sourceLabel: [c.client_ip, c.key_name].filter(Boolean).join(' · ') || '—',
+      sourceTitle: [c.user_agent, c.request_id ? `请求 ID ${c.request_id}` : '']
+        .filter(Boolean)
+        .join('\n'),
       ok: c.status >= 200 && c.status < 400,
     }
   }),
 )
+
+const detailTitle = computed(() => {
+  const row = detailRow.value
+  if (!row) return '调用详情'
+  return `调用详情 · ${row.timeLabel} · ${row.modelLabel}`
+})
+
+const requestText = computed(() => {
+  const raw = detail.value?.request_body || ''
+  if (!raw) return '（没有请求体）'
+  // 极端超长请求体（>64 MB）会被截断，JSON 解析失败时直接展示原始文本。
+  return prettyJSON(raw) || raw
+})
+
+const responseText = computed(() => {
+  const raw = detail.value?.response_body || ''
+  if (!raw) return '（上游没有返回响应体）'
+  if (showRawResponse.value) return raw
+  return formatResponseBody(raw)
+})
+
+function prettyJSON(raw) {
+  const text = String(raw || '').trim()
+  if (!text) return ''
+  try {
+    return JSON.stringify(JSON.parse(text), null, 2)
+  } catch {
+    return ''
+  }
+}
+
+// 流式响应把正文拆在很多 data: 帧里，尽量拼回用户看到的文本；
+// 解析不出来时退回原始报文，保证详情永远有内容可看。
+function extractSseText(raw) {
+  let out = ''
+  for (const line of raw.split(/\r?\n/)) {
+    if (!line.startsWith('data:')) continue
+    const payload = line.slice(5).trim()
+    if (!payload || payload === '[DONE]') continue
+    let obj
+    try {
+      obj = JSON.parse(payload)
+    } catch {
+      continue
+    }
+    if (typeof obj.delta?.text === 'string') out += obj.delta.text
+    if (typeof obj.delta === 'string') out += obj.delta
+    const choice = obj.choices?.[0]
+    if (typeof choice?.delta?.content === 'string') out += choice.delta.content
+    if (typeof choice?.message?.content === 'string') out += choice.message.content
+    if (typeof obj.response?.output_text === 'string') out += obj.response.output_text
+    if (obj.type === 'message' && Array.isArray(obj.content)) {
+      out += obj.content
+        .filter((b) => b?.type === 'text' && typeof b.text === 'string')
+        .map((b) => b.text)
+        .join('')
+    }
+  }
+  return out
+}
+
+function formatResponseBody(raw) {
+  const asJSON = prettyJSON(raw)
+  if (asJSON) return asJSON
+  const text = extractSseText(raw)
+  return text || raw
+}
+
+async function openDetail(row) {
+  detailRow.value = row
+  detailVisible.value = true
+  detail.value = null
+  detailError.value = ''
+  detailTab.value = 'request'
+  showRawResponse.value = false
+  if (!row?.id) {
+    detailError.value = '这条记录没有详情 id（旧版本数据），无法查看内容'
+    return
+  }
+  detailLoading.value = true
+  try {
+    detail.value = await fetchCallDetail(row.id)
+  } catch (e) {
+    detailError.value = e.message || '读取详情失败'
+  } finally {
+    detailLoading.value = false
+  }
+}
 
 async function load() {
   if (reloading) {
@@ -112,7 +214,6 @@ onUnmounted(() => {
           { label: '全部', value: '' },
           { label: '24 小时', value: '24h' },
           { label: '7 天', value: '7d' },
-          { label: '30 天', value: '30d' },
           { label: '按日', value: 'custom' },
         ]"
       />
@@ -146,9 +247,19 @@ onUnmounted(() => {
       <div v-else class="calls-scroll">
         <div class="calls-list-head" aria-hidden="true">
           <span>时间 / 状态 / 厂商 / 时段 / 协议 / 耗时 / 字节</span>
-          <span>模型 · 上游 · Token</span>
+          <span>模型 · 上游 · Token · 来源</span>
         </div>
-        <article v-for="(row, idx) in rows" :key="idx" class="call-row" :class="{ 'call-row--alt': idx % 2 === 1 }">
+        <article
+          v-for="(row, idx) in rows"
+          :key="row.id || idx"
+          class="call-row call-row--clickable"
+          :class="{ 'call-row--alt': idx % 2 === 1 }"
+          role="button"
+          tabindex="0"
+          title="点击查看请求与响应内容"
+          @click="openDetail(row)"
+          @keydown.enter="openDetail(row)"
+        >
           <p class="call-line call-line--meta">
             <time>{{ row.timeLabel }}</time>
             <span class="call-sep">·</span>
@@ -183,9 +294,58 @@ onUnmounted(() => {
                 <template v-if="row.cacheRate"> · 缓存率 {{ row.cacheRate }}</template>
               </span>
             </span>
+            <span class="call-sep">·</span>
+            <span class="call-label">来源</span>
+            <span class="call-val" :title="row.sourceTitle">{{ row.sourceLabel }}</span>
+            <span class="call-sep">·</span>
+            <span class="call-detail-hint">详情 ›</span>
           </p>
         </article>
       </div>
     </section>
+
+    <el-dialog
+      v-model="detailVisible"
+      class="call-detail-dialog"
+      :title="detailTitle"
+      width="min(960px, 94vw)"
+      align-center
+      destroy-on-close
+    >
+      <div v-loading="detailLoading" class="call-detail-body">
+        <p v-if="detailError" class="call-detail-empty">{{ detailError }}</p>
+        <el-tabs v-else-if="detail" v-model="detailTab" class="call-detail-tabs">
+          <el-tab-pane label="请求内容" name="request">
+            <div class="call-detail-pane">
+              <div class="call-detail-head">
+                <span class="call-detail-meta">{{ detailRow?.method }} {{ detailRow?.path }}</span>
+                <span v-if="detail.request_truncated" class="call-detail-warn">
+                  内容过长，已截断，仅显示部分内容
+                </span>
+              </div>
+              <pre class="call-detail-pre">{{ requestText }}</pre>
+            </div>
+          </el-tab-pane>
+          <el-tab-pane label="响应内容" name="response">
+            <div class="call-detail-pane">
+              <div class="call-detail-head">
+                <el-switch
+                  v-model="showRawResponse"
+                  size="small"
+                  inline-prompt
+                  active-text="原始"
+                  inactive-text="文本"
+                />
+                <span v-if="detail.response_truncated" class="call-detail-warn">
+                  内容过长，已截断
+                </span>
+              </div>
+              <pre class="call-detail-pre">{{ responseText }}</pre>
+            </div>
+          </el-tab-pane>
+        </el-tabs>
+        <p v-else class="call-detail-empty">正在读取详情…</p>
+      </div>
+    </el-dialog>
   </div>
 </template>

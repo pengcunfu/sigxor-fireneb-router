@@ -18,6 +18,8 @@ import (
 // 它由代理自己产生，是统计模块唯一的数据来源。
 // 不解析历史日志：日志是人读格式，字段会随文案改动而变化。
 type CallRecord struct {
+	// ID 是数据库自增主键，面板用它按需拉取请求 / 响应详情。
+	ID        int64     `json:"id"`
 	Timestamp time.Time `json:"ts"`
 	Provider  string    `json:"provider"`
 	Window    string    `json:"window"`
@@ -30,11 +32,35 @@ type CallRecord struct {
 	LatencyMS int64     `json:"latency_ms"`
 	Bytes     int64     `json:"bytes"`
 
+	// 审计字段：谁在什么时候、用什么凭证发起了这次调用。
+	// 均不包含请求体与密钥明文，客户端 IP 优先取 X-Forwarded-For。
+	ClientIP  string `json:"client_ip,omitempty"`
+	KeyID     string `json:"key_id,omitempty"`
+	KeyName   string `json:"key_name,omitempty"`
+	UserAgent string `json:"user_agent,omitempty"`
+	RequestID string `json:"request_id,omitempty"`
+
+	// 请求 / 响应详情只在写入时使用，不随列表接口返回，避免把大字段带进面板。
+	// 存储层会把它们压缩后放进 call_payloads 表。
+	RequestBody       string `json:"-"`
+	ResponseBody      string `json:"-"`
+	RequestTruncated  bool   `json:"-"`
+	ResponseTruncated bool   `json:"-"`
+
 	// token 用量来自上游返回的 usage 字段，取不到时为 0。
 	InputTokens      int64 `json:"input_tokens,omitempty"`
 	OutputTokens     int64 `json:"output_tokens,omitempty"`
 	CacheReadTokens  int64 `json:"cache_read_tokens,omitempty"`
 	CacheWriteTokens int64 `json:"cache_write_tokens,omitempty"`
+}
+
+// CallPayload 是一次调用的请求 / 响应详情。
+type CallPayload struct {
+	ID                int64  `json:"id"`
+	RequestBody       string `json:"request_body"`
+	ResponseBody      string `json:"response_body"`
+	RequestTruncated  bool   `json:"request_truncated"`
+	ResponseTruncated bool   `json:"response_truncated"`
 }
 
 // StatsRecorder 实时写入统计库（默认 SQLite），与 log_file 完全分离。
@@ -53,13 +79,36 @@ type StatsRecorder struct {
 	subs   map[chan struct{}]struct{}
 	closed bool
 
+	// retentionDays 是调用记录保留天数；<=0 表示不自动清理。
+	retentionDays int
+	// payloadRetentionDays 是请求 / 响应详情保留天数；<=0 表示不自动清理。
+	payloadRetentionDays int
+	// lastPruneDay / lastPayloadPruneDay 记录上次清理日期，跨天后在下次写入时再清理一次。
+	lastPruneDay        string
+	lastPayloadPruneDay string
+
 	// version 每写入一条记录加一，供上层做「按版本失效」的聚合缓存。
 	version atomic.Uint64
 }
 
+// StatsOption 用于给 NewStatsRecorder 注入可选策略。
+type StatsOption func(*StatsRecorder)
+
+// WithRetentionDays 设置调用记录保留天数；<=0 表示永久保留。
+// 启动时会立即清理一次过期数据，之后每天首次写入时再清理。
+func WithRetentionDays(days int) StatsOption {
+	return func(r *StatsRecorder) { r.retentionDays = days }
+}
+
+// WithPayloadRetentionDays 设置请求 / 响应详情的保留天数；<=0 表示永久保留。
+// 详情与调用统计分开清理，避免大字段长期占用数据库。
+func WithPayloadRetentionDays(days int) StatsOption {
+	return func(r *StatsRecorder) { r.payloadRetentionDays = days }
+}
+
 // NewStatsRecorder 打开统计存储。path 为空时返回 nil，表示不记录调用。
 // 配置仍为 *.jsonl 时会自动改用同名 .db，并一次性迁移旧 jsonl。
-func NewStatsRecorder(path string) (*StatsRecorder, error) {
+func NewStatsRecorder(path string, opts ...StatsOption) (*StatsRecorder, error) {
 	if strings.TrimSpace(path) == "" {
 		return nil, nil
 	}
@@ -67,7 +116,54 @@ func NewStatsRecorder(path string) (*StatsRecorder, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &StatsRecorder{path: path, store: st, subs: make(map[chan struct{}]struct{})}, nil
+	r := &StatsRecorder{path: path, store: st, subs: make(map[chan struct{}]struct{})}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(r)
+		}
+	}
+	r.prune(time.Now())
+	return r, nil
+}
+
+// prune 清理超过保留期的调用记录与请求 / 响应详情。
+// 两类数据分开判断，失败不影响正常写入，下次跨天时会再次尝试。
+func (r *StatsRecorder) prune(now time.Time) {
+	if r == nil {
+		return
+	}
+	day := now.In(time.Local).Format("2006-01-02")
+	r.mu.Lock()
+	pruneStats := r.retentionDays > 0 && r.lastPruneDay != day
+	prunePayloads := r.payloadRetentionDays > 0 && r.lastPayloadPruneDay != day
+	if pruneStats {
+		r.lastPruneDay = day
+	}
+	if prunePayloads {
+		r.lastPayloadPruneDay = day
+	}
+	r.mu.Unlock()
+	if !pruneStats && !prunePayloads {
+		return
+	}
+
+	r.storeMu.RLock()
+	st := r.store
+	if st != nil {
+		if pruneStats {
+			_, _ = st.Prune(retentionCutoff(now, r.retentionDays))
+		}
+		if prunePayloads {
+			_, _ = st.PrunePayloads(retentionCutoff(now, r.payloadRetentionDays))
+		}
+	}
+	r.storeMu.RUnlock()
+}
+
+// retentionCutoff 返回保留 N 天（含今天）的起始时刻。
+func retentionCutoff(now time.Time, days int) time.Time {
+	return time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.Local).
+		AddDate(0, 0, -(days - 1))
 }
 
 // Record 追加一条调用记录。nil 接收者表示关闭了记录，直接忽略。
@@ -82,6 +178,7 @@ func (r *StatsRecorder) Record(rec CallRecord) {
 		r.version.Add(1)
 	}
 	r.storeMu.RUnlock()
+	r.prune(time.Now())
 	if st != nil {
 		r.notify()
 	}

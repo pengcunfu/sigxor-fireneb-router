@@ -23,9 +23,10 @@ import (
 
 // AboutInfo 是「关于 / 版本」面板展示用的构建信息。
 type AboutInfo struct {
-	Name    string `json:"name"`
-	Version string `json:"version"`
-	Tagline string `json:"tagline"`
+	Name        string `json:"name"`
+	Version     string `json:"version"`
+	ReleaseDate string `json:"release_date,omitempty"`
+	Tagline     string `json:"tagline"`
 }
 
 // Prefix 是统计面板在代理上的挂载前缀。
@@ -360,6 +361,25 @@ func NewHandler(statsPath string, opts ...dashOption) (http.Handler, error) {
 		}
 		records := stats.FilterSince(o.records(), since)
 		writeJSON(w, http.StatusOK, stats.RecentCalls(records, queryInt(r, "limit", 100)))
+	})
+
+	// 单条调用的请求 / 响应详情。列表接口不带大字段，点开详情时才按 id 读取。
+	mux.HandleFunc("GET /dashboard/api/call", func(w http.ResponseWriter, r *http.Request) {
+		id, err := strconv.ParseInt(strings.TrimSpace(r.URL.Query().Get("id")), 10, 64)
+		if err != nil || id <= 0 {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "id 无效"})
+			return
+		}
+		payload, found, err := stats.ReadCallPayload(o.statsPath(), id)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "读取调用详情失败: " + err.Error()})
+			return
+		}
+		if !found {
+			writeJSON(w, http.StatusNotFound, map[string]any{"error": "该调用没有详情记录（可能是旧数据或已超过详情保留期）"})
+			return
+		}
+		writeJSON(w, http.StatusOK, payload)
 	})
 
 	mux.HandleFunc("GET /dashboard/", o.serveDashboard)

@@ -32,7 +32,7 @@ CONFIGURATION.md               # 配置字段说明
 ```bash
 cd frontend && npm install && npm run build && cd ..
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath \
-  -ldflags "-s -w -X main.version=$(git describe --tags --always) -X main.commit=$(git rev-parse --short HEAD)" \
+  -ldflags "-s -w -X main.version=$(cat VERSION 2>/dev/null || git describe --tags --abbrev=0) -X main.commit=$(git rev-parse --short HEAD) -X main.releaseDate=$(date +%Y-%m-%d)" \
   -o dist/web/fireneb-router-linux-amd64 .
 ```
 

@@ -13,6 +13,7 @@ import (
 
 	"ccproxy/internal/config"
 	"ccproxy/internal/logx"
+	"ccproxy/internal/stats"
 )
 
 func TestUpstreamPath(t *testing.T) {
@@ -342,12 +343,15 @@ func TestReadRequestModelRestoresBody(t *testing.T) {
 	req := httptest.NewRequest("POST", "/v1/messages", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 
-	got, err := readRequestModel(req)
+	got, captured, err := readRequestModel(req)
 	if err != nil {
 		t.Fatalf("readRequestModel: %v", err)
 	}
 	if got != "deepseek-flash" {
 		t.Errorf("model = %q, want deepseek-flash", got)
+	}
+	if string(captured) != body {
+		t.Errorf("captured body = %q, want %q", captured, body)
 	}
 	after, err := io.ReadAll(req.Body)
 	if err != nil {
@@ -460,4 +464,169 @@ func loadTestConfig(t *testing.T, s string) *config.Config {
 		t.Fatalf("LoadConfig: %v", err)
 	}
 	return cfg
+}
+
+// TestHelloProbeHandledLocally 验证 Claude Code 的 HEAD /api/hello 探活
+// 由代理本地应答：不转发上游、不写入调用统计，并留下审计日志。
+func TestHelloProbeHandledLocally(t *testing.T) {
+	var upstreamHits int
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		upstreamHits++
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer upstream.Close()
+
+	cfg := loadTestConfig(t, `{
+	  "default_provider": "p",
+	  "providers": {"p": {"protocols": {"chat": {"base_url": "`+upstream.URL+`"}}}}
+	}`)
+
+	statsPath := filepath.Join(t.TempDir(), "calls.db")
+	rec, err := stats.NewStatsRecorder(statsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rec.Close()
+
+	var logs strings.Builder
+	h := NewProxy(cfg, logx.NewWriterLogger(&logs), WithStats(rec))
+
+	req := httptest.NewRequest(http.MethodHead, "/api/hello", nil)
+	rr := httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+
+	if rr.Code != http.StatusOK {
+		t.Errorf("探活状态码 = %d, want 200", rr.Code)
+	}
+	if upstreamHits != 0 {
+		t.Errorf("探活被转发到上游 %d 次", upstreamHits)
+	}
+	records, err := stats.ReadCallRecords(statsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(records) != 0 {
+		t.Errorf("探活写入了 %d 条调用记录", len(records))
+	}
+	if logs.Len() != 0 {
+		t.Errorf("探活不应写入审计日志: %s", logs.String())
+	}
+}
+
+// TestAuditLogContainsClientAndResult 验证完成日志包含客户端来源与结果字段。
+func TestAuditLogContainsClientAndResult(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"usage":{"input_tokens":5,"output_tokens":2}}`))
+	}))
+	defer upstream.Close()
+
+	cfg := loadTestConfig(t, `{
+	  "default_provider": "p",
+	  "models": {"m": {"provider": "p", "model": "upstream-model"}},
+	  "providers": {"p": {"protocols": {"anthropic": {"base_url": "`+upstream.URL+`"}}}}
+	}`)
+
+	var logs strings.Builder
+	h := NewProxy(cfg, logx.NewWriterLogger(&logs))
+
+	req := httptest.NewRequest("POST", "/v1/messages", strings.NewReader(`{"model":"m"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Forwarded-For", "203.0.113.9, 10.0.0.1")
+	req.Header.Set("User-Agent", "claude-cli/9.9")
+	rr := httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("状态码 = %d, body=%s", rr.Code, rr.Body.String())
+	}
+
+	line := lastAuditLine(logs.String())
+	for _, want := range []string{
+		"审计", "client=203.0.113.9", "peer=192.0.2.1",
+		"proto=anthropic", "provider=p", "model=upstream-model",
+		"status=200", "tokens=5/2", `ua="claude-cli/9.9"`,
+	} {
+		if !strings.Contains(line, want) {
+			t.Errorf("审计日志缺少 %q: %s", want, line)
+		}
+	}
+}
+
+// TestProxyCapturesPayload 验证请求与响应内容会随调用记录写入统计库，
+// 面板详情接口可以按 id 读回。
+func TestProxyCapturesPayload(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"你好，世界"}}]}`))
+	}))
+	defer upstream.Close()
+
+	cfg := loadTestConfig(t, `{
+	  "default_provider": "p",
+	  "providers": {"p": {"protocols": {"chat": {"base_url": "`+upstream.URL+`"}}}}
+	}`)
+
+	statsPath := filepath.Join(t.TempDir(), "calls.db")
+	rec, err := stats.NewStatsRecorder(statsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rec.Close()
+
+	var logs strings.Builder
+	h := NewProxy(cfg, logx.NewWriterLogger(&logs), WithStats(rec))
+
+	reqBody := `{"model":"x","messages":[{"role":"user","content":"hi"}]}`
+	req := httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(reqBody))
+	req.Header.Set("Content-Type", "application/json")
+	rr := httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("状态码 = %d, body=%s", rr.Code, rr.Body.String())
+	}
+
+	records, err := stats.ReadCallRecords(statsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(records) != 1 || records[0].ID == 0 {
+		t.Fatalf("调用记录或 id 不对: %+v", records)
+	}
+	payload, found, err := stats.ReadCallPayload(statsPath, records[0].ID)
+	if err != nil || !found {
+		t.Fatalf("读取详情失败: found=%v err=%v", found, err)
+	}
+	if !strings.Contains(payload.RequestBody, `"content":"hi"`) {
+		t.Errorf("请求内容不完整: %q", payload.RequestBody)
+	}
+	if !strings.Contains(payload.ResponseBody, "你好，世界") {
+		t.Errorf("响应内容不完整: %q", payload.ResponseBody)
+	}
+}
+
+// TestTruncatePayloadKeepsTail 验证极端超长请求体保留开头与结尾，
+// 不丢最新一轮消息。
+func TestTruncatePayloadKeepsTail(t *testing.T) {
+	body := strings.Repeat("A", 2048) + "TAIL-MARKER"
+	got, truncated := truncatePayloadTo([]byte(body), 1024)
+	if !truncated {
+		t.Fatal("超长请求体应标记为已截断")
+	}
+	if !strings.HasPrefix(got, "A") || !strings.HasSuffix(got, "TAIL-MARKER") {
+		t.Errorf("截断后应同时保留开头和结尾: head=%q tail=%q", got[:8], got[len(got)-12:])
+	}
+	if _, truncated := truncatePayloadTo([]byte("short"), 1024); truncated {
+		t.Error("短请求体不应标记为已截断")
+	}
+}
+
+// lastAuditLine 返回最后一条审计日志，方便断言。
+func lastAuditLine(s string) string {
+	var last string
+	for line := range strings.SplitSeq(strings.TrimSpace(s), "\n") {
+		if strings.Contains(line, "审计") {
+			last = line
+		}
+	}
+	return last
 }

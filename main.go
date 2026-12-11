@@ -23,7 +23,7 @@ func main() {
 	os.Exit(cli.Run(os.Args[1:], cli.Options{
 		Assets:     assets,
 		Version:    versionString(),
-		About:      appinfo.About(versionString()),
+		About:      appinfo.About(versionString(), releaseDateString()),
 		RunDesktop: runDesktop,
 	}))
 }

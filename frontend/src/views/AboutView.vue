@@ -36,6 +36,8 @@ onMounted(load)
       <div class="about-version-row">
         <span class="label">版本</span>
         <code class="version">{{ version }}</code>
+        <span class="label">发布日期</span>
+        <code class="version">{{ info?.release_date || '—' }}</code>
       </div>
     </section>
   </div>

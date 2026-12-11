@@ -189,6 +189,12 @@ export function fetchCalls(params = {}) {
   return request('/calls' + (qs ? `?${qs}` : '')).then((data) => (Array.isArray(data) ? data : []))
 }
 
+/** 按记录 id 拉取请求 / 响应详情；详情超过保留期时接口返回 404。 */
+export function fetchCallDetail(id) {
+  const q = new URLSearchParams({ id: String(id) })
+  return request('/call?' + q.toString())
+}
+
 export function fetchModels() {
   return request('/models')
 }

@@ -61,10 +61,12 @@ func cmdServe(cfgPath string, opts Options, args []string) error {
 		return fmt.Errorf("%s 已在运行 (PID %d)", brand.Name, info.PID)
 	}
 
-	lg := logx.NewLogger(cfg.LogFile)
+	lg := logx.NewLoggerWithRetention(cfg.LogFile, cfg.RetentionDays())
 	defer lg.Close()
 
-	rec, err := stats.NewStatsRecorder(cfg.StatsFile)
+	rec, err := stats.NewStatsRecorder(cfg.StatsFile,
+		stats.WithRetentionDays(cfg.CallRecordRetentionDays()),
+		stats.WithPayloadRetentionDays(cfg.CallPayloadRetentionDays()))
 	if err != nil {
 		lg.Printf("警告: 打开调用记录文件失败: %v", err)
 	}
@@ -122,6 +124,9 @@ func cmdServe(cfgPath string, opts Options, args []string) error {
 
 	lg.Printf("%s %s 启动 | 监听 %s | 配置 %s", brand.Name, opts.Version, listen, cfgPath)
 	lg.Printf("面板 http://%s%s | 调用记录 %s", listen, web.Prefix, cfg.StatsFile)
+	lg.Printf("运行日志 %s | 保留 %s | 调用记录保留 %s | 调用详情保留 %s",
+		cfg.LogFile, retentionLabel(cfg.RetentionDays()), retentionLabel(cfg.CallRecordRetentionDays()),
+		retentionLabel(cfg.CallPayloadRetentionDays()))
 	if adminToken != "" {
 		lg.Printf("管理令牌已启用：面板数据接口需要登录")
 	} else if !isLoopbackAddr(listen) {
@@ -155,6 +160,14 @@ func cmdServe(cfgPath string, opts Options, args []string) error {
 		return err
 	}
 	return nil
+}
+
+// retentionLabel 把保留天数转成日志里的可读文案。
+func retentionLabel(days int) string {
+	if days <= 0 {
+		return "永久"
+	}
+	return fmt.Sprintf("%d 天", days)
 }
 
 // isLoopbackAddr 判断监听地址是否只绑定本机。

@@ -2,10 +2,19 @@ package proxy
 
 import (
 	"bufio"
+	"bytes"
+	"compress/gzip"
 	"errors"
+	"io"
 	"net"
 	"net/http"
+	"strings"
 )
+
+// payloadCaptureLimit 是单次调用请求 / 响应内容的安全上限。
+// 正常请求与响应完整保存；只有超过 64 MB 的异常报文才会截断并标记，
+// 防止超大响应把进程内存或面板接口撑爆。
+const payloadCaptureLimit = 64 << 20 // 64 MB
 
 // statusWriter 包装 http.ResponseWriter，记录状态码与写给客户端的字节数。
 //
@@ -25,6 +34,10 @@ type statusWriter struct {
 	// contentType / contentEncoding 在写响应头时记下来，用于解析用量。
 	contentType     string
 	contentEncoding string
+
+	// capture 保存响应内容，供面板「调用详情」查看；超出上限后截断。
+	capture          bytes.Buffer
+	captureTruncated bool
 }
 
 // newStatusWriter 包装一个 http.ResponseWriter。
@@ -55,9 +68,55 @@ func (w *statusWriter) Write(b []byte) (int, error) {
 		w.usage.begin(w.contentType, w.contentEncoding)
 	}
 	w.usage.feed(b)
+	w.captureChunk(b)
 	n, err := w.ResponseWriter.Write(b)
 	w.bytes += int64(n)
 	return n, err
+}
+
+// captureChunk 把响应体追加到详情缓冲区，超过上限后只保留前面部分。
+func (w *statusWriter) captureChunk(b []byte) {
+	if len(b) == 0 {
+		return
+	}
+	remaining := payloadCaptureLimit - w.capture.Len()
+	if remaining <= 0 {
+		w.captureTruncated = true
+		return
+	}
+	if len(b) > remaining {
+		_, _ = w.capture.Write(b[:remaining])
+		w.captureTruncated = true
+		return
+	}
+	_, _ = w.capture.Write(b)
+}
+
+// CapturedBody 返回响应内容与是否截断。
+// 上游用 gzip 压缩时先解压再返回，保证面板里能看到明文。
+func (w *statusWriter) CapturedBody() (string, bool) {
+	data := w.capture.Bytes()
+	truncated := w.captureTruncated
+	if len(data) == 0 {
+		return "", truncated
+	}
+	if strings.Contains(strings.ToLower(w.contentEncoding), "gzip") {
+		zr, err := gzip.NewReader(bytes.NewReader(data))
+		if err != nil {
+			return "", true
+		}
+		out, readErr := io.ReadAll(io.LimitReader(zr, payloadCaptureLimit+1))
+		_ = zr.Close()
+		if readErr != nil && len(out) == 0 {
+			return "", true
+		}
+		if len(out) > payloadCaptureLimit {
+			out = out[:payloadCaptureLimit]
+			truncated = true
+		}
+		data = out
+	}
+	return string(data), truncated
 }
 
 // Flush 透传给底层 writer，保证 SSE 流式响应不被缓冲。

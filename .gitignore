@@ -39,6 +39,11 @@ logs/
 *.pid
 # 调用记录：ccproxy-calls.jsonl 及其轮转备份
 *.jsonl
+# 调用统计 SQLite 库（运行时生成）：fireneb-router-stats.db 及 WAL/SHM 伴生文件
+*.db
+*.db-shm
+*.db-wal
+*.db-journal
 
 # ===== Go 工具链 =====
 /go.work

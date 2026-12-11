@@ -101,6 +101,9 @@ dist\FirenebRouter.exe gen-config
 | `default_provider` | string | **是** | 无 | 未命中任何时段时使用的 provider，必须存在于 `providers` |
 | `default_model` | string | 否 | 空 | 全局默认模型：客户端没指定可识别模型时直连它，留空则按时段路由 |
 | `require_key` | bool | 否 | `true` | 是否强制校验访问凭证。省略视为开启；设为 `false` 后即使已创建凭证也直接放行，写入后立即生效 |
+| `log_retention_days` | int | 否 | `7` | **运行日志文件**的保留天数（含当天）；`-1` 表示永久保留。启动时与跨天自动清理 |
+| `stats_retention_days` | int | 否 | `0` | **调用记录（SQLite）**的保留天数；`0` 或 `-1` 表示永久保留。与运行日志分开配置 |
+| `payload_retention_days` | int | 否 | `7` | **请求 / 响应内容**的保留天数；`-1` 表示永久保留。只清理详情，不影响调用记录与 Token 统计 |
 | `auto_model` | string | 否 | `auto` | 除内置 `auto` 外的自动路由别名 |
 | `models` | object | 否 | 空 | 客户端模型名到 provider 的直连映射 |
 | `providers` | object | **是** | 无 | 至少一个 provider |
@@ -465,11 +468,27 @@ logs/fireneb-router.log  →  logs/fireneb-router.2026-12-02.log
 - 前台 `run`：同时输出到控制台和文件；
 - 后台 `start` / 开机自启 / 托盘：只写文件；
 - 跨天自动切换到新文件；
+- 默认只保留 **7 天**（今天 + 前 6 天），启动时与每次跨天自动清理过期文件；`log_retention_days` 可改，`-1` 表示永久保留；
 - 日志内容包含启动信息、每个请求命中的 provider/时段/协议/上游路径、以及转发错误。
+
+每个进入代理的请求还会写一行可审计的完成日志，字段稳定为 `key=value`，便于检索和接入日志系统：
+
+```text
+2026-12-11 16:49:05 审计 id=7f3a9c21 client=127.0.0.1 key_id=key_xxx key_name="本机接入（自动创建）" method=POST path=/v1/messages proto=anthropic provider=dzapi window=默认模型 model=deepseek-flash upstream=https://dzapi.com/v1/messages status=200 latency=1832ms bytes=2048 tokens=1523/218 cache=0/0 ua="claude-cli/1.0.0"
+```
+
+- `client` 优先取 `X-Forwarded-For` / `X-Real-IP`，直连时与 `peer` 相同；反向代理后面会同时记录 `peer`；
+- `key_id` / `key_name` 是命中的访问凭证，不记录 Token 明文；
+- `tokens` 是输入/输出，`cache` 是缓存读/写；`reason` 只在凭证校验失败时出现；
+- 请求体、响应体与密钥都不写入日志。
 
 ### 8.2 调用统计
 
 `stats_file` 默认是 **SQLite** 数据库（`fireneb-router-stats.db`，WAL 模式）。配置若仍写成 `*.jsonl`，会自动改用同名 `.db`，并在首次打开时把旧 JSONL 一次性迁移进去（仅当新库为空时迁移）。
+
+调用记录默认**永久保留**，与运行日志分开配置：`stats_retention_days` 为 `0` 或 `-1` 时永久保留，正整数时只保留最近 N 天（启动时清理一次，之后每天首次写入时再清理）。统计与 Token 用量全部来自这个数据库，不解析运行日志。
+
+请求与响应内容压缩存放在 `call_payloads` 表，通过 `payload_retention_days` 单独控制（默认 7 天，`-1` 永久）。面板「最近调用」点开单条可查看完整内容；正常请求 / 响应不截断，只有超过 64 MB 的异常报文才会截断并标记。清理详情不会删除调用记录，也不影响 Token 统计。
 
 每条转发记录包含：
 
@@ -485,6 +504,10 @@ logs/fireneb-router.log  →  logs/fireneb-router.2026-12-02.log
 | `status` | 上游状态码；转发失败记 502；2xx/3xx 计为成功 |
 | `latency_ms` | 从收到请求到响应写完的耗时 |
 | `bytes` | 写给客户端的响应体字节数 |
+| `client_ip` | 客户端 IP；优先取 `X-Forwarded-For` / `X-Real-IP` |
+| `key_id` / `key_name` | 命中的访问凭证 ID 与名称；未启用凭证时为空 |
+| `user_agent` | 客户端 User-Agent（截断到 160 字符） |
+| `request_id` | 本次请求的审计 ID，与运行日志里的 `id=` 对应 |
 | `input_tokens` / `output_tokens` | 上游 `usage` 返回的 token 数；`input_tokens` 为**未命中缓存**的输入 |
 | `cache_read_tokens` | Anthropic `cache_read_input_tokens` / OpenAI `cached_tokens` |
 | `cache_write_tokens` | Anthropic `cache_creation_input_tokens` |

@@ -1,15 +1,25 @@
 # 更新日志
 
-版本号遵循语义化版本（SemVer），发布由 git tag `vX.Y.Z` 触发，流程见 README 的「版本与发布」。
+版本号遵循语义化版本（SemVer），写在项目根目录的 `VERSION` 文件里，每次发版前更新。
 
 ## [未发布]
 
+## [v0.2.1] - 2026-12-11
+
+### 界面
+
+- **版本号位置调整**：从顶栏右上角移回左侧栏底部，显示在「关于」按钮前面
+
+## [v0.2.0] - 2026-12-11
+
 ### 杂项
 
+- **版本号来源改为 `VERSION` 文件**：构建时读取项目根目录的 `VERSION`，每次更新发版前同步修改；不再依赖 git tag，也不再拼接提交数、哈希与 `-dirty` 后缀
 - **目录结构规范化**：CLI 参数解析、命令分发与子命令（serve / stats / config / web / gen-config）抽到 `internal/cli`，面板「关于」信息抽到 `internal/appinfo`，Windows 窗口前置与开发者工具抽到 `internal/winfocus`；根目录只保留 Wails 入口（`main.go` / `app.go`）与版本文件。桌面模式通过 `cli.Options.RunDesktop` 回调注入，避免 `main` 与 `cli` 互相依赖
 
 ### 修复
 
+- **Claude Code 探活被当成模型调用**：`HEAD /api/hello` 是客户端连接预热，旧版会按默认模型路由转发到上游（例如 dzapi），返回 404 并污染调用统计。现在由代理本地返回 200，不转发、不记录
 - **Token 统计重复计数**：Anthropic 流式响应的 `message_start` 报的是「含缓存的总输入」，`message_delta` 才是扣掉缓存后的终值。旧逻辑逐字段取最大值，把缓存算了两遍（实测一条带缓存的请求 8048 被记成 18646）。现在按字段合并，以终值为准
 - **OpenAI 口径的缓存重复**：`prompt_tokens` / `input_tokens` 本身包含缓存命中，解析时会先扣掉缓存再落库，统计口径与 Anthropic 对齐
 - 识别更多缓存字段：`input_tokens_details.cached_tokens`、`cache_creation` 明细、中转平铺的 `claude_cache_creation_*_tokens`
@@ -18,6 +28,12 @@
 
 ### 功能
 
+- **关于页显示发布日期**：构建时注入 `main.releaseDate`（默认构建当天，可用 `RELEASE_DATE` 指定），面板「关于」同时显示版本与发布日期
+- **调用详情**：「最近调用」每条记录可点开，请求 / 响应分 Tab 查看完整内容；流式响应自动尝试拼回正文文本，也可切换原始报文。内容压缩存入 `call_payloads` 表，正常请求 / 响应不截断（仅超过 64 MB 的异常报文会截断），`payload_retention_days` 单独控制详情保留期（默认 7 天，`-1` 永久），清理详情不影响调用记录与 Token 统计
+- **侧边栏底部与版本号调整**：底部「菜单」弹层改为「关于 / 退出」两个并排铺开的按钮；版本号从侧边栏移到底栏右上角显示
+- **可审计日志**：每个进入代理的请求写一行稳定的 `key=value` 完成日志，包含审计 ID、客户端 IP（支持 `X-Forwarded-For`）、命中的访问凭证、provider / 时段 / 协议 / 实际模型 / 上游 URL、状态码、耗时、字节数与 token 用量；请求体、响应体和密钥不落日志
+- **调用记录补充审计字段**：SQLite 新增 `client_ip`、`key_id`、`key_name`、`user_agent`、`request_id`，旧库自动 `ALTER TABLE` 升级；面板「调用记录」显示来源 IP 与凭证
+- **日志保留 7 天**：新增 `log_retention_days`（默认 7，`-1` 永久），只清理按日运行日志文件；调用记录另由 `stats_retention_days` 控制，默认 `0` 永久保留，避免统计历史被日志策略误删
 - **Web 版部署**：新增 `serve` 子命令，以纯 HTTP 服务运行代理与面板，不启动 Wails 窗口与托盘，可部署到 Linux 服务器；前端产物通过 `go:embed` 打进二进制，浏览器访问 `/dashboard/` 即为完整面板，桌面版与 Web 版共用同一份前端
 - **管理令牌**：`serve --admin-token`（或环境变量 `FIRENEB_ROUTER_ADMIN_TOKEN`）启用后，面板数据接口要求登录，校验通过后远程可改配置、切模型、管理凭证；未设置时保持原有本机限制。前端新增登录页，令牌保存在浏览器本地
 - **面板资源相对路径**：Vite `base` 改为 `./`，同一份前端产物可同时从 `/`（桌面）与 `/dashboard/`（Web）加载

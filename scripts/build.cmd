@@ -4,10 +4,13 @@ setlocal
 cd /d "%~dp0.."
 
 set "VERSION=%~1"
-if not defined VERSION for /f "delims=" %%v in ('git describe --tags --always --dirty 2^>nul') do set "VERSION=%%v"
+if not defined VERSION if exist VERSION set /p VERSION=<VERSION
+if not defined VERSION for /f "delims=" %%v in ('git describe --tags --abbrev=0 2^>nul') do set "VERSION=%%v"
 if not defined VERSION set "VERSION=dev"
 set "COMMIT="
 for /f "delims=" %%c in ('git rev-parse --short HEAD 2^>nul') do set "COMMIT=%%c"
+set "RELEASE_DATE="
+if not defined RELEASE_DATE for /f "delims=" %%d in ('powershell -NoProfile -Command "Get-Date -Format yyyy-MM-dd"') do set "RELEASE_DATE=%%d"
 
 echo [1/3] wails build -^> build\bin\FirenebRouter.exe (version %VERSION%)
 where wails >nul 2>&1
@@ -18,7 +21,7 @@ if errorlevel 1 (
 
 if exist dist rmdir /s /q dist
 mkdir dist
-wails build -devtools -trimpath -ldflags "-X main.version=%VERSION% -X main.commit=%COMMIT%" -o FirenebRouter.exe
+wails build -devtools -trimpath -ldflags "-X main.version=%VERSION% -X main.commit=%COMMIT% -X main.releaseDate=%RELEASE_DATE%" -o FirenebRouter.exe
 if errorlevel 1 (
   echo wails build failed, fallback to vite + go build
   goto :gobuild
@@ -39,7 +42,7 @@ call npm run build || exit /b 1
 popd
 if exist dist rmdir /s /q dist
 mkdir dist
-go build -trimpath -tags devtools -ldflags "-H windowsgui -X main.version=%VERSION% -X main.commit=%COMMIT%" -o dist\FirenebRouter.exe .
+go build -trimpath -tags devtools -ldflags "-H windowsgui -X main.version=%VERSION% -X main.commit=%COMMIT% -X main.releaseDate=%RELEASE_DATE%" -o dist\FirenebRouter.exe .
 if errorlevel 1 (
   echo build failed
   exit /b 1

@@ -12,7 +12,12 @@ import (
 type store interface {
 	Record(rec CallRecord) error
 	Read(since time.Time) ([]CallRecord, error)
+	ReadPayload(callID int64) (CallPayload, bool, error)
 	Clear() error
+	// Prune 删除早于 cutoff 的记录，返回删除条数。
+	Prune(cutoff time.Time) (int64, error)
+	// PrunePayloads 删除早于 cutoff 的请求 / 响应详情，返回删除条数。
+	PrunePayloads(cutoff time.Time) (int64, error)
 	Close() error
 }
 
@@ -72,6 +77,18 @@ func ReadCallRecordsAfterID(path string, afterID int64) ([]CallRecord, int64, er
 	}
 	defer st.Close()
 	return st.ReadAfterID(afterID)
+}
+
+// ReadCallPayload 读取一条调用记录的请求 / 响应详情。
+// found 为 false 表示该记录没有详情（旧数据或已过详情保留期）。
+func ReadCallPayload(path string, callID int64) (CallPayload, bool, error) {
+	dbPath, _ := resolveStorePaths(path)
+	st, err := openSQLiteReadOnly(dbPath)
+	if err != nil {
+		return CallPayload{}, false, err
+	}
+	defer st.Close()
+	return st.ReadPayload(callID)
 }
 
 // StoreSignature 返回统计库文件的轻量签名（大小 + 修改时间）。

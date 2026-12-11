@@ -41,8 +41,9 @@ ifeq ($(OS),Windows_NT)
   endif
 endif
 
-VERSION ?= $(shell git describe --tags --always --dirty)
+VERSION ?= $(shell cat VERSION 2>/dev/null || git describe --tags --abbrev=0 2>/dev/null || echo dev)
 COMMIT  ?= $(shell git rev-parse --short HEAD)
+RELEASE_DATE ?= $(shell date +%Y-%m-%d)
 
 .PHONY: help run build dist web clean sync-frontend upgrade
 
@@ -58,7 +59,7 @@ help:
 	@echo "  make clean           remove $(DIST_DIR)/ and build/bin/"
 	@echo ""
 	@echo "  upgrade targets: $(UPGRADE_EXE)"
-	@echo "  variables: VERSION=$(VERSION) COMMIT=$(COMMIT)"
+	@echo "  variables: VERSION=$(VERSION) COMMIT=$(COMMIT) RELEASE_DATE=$(RELEASE_DATE)"
 
 run:
 	@command -v wails >/dev/null 2>&1 || { echo "[error] wails not found"; exit 1; }; \
@@ -72,12 +73,13 @@ sync-frontend:
 build:
 	@ver="$(VERSION)"; [ -n "$$ver" ] || ver=dev; \
 	commit="$(COMMIT)"; \
+	release="$(RELEASE_DATE)"; \
 	ext=$$([ "$(OS)" = "Windows_NT" ] && echo .exe); \
 	rm -rf $(DIST_DIR) && mkdir -p $(DIST_DIR) || exit 1; \
 	if command -v wails >/dev/null 2>&1; then \
-	  echo "[build] wails -> $(DIST_DIR)/$(BINARY)$$ext ($$ver)"; \
+	  echo "[build] wails -> $(DIST_DIR)/$(BINARY)$$ext ($$ver, $$release)"; \
 	  wails build -devtools -trimpath \
-	    -ldflags "-X main.version=$$ver -X main.commit=$$commit" \
+	    -ldflags "-X main.version=$$ver -X main.commit=$$commit -X main.releaseDate=$$release" \
 	    -o $(BINARY)$$ext || exit 1; \
 	  if [ -f build/bin/$(BINARY)$$ext ]; then cp build/bin/$(BINARY)$$ext $(DIST_DIR)/; \
 	  elif [ -f build/bin/$(BINARY) ]; then cp build/bin/$(BINARY) $(DIST_DIR)/$(BINARY)$$ext; \
@@ -85,7 +87,7 @@ build:
 	else \
 	  echo "[build] vite frontend"; \
 	  (cd frontend && npm install && npm run build) || exit 1; \
-	  ldflags="-X main.version=$$ver -X main.commit=$$commit"; \
+	  ldflags="-X main.version=$$ver -X main.commit=$$commit -X main.releaseDate=$$release"; \
 	  [ "$(OS)" = "Windows_NT" ] && ldflags="$$ldflags -H windowsgui"; \
 	  echo "[build] go -> $(DIST_DIR)/$(BINARY)$$ext ($$ver)"; \
 	  go build -trimpath -tags devtools -ldflags "$$ldflags" -o $(DIST_DIR)/$(BINARY)$$ext $(PKG) || exit 1; \
@@ -104,7 +106,7 @@ dist:
 	@rm -rf $(DIST_DIR) && mkdir -p $(DIST_DIR)
 	@for p in $(PLATFORMS); do \
 	  os=$${p%/*}; arch=$${p#*/}; ext=; \
-	  ldflags="-s -w -X main.version=$(VERSION) -X main.commit=$(COMMIT)"; \
+	  ldflags="-s -w -X main.version=$(VERSION) -X main.commit=$(COMMIT) -X main.releaseDate=$(RELEASE_DATE)"; \
 	  [ "$$os" = windows ] && ext=.exe && ldflags="$$ldflags -H windowsgui"; \
 	  echo "[build] $(DIST_DIR)/$(BINARY)-$$os-$$arch$$ext"; \
 	  CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build -trimpath \
@@ -126,7 +128,7 @@ web:
 	@rm -rf $(DIST_DIR)/web && mkdir -p $(DIST_DIR)/web
 	@echo "[build] $(DIST_DIR)/web/fireneb-router-linux-amd64"
 	@CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath \
-	  -ldflags "-s -w -X main.version=$(VERSION) -X main.commit=$(COMMIT)" \
+	  -ldflags "-s -w -X main.version=$(VERSION) -X main.commit=$(COMMIT) -X main.releaseDate=$(RELEASE_DATE)" \
 	  -o $(DIST_DIR)/web/fireneb-router-linux-amd64 . || exit 1
 	@cp deploy/fireneb-router.service $(DIST_DIR)/web/ 2>/dev/null || true
 	@cp docs/WEB_DEPLOY.md docs/CONFIGURATION.md $(DIST_DIR)/web/ 2>/dev/null || true

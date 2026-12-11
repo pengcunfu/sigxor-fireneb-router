@@ -152,108 +152,55 @@ body,
 .aside-footer {
   flex-shrink: 0;
   margin-top: auto;
-  padding: 8px 10px 4px;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 6px;
+  padding: 8px 8px 4px;
   min-width: 0;
 }
 
-.aside-menu-wrap {
-  position: relative;
+.aside-actions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
 }
 
-.aside-menu-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+.aside-version {
+  color: var(--fn-muted);
+  font-size: 12px;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.aside-action-btn {
+  flex: 0 0 auto;
   margin: 0;
-  padding: 4px 8px;
+  padding: 2px 0;
   border: none;
-  border-radius: 6px;
   background: none;
   font: inherit;
   font-size: 12px;
-  line-height: 1.3;
+  line-height: 1.4;
   color: var(--fn-text-2);
-  cursor: pointer;
-}
-
-.aside-menu-btn:hover,
-.aside-menu-btn.active {
-  color: var(--fn-s1);
-  background: var(--fn-surface-2);
-}
-
-.aside-menu-arrow {
-  font-size: 10px;
-  color: var(--fn-muted);
-}
-
-.aside-menu-mask {
-  position: fixed;
-  inset: 0;
-  z-index: 50;
-}
-
-.aside-menu-pop {
-  position: absolute;
-  bottom: calc(100% + 6px);
-  left: 0;
-  z-index: 51;
-  min-width: 132px;
-  margin: 0;
-  padding: 4px;
-  list-style: none;
-  background: var(--fn-surface);
-  border: 1px solid var(--fn-border);
-  border-radius: 8px;
-  box-shadow: 0 8px 24px rgba(31, 35, 41, 0.16);
-}
-
-.aside-menu-pop li {
-  padding: 7px 10px;
-  border-radius: 5px;
-  font-size: 13px;
-  line-height: 1.3;
-  color: var(--fn-text-2);
+  text-align: left;
   white-space: nowrap;
   cursor: pointer;
 }
 
-.aside-menu-pop li:hover {
-  background: var(--fn-surface-2);
-  color: var(--fn-text);
+.aside-action-btn:hover {
+  color: var(--fn-s1);
 }
 
-.aside-menu-pop li.active {
+.aside-action-btn.active {
   color: var(--fn-s1);
   font-weight: 600;
 }
 
-.aside-menu-pop li.danger {
+.aside-action-btn.danger {
   color: #d4380d;
 }
 
-.aside-menu-pop li.danger:hover {
-  background: #fff1f0;
+.aside-action-btn.danger:hover {
   color: #d4380d;
-}
-
-.aside-version {
-  margin: 0;
-  padding: 0;
-  font-size: 12px;
-  line-height: 1.3;
-  color: var(--fn-muted);
-  font-variant-numeric: tabular-nums;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-width: 0;
-  max-width: 100%;
-  text-align: left;
 }
 
 .about-page {
@@ -750,6 +697,127 @@ body,
   margin: 0 4px;
   color: var(--fn-muted);
   user-select: none;
+}
+
+.call-row--clickable {
+  cursor: pointer;
+}
+
+.call-row--clickable:focus-visible {
+  outline: 2px solid var(--fn-s1);
+  outline-offset: -2px;
+}
+
+.call-detail-hint {
+  color: var(--fn-s1);
+  font-size: 11px;
+}
+
+/* 调用详情：固定高度、垂直居中，请求 / 响应用 Tab 分开 */
+.call-detail-dialog {
+  display: flex;
+  flex-direction: column;
+  height: min(760px, 86vh);
+  margin: 0 auto;
+}
+
+.call-detail-dialog .el-dialog__header {
+  flex-shrink: 0;
+}
+
+.call-detail-dialog .el-dialog__body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding-top: 4px;
+}
+
+.call-detail-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.call-detail-tabs {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.call-detail-tabs .el-tabs__header {
+  flex-shrink: 0;
+  margin-bottom: 8px;
+}
+
+.call-detail-tabs .el-tabs__content {
+  flex: 1;
+  min-height: 0;
+}
+
+.call-detail-tabs .el-tab-pane {
+  height: 100%;
+  min-height: 0;
+}
+
+.call-detail-pane {
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.call-detail-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+  margin-bottom: 6px;
+}
+
+.call-detail-meta {
+  min-width: 0;
+  color: var(--fn-muted);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.call-detail-warn {
+  color: var(--fn-warning);
+  font-size: 12px;
+}
+
+.call-detail-pre {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 10px 12px;
+  overflow: auto;
+  background: var(--fn-surface-2);
+  border: 1px solid var(--fn-border);
+  border-radius: 6px;
+  font: 12px/1.55 ui-monospace, Consolas, monospace;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  color: var(--fn-text);
+}
+
+.call-detail-empty {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  padding: 24px;
+  text-align: center;
+  color: var(--fn-muted);
+  font-size: 13px;
 }
 
 .call-status {

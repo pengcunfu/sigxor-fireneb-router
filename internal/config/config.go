@@ -32,6 +32,11 @@ const (
 
 	// DefaultStatsFileName 是调用记录文件的默认名，与配置文件同目录。
 	DefaultStatsFileName = brand.DefaultStatsFile
+
+	// DefaultLogRetentionDays 是运行日志与调用记录的默认保留天数。
+	DefaultLogRetentionDays = 7
+	// KeepForever 表示日志与调用记录不自动清理。
+	KeepForever = -1
 )
 
 // Endpoint 是某个 Provider 在一种客户端协议下的上游端点。
@@ -129,6 +134,15 @@ type Config struct {
 	Models    map[string]*ModelRoute `json:"models,omitempty"`
 	Providers map[string]*Provider   `json:"providers"`
 	Windows   []Window               `json:"windows"`
+	// LogRetentionDays 是运行日志文件的保留天数。
+	// 省略或为 0 时使用默认值 7；-1 表示永久保留。
+	LogRetentionDays int `json:"log_retention_days,omitempty"`
+	// StatsRetentionDays 是调用记录（SQLite）的保留天数。
+	// 省略、0 或 -1 表示永久保留；正整数表示只保留最近 N 天。
+	StatsRetentionDays int `json:"stats_retention_days,omitempty"`
+	// PayloadRetentionDays 是调用详情（请求 / 响应内容）的保留天数。
+	// 省略或为 0 时默认 7 天；-1 表示永久保留。
+	PayloadRetentionDays int `json:"payload_retention_days,omitempty"`
 }
 
 // RequireKeyEnabled 返回是否强制校验访问凭证。
@@ -142,6 +156,36 @@ func (c *Config) RequireKeyEnabled() bool {
 	return *c.RequireKey
 }
 
+// RetentionDays 返回运行日志文件的保留天数。
+// 未配置时为默认的 7 天；-1 表示永久保留。
+func (c *Config) RetentionDays() int {
+	if c == nil || c.LogRetentionDays == 0 {
+		return DefaultLogRetentionDays
+	}
+	return c.LogRetentionDays
+}
+
+// CallRecordRetentionDays 返回调用记录的保留天数。
+// 未配置、0 或 -1 都表示永久保留，避免统计历史被运行日志的保留策略误删。
+func (c *Config) CallRecordRetentionDays() int {
+	if c == nil || c.StatsRetentionDays <= 0 {
+		return 0
+	}
+	return c.StatsRetentionDays
+}
+
+// CallPayloadRetentionDays 返回调用详情（请求 / 响应内容）的保留天数。
+// 未配置时为默认的 7 天；-1 表示永久保留。
+func (c *Config) CallPayloadRetentionDays() int {
+	if c == nil || c.PayloadRetentionDays == 0 {
+		return DefaultLogRetentionDays
+	}
+	if c.PayloadRetentionDays < 0 {
+		return 0
+	}
+	return c.PayloadRetentionDays
+}
+
 const Template = `{
   "listen": "127.0.0.1:4169",
   "log_file": "logs/fireneb-router.log",
@@ -149,6 +193,9 @@ const Template = `{
   "default_provider": "deepseek",
   "require_key": true,
   "auto_model": "auto",
+  "log_retention_days": 7,
+  "stats_retention_days": 0,
+  "payload_retention_days": 7,
   "models": {
     "deepseek-flash": { "provider": "deepseek" },
     "minimax-m3": { "provider": "minimax" }
@@ -305,6 +352,16 @@ func (c *Config) validate() error {
 		}
 		// 统一成 models 里的原始写法，后面查找不用再比大小写。
 		c.DefaultModel = key
+	}
+
+	if c.LogRetentionDays < KeepForever {
+		return fmt.Errorf("配置错误: log_retention_days 不能小于 %d（-1 表示永久保留）", KeepForever)
+	}
+	if c.StatsRetentionDays < KeepForever {
+		return fmt.Errorf("配置错误: stats_retention_days 不能小于 %d（0 或 -1 表示永久保留）", KeepForever)
+	}
+	if c.PayloadRetentionDays < KeepForever {
+		return fmt.Errorf("配置错误: payload_retention_days 不能小于 %d（-1 表示永久保留）", KeepForever)
 	}
 
 	for i := range c.Windows {

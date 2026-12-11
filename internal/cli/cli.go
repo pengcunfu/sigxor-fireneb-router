@@ -27,7 +27,7 @@ const adminTokenEnv = "FIRENEB_ROUTER_ADMIN_TOKEN"
 type Options struct {
 	// Assets 是内嵌的前端构建产物（frontend/dist）。
 	Assets fs.FS
-	// Version 是构建版本号，例如 v0.1.0 (abc1234)。
+	// Version 是构建版本号，例如 v0.1.0。
 	Version string
 	// About 是面板「关于」信息。
 	About web.AboutInfo
