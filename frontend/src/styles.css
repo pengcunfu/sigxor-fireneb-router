@@ -472,10 +472,27 @@ body,
   color: var(--fn-muted);
 }
 
+.pricing-rule-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
 .pricing-prices {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
   gap: 0 10px;
+}
+
+.pricing-window {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.pricing-window-hint {
+  font-size: 11px;
 }
 
 .pricing-prices .el-form-item {

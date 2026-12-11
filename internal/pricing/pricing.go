@@ -5,19 +5,28 @@
 package pricing
 
 import (
+	"time"
+
 	"ccproxy/internal/config"
 	"ccproxy/internal/stats"
 )
 
 // Func 返回基于当前配置的价格函数。未配置价格表或规则为空时返回 nil，
 // 聚合层据此跳过费用计算，面板显示「未配置价格」。
+//
+// 计价时间取调用记录本身的时间戳，保证按空闲 / 高峰时段对历史记录
+// 算出正确的价格，而不是用当前时刻的价格套所有记录。
 func Func(cfg *config.Config) stats.CostFunc {
 	if cfg == nil || cfg.Pricing == nil || len(cfg.Pricing.Rules) == 0 {
 		return nil
 	}
 	p := cfg.Pricing
 	return func(rec *stats.CallRecord) (float64, bool) {
-		return p.Cost(rec.Provider, rec.Model,
+		at := rec.Timestamp
+		if at.IsZero() {
+			at = time.Now()
+		}
+		return p.CostAt(at, rec.Provider, rec.Model,
 			rec.InputTokens, rec.OutputTokens, rec.CacheReadTokens, rec.CacheWriteTokens)
 	}
 }

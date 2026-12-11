@@ -39,7 +39,8 @@ export function fmtMs(n) {
 }
 
 /**
- * 金额展示：不足 1 的金额保留 4 位小数，其余保留 2 位。
+ * 金额展示：最多保留 2 位小数（不足 1 时 4 位，极小时 6 位），
+ * 不强制补零，例如 1 显示为 1，而不是 1.00。
  *
  * 币种只做展示，换算由使用者按价格表自行处理。
  */
@@ -48,11 +49,12 @@ export function fmtMoney(n, currency = 'CNY') {
   if (!Number.isFinite(n)) n = 0
   const c = String(currency || 'CNY').toUpperCase()
   const symbol = c === 'CNY' || c === 'RMB' ? '¥' : c === 'USD' ? '$' : c ? c + U : '¥'
-  const digits = n !== 0 && Math.abs(n) < 1 ? 4 : 2
+  const abs = Math.abs(n)
+  const digits = abs > 0 && abs < 0.01 ? 6 : abs < 1 ? 4 : 2
   return (
     symbol +
     n.toLocaleString('zh-CN', {
-      minimumFractionDigits: digits,
+      minimumFractionDigits: 0,
       maximumFractionDigits: digits,
     })
   )

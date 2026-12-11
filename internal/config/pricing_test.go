@@ -4,6 +4,7 @@ import (
 	"math"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestPricingMatchOrder(t *testing.T) {
@@ -85,6 +86,59 @@ func TestPricingTokenUnit(t *testing.T) {
 	}
 }
 
+func TestPricingTimeWindow(t *testing.T) {
+	// 空闲时段（00:30-08:30）规则在前，高峰规则全天兜底在后。
+	p := &Pricing{
+		Rules: []PriceRule{
+			{Provider: "p", Model: "m", Start: "00:30", End: "08:30", Input: 1},
+			{Provider: "p", Model: "m", Input: 2},
+		},
+	}
+	at := func(h, m int) time.Time { return time.Date(2026, 12, 11, h, m, 0, 0, time.Local) }
+	cases := []struct {
+		h, m int
+		want float64
+	}{
+		{0, 0, 2},  // 空闲时段之前，落到高峰规则
+		{0, 30, 1}, // 空闲时段起点（含）
+		{3, 0, 1},  // 空闲时段内
+		{8, 29, 1}, // 空闲时段终点前一分钟
+		{8, 30, 2}, // 空闲时段终点（不含）
+		{12, 0, 2}, // 高峰
+	}
+	for _, c := range cases {
+		cost, ok := p.CostAt(at(c.h, c.m), "p", "m", 1_000_000, 0, 0, 0)
+		if !ok || math.Abs(cost-c.want) > 1e-9 {
+			t.Errorf("%02d:%02d 费用 = %v (ok=%v), want %v", c.h, c.m, cost, ok, c.want)
+		}
+	}
+}
+
+func TestPricingCrossMidnightWindow(t *testing.T) {
+	p := &Pricing{
+		Rules: []PriceRule{
+			{Provider: "p", Model: "m", Start: "22:00", End: "06:00", Input: 1},
+			{Provider: "p", Model: "m", Input: 2},
+		},
+	}
+	at := func(h, m int) time.Time { return time.Date(2026, 12, 11, h, m, 0, 0, time.Local) }
+	for _, c := range []struct {
+		h, m int
+		want float64
+	}{
+		{23, 0, 1},  // 跨天时段内（当天晚上）
+		{5, 59, 1},  // 跨天时段内（次日凌晨）
+		{6, 0, 2},   // 终点不含
+		{12, 0, 2},  // 白天
+		{21, 59, 2}, // 起点之前
+	} {
+		cost, _ := p.CostAt(at(c.h, c.m), "p", "m", 1_000_000, 0, 0, 0)
+		if math.Abs(cost-c.want) > 1e-9 {
+			t.Errorf("%02d:%02d 费用 = %v, want %v", c.h, c.m, cost, c.want)
+		}
+	}
+}
+
 func TestPricingValidation(t *testing.T) {
 	base := func(p *Pricing) *Config {
 		return &Config{
@@ -137,6 +191,43 @@ func TestPricingValidation(t *testing.T) {
 		cfg := base(&Pricing{Rules: []PriceRule{{Provider: "*", Model: "*", Input: 1}}})
 		if err := cfg.validate(); err != nil {
 			t.Fatalf("validate: %v", err)
+		}
+	})
+
+	t.Run("时段必须成对配置", func(t *testing.T) {
+		cfg := base(&Pricing{Rules: []PriceRule{{Provider: "p", Model: "*", Start: "00:30", Input: 1}}})
+		if err := cfg.validate(); err == nil || !strings.Contains(err.Error(), "同时配置") {
+			t.Fatalf("err = %v, want 时段成对配置错误", err)
+		}
+	})
+
+	t.Run("时段格式无效", func(t *testing.T) {
+		cfg := base(&Pricing{Rules: []PriceRule{{Provider: "p", Model: "*", Start: "25:00", End: "12:00", Input: 1}}})
+		if err := cfg.validate(); err == nil || !strings.Contains(err.Error(), "start 无效") {
+			t.Fatalf("err = %v, want start 无效", err)
+		}
+	})
+
+	t.Run("时段起止相同", func(t *testing.T) {
+		cfg := base(&Pricing{Rules: []PriceRule{{Provider: "p", Model: "*", Start: "09:00", End: "09:00", Input: 1}}})
+		if err := cfg.validate(); err == nil || !strings.Contains(err.Error(), "相同") {
+			t.Fatalf("err = %v, want 起止相同错误", err)
+		}
+	})
+
+	t.Run("同厂商模型可按不同时段配置多条规则", func(t *testing.T) {
+		cfg := base(&Pricing{Rules: []PriceRule{
+			{Provider: "p", Model: "m", Start: "00:30", End: "08:30", Input: 1},
+			{Provider: "p", Model: "m", Input: 2},
+		}})
+		if err := cfg.validate(); err != nil {
+			t.Fatalf("validate: %v", err)
+		}
+		if !cfg.Pricing.Rules[0].windowReady || !cfg.Pricing.Rules[0].windowed {
+			t.Error("时段规则未预解析")
+		}
+		if cfg.Pricing.Rules[1].windowed {
+			t.Error("全天规则不应被标记为有时段")
 		}
 	})
 }

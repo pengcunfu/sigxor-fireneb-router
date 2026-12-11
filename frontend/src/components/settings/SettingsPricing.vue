@@ -58,6 +58,8 @@ function addRule() {
   props.draft.pricing.rules.push({
     provider: '*',
     model: '*',
+    start: '',
+    end: '',
     input: 0,
     output: 0,
     cache_read: 0,
@@ -69,8 +71,24 @@ function removeRule(idx) {
   props.draft.pricing.rules.splice(idx, 1)
 }
 
+// 规则按顺序匹配，上移 / 下移用于把空闲时段规则放到高峰规则之前。
+function moveRule(idx, delta) {
+  const rules = props.draft.pricing.rules
+  const to = idx + delta
+  if (to < 0 || to >= rules.length) return
+  const [row] = rules.splice(idx, 1)
+  rules.splice(to, 0, row)
+}
+
 function normalizeModel(row) {
   if (!String(row.model || '').trim()) row.model = '*'
+}
+
+// 价格输入用普通文本框，避免数字控件强制补齐小数位；
+// 失焦时转回数字，非法或负数按 0 处理，与后端校验保持一致。
+function normalizePrice(row, key) {
+  const n = Number(row[key])
+  row[key] = Number.isFinite(n) && n > 0 ? n : 0
 }
 
 function onProviderChange(row) {
@@ -86,7 +104,7 @@ function onProviderChange(row) {
         <h2>价格</h2>
         <p class="desc">
           单价按所选计价单位填写，用于统计面板的预估费用。规则按顺序匹配，第一条命中为准；厂商与模型都可写
-          * 通配。未命中任何规则的调用会显示为「未配置」，不计入费用合计。
+          * 通配。高峰与空闲时段分开定价时，把空闲时段规则写在前面、高峰规则不填时段放在后面兜底。
         </p>
       </div>
       <el-button type="primary" size="small" @click="addRule">添加规则</el-button>
@@ -110,8 +128,22 @@ function onProviderChange(row) {
     <div v-else class="pricing-rules">
       <div v-for="(row, idx) in draft.pricing.rules" :key="idx" class="pricing-rule">
         <div class="pricing-rule-head">
-          <span class="pricing-rule-index">规则 {{ idx + 1 }}</span>
-          <el-button type="danger" link size="small" @click="removeRule(idx)">删除</el-button>
+          <span class="pricing-rule-index">
+            规则 {{ idx + 1 }}
+            <template v-if="row.start && row.end"> · {{ row.start }}-{{ row.end }}</template>
+          </span>
+          <div class="pricing-rule-actions">
+            <el-button link size="small" :disabled="idx === 0" @click="moveRule(idx, -1)">上移</el-button>
+            <el-button
+              link
+              size="small"
+              :disabled="idx === draft.pricing.rules.length - 1"
+              @click="moveRule(idx, 1)"
+            >
+              下移
+            </el-button>
+            <el-button type="danger" link size="small" @click="removeRule(idx)">删除</el-button>
+          </div>
         </div>
         <el-form label-position="top" size="small" class="settings-form-compact">
           <el-row :gutter="10">
@@ -149,16 +181,38 @@ function onProviderChange(row) {
               </el-form-item>
             </el-col>
           </el-row>
+          <el-form-item label="生效时段（可选，本地时间）">
+            <div class="pricing-window">
+              <el-time-picker
+                v-model="row.start"
+                size="small"
+                format="HH:mm"
+                value-format="HH:mm"
+                placeholder="开始"
+                style="width: 104px"
+              />
+              <span class="muted">至</span>
+              <el-time-picker
+                v-model="row.end"
+                size="small"
+                format="HH:mm"
+                value-format="HH:mm"
+                placeholder="结束"
+                style="width: 104px"
+              />
+              <span class="muted pricing-window-hint">
+                留空为全天；结束早于开始表示跨天
+              </span>
+            </div>
+          </el-form-item>
           <div class="pricing-prices">
             <el-form-item v-for="f in PRICE_FIELDS" :key="f.key" :label="f.label">
-              <el-input-number
+              <el-input
                 v-model="row[f.key]"
                 size="small"
-                :min="0"
-                :precision="4"
-                :step="0.1"
-                :controls="false"
-                style="width: 100%"
+                inputmode="decimal"
+                placeholder="0"
+                @change="normalizePrice(row, f.key)"
               />
             </el-form-item>
           </div>

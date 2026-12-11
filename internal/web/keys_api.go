@@ -236,6 +236,11 @@ func publicBase(r *http.Request, listen string) (host, scheme string, ok bool) {
 	if r == nil {
 		return "", "", false
 	}
+	// 桌面壳（Wails AssetServer）会把进程内请求的 Host 伪造成 wails.localhost，
+	// 它不代表客户端实际访问地址，直接沿用配置里的监听地址。
+	if isLocalRequest(r) {
+		return "", "", false
+	}
 	forwarded := strings.TrimSpace(r.Header.Get("X-Forwarded-Host")) != ""
 	host = strings.TrimSpace(r.Host)
 	if fh := strings.TrimSpace(r.Header.Get("X-Forwarded-Host")); fh != "" {
@@ -274,6 +279,10 @@ func hostIsLoopback(host string) bool {
 	}
 	name = strings.Trim(name, "[]")
 	if strings.EqualFold(name, "localhost") {
+		return true
+	}
+	// Wails 桌面壳的伪主机名，语义上等同于本机。
+	if strings.EqualFold(name, "wails.localhost") {
 		return true
 	}
 	if ip := net.ParseIP(name); ip != nil {

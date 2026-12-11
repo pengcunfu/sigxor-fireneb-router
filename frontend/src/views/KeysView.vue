@@ -302,22 +302,21 @@ onMounted(load)
     </el-alert>
 
     <section class="settings-section keys-section">
-      <div class="settings-section-head">
-        <div>
+      <div class="settings-toggle-row">
+        <el-switch
+          v-model="requireKey"
+          :loading="switching"
+          :disabled="!state.available"
+          @change="toggleEnforcement"
+        />
+        <div class="settings-toggle-text">
           <h2>强制校验</h2>
           <p class="desc">
             开启后所有模型调用（含本机请求）都必须携带有效凭证；关闭后直接放行。
             开关写入 config.json，保存后立即生效，无需重启。
           </p>
+          <p v-if="!state.available" class="desc">凭证存储未启用，当前无法切换。</p>
         </div>
-        <el-switch
-          v-model="requireKey"
-          :loading="switching"
-          :disabled="!state.available"
-          active-text="开启"
-          inactive-text="关闭"
-          @change="toggleEnforcement"
-        />
       </div>
     </section>
 

@@ -121,7 +121,7 @@ function applyDraft(cfg) {
   draft.pricing.rules.splice(
     0,
     draft.pricing.rules.length,
-    ...(Array.isArray(pricing.rules) ? pricing.rules.map((r) => ({ ...r })) : []),
+    ...(Array.isArray(pricing.rules) ? pricing.rules.map((r) => ({ start: '', end: '', ...r })) : []),
   )
   extraTop.value = Object.fromEntries(
     Object.entries(n).filter(([key]) => !EDITABLE_TOP_KEYS.has(key)),
@@ -182,14 +182,21 @@ function collect() {
       const n = Number(v)
       return Number.isFinite(n) && n > 0 ? n : 0
     }
-    const rules = (Array.isArray(body.pricing.rules) ? body.pricing.rules : []).map((r) => ({
-      provider: String(r.provider || '*').trim() || '*',
-      model: String(r.model || '*').trim() || '*',
-      input: num(r.input),
-      output: num(r.output),
-      cache_read: num(r.cache_read),
-      cache_write: num(r.cache_write),
-    }))
+    const rules = (Array.isArray(body.pricing.rules) ? body.pricing.rules : []).map((r) => {
+      const rule = {
+        provider: String(r.provider || '*').trim() || '*',
+        model: String(r.model || '*').trim() || '*',
+        input: num(r.input),
+        output: num(r.output),
+        cache_read: num(r.cache_read),
+        cache_write: num(r.cache_write),
+      }
+      const start = String(r.start || '').trim()
+      const end = String(r.end || '').trim()
+      if (start) rule.start = start
+      if (end) rule.end = end
+      return rule
+    })
     if (rules.length) {
       body.pricing.currency = String(body.pricing.currency || 'CNY').trim() || 'CNY'
       body.pricing.unit = Number(body.pricing.unit) > 0 ? Number(body.pricing.unit) : 1000000
