@@ -1073,36 +1073,94 @@ body,
 .call-detail-drawer .el-drawer__body {
   flex: 1;
   min-height: 0;
-  display: flex;
-  flex-direction: column;
   padding-top: 12px;
-  overflow: hidden;
+  overflow-y: auto;
+  overflow-x: hidden;
 }
 
 .call-detail-body {
-  flex: 1;
   min-height: 0;
-  display: flex;
-  flex-direction: column;
 }
 
 .call-detail-content {
-  flex: 1;
   min-height: 0;
+}
+
+.call-detail-meta-grid {
+  flex-shrink: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 4px 12px;
+  margin-bottom: 8px;
+  padding: 8px 10px;
+  background: var(--fn-surface-2);
+  border: 1px solid var(--fn-border);
+  border-radius: 6px;
+  font-size: 12px;
+}
+
+.call-detail-meta-item {
   display: flex;
-  flex-direction: column;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.call-detail-meta-item--wide {
+  grid-column: span 2;
+}
+
+.call-detail-meta-label {
+  flex: none;
+  color: var(--fn-muted);
+}
+
+.call-detail-meta-value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--fn-text);
+}
+
+.call-detail-bar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
 }
 
 .call-detail-tab-bar {
   flex-shrink: 0;
-  margin-bottom: 8px;
+  margin-bottom: 0;
+}
+
+.call-detail-search {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.call-detail-search .el-button {
+  margin: 0;
+  padding: 5px 8px;
+}
+
+.call-detail-match-count {
+  min-width: 44px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--fn-muted);
+  font-variant-numeric: tabular-nums;
 }
 
 .call-detail-pane {
-  height: 100%;
   min-height: 0;
-  display: flex;
-  flex-direction: column;
+  display: block;
 }
 
 .call-detail-head {
@@ -1129,11 +1187,10 @@ body,
 }
 
 .call-detail-pre {
-  flex: 1;
-  min-height: 0;
+  position: relative;
   margin: 0;
   padding: 10px 12px;
-  overflow: auto;
+  overflow: visible;
   background: var(--fn-surface-2);
   border: 1px solid var(--fn-border);
   border-radius: 6px;
@@ -1142,6 +1199,17 @@ body,
   word-break: break-word;
   overflow-wrap: anywhere;
   color: var(--fn-text);
+}
+
+.call-detail-mark {
+  background: rgba(255, 196, 0, 0.42);
+  color: inherit;
+  border-radius: 2px;
+}
+
+.call-detail-mark.is-active {
+  background: rgba(255, 122, 69, 0.65);
+  box-shadow: 0 0 0 1px rgba(255, 122, 69, 0.8);
 }
 
 .call-detail-empty {

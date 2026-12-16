@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { fetchCallDetail, fetchCallFacets, fetchCallPage, watchStats } from '../api'
 import InlineSelect from '../components/InlineSelect.vue'
@@ -54,6 +54,11 @@ const detail = ref(null)
 const detailRow = ref(null)
 const detailTab = ref('request')
 const showRawResponse = ref(false)
+// 详情内容搜索：匹配当前 Tab 展示的文本并循环定位。
+const searchQuery = ref('')
+const matchIndex = ref(0)
+const preRef = ref(null)
+const MAX_SEARCH_MARKS = 500
 
 const rows = computed(() =>
   (calls.value || []).map((c) => {
@@ -194,6 +199,92 @@ const responseText = computed(() => {
   return formatResponseBody(raw)
 })
 
+const activeContent = computed(() =>
+  detailTab.value === 'request' ? requestText.value : responseText.value,
+)
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, (ch) => {
+    switch (ch) {
+      case '&':
+        return '&amp;'
+      case '<':
+        return '&lt;'
+      case '>':
+        return '&gt;'
+      case '"':
+        return '&quot;'
+      default:
+        return '&#39;'
+    }
+  })
+}
+
+// 高亮当前内容里的全部匹配，最多渲染 MAX_SEARCH_MARKS 处避免超长文本卡顿。
+const highlightedContent = computed(() => {
+  const text = activeContent.value || ''
+  const q = searchQuery.value.trim()
+  if (!q) return { html: escapeHtml(text), count: 0, more: false }
+  const lowerText = text.toLowerCase()
+  const lowerQ = q.toLowerCase()
+  let html = ''
+  let pos = 0
+  let count = 0
+  let more = false
+  while (true) {
+    const found = lowerText.indexOf(lowerQ, pos)
+    if (found < 0) break
+    if (count >= MAX_SEARCH_MARKS) {
+      more = true
+      break
+    }
+    html += escapeHtml(text.slice(pos, found))
+    html += `<mark class="call-detail-mark" data-match-index="${count}">${escapeHtml(
+      text.slice(found, found + q.length),
+    )}</mark>`
+    pos = found + q.length
+    count++
+  }
+  html += escapeHtml(text.slice(pos))
+  return { html, count, more }
+})
+
+async function syncActiveMark() {
+  await nextTick()
+  const pre = preRef.value
+  if (!pre) return
+  pre.querySelectorAll('.call-detail-mark.is-active').forEach((el) => el.classList.remove('is-active'))
+  const mark = pre.querySelector(`.call-detail-mark[data-match-index="${matchIndex.value}"]`)
+  if (!mark) return
+  mark.classList.add('is-active')
+  // 内容区随抽屉整体滚动，把当前匹配滚到可视区域中间。
+  const scroller = pre.closest('.el-drawer__body') || pre
+  const markRect = mark.getBoundingClientRect()
+  const boxRect = scroller.getBoundingClientRect()
+  const top = markRect.top - boxRect.top + scroller.scrollTop
+  scroller.scrollTop = Math.max(0, top - scroller.clientHeight / 2)
+}
+
+function nextMatch() {
+  const count = highlightedContent.value.count
+  if (!count) return
+  matchIndex.value = (matchIndex.value + 1) % count
+}
+
+function prevMatch() {
+  const count = highlightedContent.value.count
+  if (!count) return
+  matchIndex.value = matchIndex.value <= 0 ? count - 1 : matchIndex.value - 1
+}
+
+watch(searchQuery, () => {
+  matchIndex.value = 0
+})
+watch([detailTab, showRawResponse, detail], () => {
+  matchIndex.value = 0
+})
+watch([matchIndex, highlightedContent], syncActiveMark)
+
 function prettyJSON(raw) {
   const text = String(raw || '').trim()
   if (!text) return ''
@@ -248,6 +339,8 @@ async function openDetail(row) {
   detailError.value = ''
   detailTab.value = 'request'
   showRawResponse.value = false
+  searchQuery.value = ''
+  matchIndex.value = 0
   if (!row?.id) {
     detailError.value = '这条记录没有详情 id（旧版本数据），无法查看内容'
     return
@@ -572,27 +665,129 @@ onUnmounted(() => {
       <div v-loading="detailLoading" class="call-detail-body">
         <p v-if="detailError" class="call-detail-empty">{{ detailError }}</p>
         <div v-else-if="detail" class="call-detail-content">
-          <div class="settings-tab-bar call-detail-tab-bar" role="tablist" aria-label="调用详情内容">
-            <button
-              type="button"
-              role="tab"
-              class="settings-tab"
-              :class="{ active: detailTab === 'request' }"
-              :aria-selected="detailTab === 'request'"
-              @click="detailTab = 'request'"
-            >
-              <span class="settings-tab-text">请求内容</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              class="settings-tab"
-              :class="{ active: detailTab === 'response' }"
-              :aria-selected="detailTab === 'response'"
-              @click="detailTab = 'response'"
-            >
-              <span class="settings-tab-text">响应内容</span>
-            </button>
+          <div v-if="detailRow" class="call-detail-meta-grid">
+            <div class="call-detail-meta-item">
+              <span class="call-detail-meta-label">时间</span>
+              <span class="call-detail-meta-value">{{ detailRow.timeLabel }}</span>
+            </div>
+            <div class="call-detail-meta-item">
+              <span class="call-detail-meta-label">状态</span>
+              <span
+                class="call-detail-meta-value call-status"
+                :class="{ ok: detailRow.ok, bad: !detailRow.ok }"
+              >
+                {{ detailRow.status }}
+              </span>
+            </div>
+            <div class="call-detail-meta-item">
+              <span class="call-detail-meta-label">厂商</span>
+              <span class="call-detail-meta-value">{{ detailRow.provider || '—' }}</span>
+            </div>
+            <div class="call-detail-meta-item">
+              <span class="call-detail-meta-label">时段</span>
+              <span class="call-detail-meta-value">{{ detailRow.window || '—' }}</span>
+            </div>
+            <div class="call-detail-meta-item">
+              <span class="call-detail-meta-label">协议</span>
+              <span class="call-detail-meta-value">{{ detailRow.protocol || '—' }}</span>
+            </div>
+            <div class="call-detail-meta-item">
+              <span class="call-detail-meta-label">耗时</span>
+              <span class="call-detail-meta-value">{{ detailRow.latencyLabel }}</span>
+            </div>
+            <div class="call-detail-meta-item">
+              <span class="call-detail-meta-label">字节</span>
+              <span class="call-detail-meta-value">{{ detailRow.bytesLabel }}</span>
+            </div>
+            <div class="call-detail-meta-item">
+              <span class="call-detail-meta-label">模型</span>
+              <span class="call-detail-meta-value">{{ detailRow.modelLabel }}</span>
+            </div>
+            <div class="call-detail-meta-item call-detail-meta-item--wide">
+              <span class="call-detail-meta-label">上游</span>
+              <span class="call-detail-meta-value" :title="detailRow.upstreamLabel">
+                {{ detailRow.upstreamLabel }}
+              </span>
+            </div>
+            <div class="call-detail-meta-item">
+              <span class="call-detail-meta-label">Token</span>
+              <span class="call-detail-meta-value">
+                {{ detailRow.tokenIn }}/{{ detailRow.tokenOut }}
+              </span>
+            </div>
+            <div class="call-detail-meta-item">
+              <span class="call-detail-meta-label">缓存</span>
+              <span class="call-detail-meta-value">
+                {{ detailRow.hasCache ? detailRow.tokenCache : '—' }}
+                <template v-if="detailRow.cacheRate"> · {{ detailRow.cacheRate }}</template>
+              </span>
+            </div>
+            <div class="call-detail-meta-item">
+              <span class="call-detail-meta-label">费用</span>
+              <span class="call-detail-meta-value">{{ detailRow.costLabel }}</span>
+            </div>
+            <div class="call-detail-meta-item call-detail-meta-item--wide">
+              <span class="call-detail-meta-label">来源</span>
+              <span class="call-detail-meta-value" :title="detailRow.sourceTitle">
+                {{ detailRow.sourceLabel }}
+              </span>
+            </div>
+          </div>
+          <div class="call-detail-bar">
+            <div class="settings-tab-bar call-detail-tab-bar" role="tablist" aria-label="调用详情内容">
+              <button
+                type="button"
+                role="tab"
+                class="settings-tab"
+                :class="{ active: detailTab === 'request' }"
+                :aria-selected="detailTab === 'request'"
+                @click="detailTab = 'request'"
+              >
+                <span class="settings-tab-text">请求内容</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                class="settings-tab"
+                :class="{ active: detailTab === 'response' }"
+                :aria-selected="detailTab === 'response'"
+                @click="detailTab = 'response'"
+              >
+                <span class="settings-tab-text">响应内容</span>
+              </button>
+            </div>
+            <div class="call-detail-search">
+              <el-input
+                v-model="searchQuery"
+                size="small"
+                clearable
+                placeholder="搜索当前内容"
+                style="width: 180px"
+                @keydown.enter.exact.prevent="nextMatch"
+                @keydown.enter.shift.prevent="prevMatch"
+              />
+              <span class="call-detail-match-count">
+                {{ highlightedContent.count ? matchIndex + 1 : 0 }}/{{
+                  highlightedContent.count
+                }}{{ highlightedContent.more ? '+' : '' }}
+              </span>
+              <el-button
+                size="small"
+                :disabled="!highlightedContent.count"
+                title="上一处 (Shift+Enter)"
+                @click="prevMatch"
+              >
+                ↑
+              </el-button>
+              <el-button
+                size="small"
+                :disabled="!highlightedContent.count"
+                title="下一处 (Enter)"
+                @click="nextMatch"
+              >
+                ↓
+              </el-button>
+            </div>
           </div>
           <div v-if="detailTab === 'request'" class="call-detail-pane">
             <div class="call-detail-head">
@@ -601,7 +796,7 @@ onUnmounted(() => {
                 内容过长，已截断，仅显示部分内容
               </span>
             </div>
-            <pre class="call-detail-pre">{{ requestText }}</pre>
+            <pre ref="preRef" class="call-detail-pre" v-html="highlightedContent.html" />
           </div>
           <div v-else class="call-detail-pane">
             <div class="call-detail-head">
@@ -616,7 +811,7 @@ onUnmounted(() => {
                 内容过长，已截断
               </span>
             </div>
-            <pre class="call-detail-pre">{{ responseText }}</pre>
+            <pre ref="preRef" class="call-detail-pre" v-html="highlightedContent.html" />
           </div>
         </div>
         <p v-else class="call-detail-empty">正在读取详情…</p>
