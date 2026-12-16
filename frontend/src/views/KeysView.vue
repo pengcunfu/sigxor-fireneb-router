@@ -41,18 +41,26 @@ const models = computed(() =>
     ? connect.value.models
     : ['auto'],
 )
-// 快速接入里选中的请求模型：点击模型标签切换，配置片段与 curl 同步更新。
+// 快速接入里选中的请求模型：默认跟随配置里的默认模型（未设置时用 auto），
+// 点击模型标签可临时切换，配置片段与 curl 同步更新。
 const selectedModel = ref('')
-const requestModel = computed(
-  () => selectedModel.value || connect.value.auto_model || 'auto',
+const fallbackModel = computed(
+  () => connect.value.default_model || connect.value.auto_model || 'auto',
 )
+const requestModel = computed(() => {
+  const list = models.value
+  if (selectedModel.value && list.includes(selectedModel.value)) return selectedModel.value
+  const def = fallbackModel.value
+  if (def && list.includes(def)) return def
+  return list[0] || def || 'auto'
+})
 const running = ref(false)
 const runResult = ref(null)
 
 watch(
   models,
   (list) => {
-    if (!list.includes(selectedModel.value)) selectedModel.value = list[0] || ''
+    if (selectedModel.value && !list.includes(selectedModel.value)) selectedModel.value = ''
   },
   { immediate: true },
 )

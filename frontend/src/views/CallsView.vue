@@ -561,48 +561,66 @@ onUnmounted(() => {
       </div>
     </section>
 
-    <el-dialog
+    <el-drawer
       v-model="detailVisible"
-      class="call-detail-dialog"
+      class="call-detail-drawer"
       :title="detailTitle"
-      width="min(960px, 94vw)"
-      align-center
+      direction="rtl"
+      size="50%"
       destroy-on-close
     >
       <div v-loading="detailLoading" class="call-detail-body">
         <p v-if="detailError" class="call-detail-empty">{{ detailError }}</p>
-        <el-tabs v-else-if="detail" v-model="detailTab" class="call-detail-tabs">
-          <el-tab-pane label="请求内容" name="request">
-            <div class="call-detail-pane">
-              <div class="call-detail-head">
-                <span class="call-detail-meta">{{ detailRow?.method }} {{ detailRow?.path }}</span>
-                <span v-if="detail.request_truncated" class="call-detail-warn">
-                  内容过长，已截断，仅显示部分内容
-                </span>
-              </div>
-              <pre class="call-detail-pre">{{ requestText }}</pre>
+        <div v-else-if="detail" class="call-detail-content">
+          <div class="settings-tab-bar call-detail-tab-bar" role="tablist" aria-label="调用详情内容">
+            <button
+              type="button"
+              role="tab"
+              class="settings-tab"
+              :class="{ active: detailTab === 'request' }"
+              :aria-selected="detailTab === 'request'"
+              @click="detailTab = 'request'"
+            >
+              <span class="settings-tab-text">请求内容</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              class="settings-tab"
+              :class="{ active: detailTab === 'response' }"
+              :aria-selected="detailTab === 'response'"
+              @click="detailTab = 'response'"
+            >
+              <span class="settings-tab-text">响应内容</span>
+            </button>
+          </div>
+          <div v-if="detailTab === 'request'" class="call-detail-pane">
+            <div class="call-detail-head">
+              <span class="call-detail-meta">{{ detailRow?.method }} {{ detailRow?.path }}</span>
+              <span v-if="detail.request_truncated" class="call-detail-warn">
+                内容过长，已截断，仅显示部分内容
+              </span>
             </div>
-          </el-tab-pane>
-          <el-tab-pane label="响应内容" name="response">
-            <div class="call-detail-pane">
-              <div class="call-detail-head">
-                <el-switch
-                  v-model="showRawResponse"
-                  size="small"
-                  inline-prompt
-                  active-text="原始"
-                  inactive-text="文本"
-                />
-                <span v-if="detail.response_truncated" class="call-detail-warn">
-                  内容过长，已截断
-                </span>
-              </div>
-              <pre class="call-detail-pre">{{ responseText }}</pre>
+            <pre class="call-detail-pre">{{ requestText }}</pre>
+          </div>
+          <div v-else class="call-detail-pane">
+            <div class="call-detail-head">
+              <el-switch
+                v-model="showRawResponse"
+                size="small"
+                inline-prompt
+                active-text="原始"
+                inactive-text="文本"
+              />
+              <span v-if="detail.response_truncated" class="call-detail-warn">
+                内容过长，已截断
+              </span>
             </div>
-          </el-tab-pane>
-        </el-tabs>
+            <pre class="call-detail-pre">{{ responseText }}</pre>
+          </div>
+        </div>
         <p v-else class="call-detail-empty">正在读取详情…</p>
       </div>
-    </el-dialog>
+    </el-drawer>
   </div>
 </template>

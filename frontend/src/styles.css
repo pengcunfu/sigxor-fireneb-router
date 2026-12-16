@@ -1055,24 +1055,28 @@ body,
   font-size: 11px;
 }
 
-/* 调用详情：固定高度、垂直居中，请求 / 响应用 Tab 分开 */
-.call-detail-dialog {
-  display: flex;
-  flex-direction: column;
-  height: min(760px, 86vh);
-  margin: 0 auto;
-}
-
-.call-detail-dialog .el-dialog__header {
+/* 调用详情：右侧抽屉铺满高度，请求 / 响应用 Tab 分开 */
+.call-detail-drawer .el-drawer__header {
   flex-shrink: 0;
+  margin-bottom: 0;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--fn-border);
 }
 
-.call-detail-dialog .el-dialog__body {
+.call-detail-drawer .el-drawer__title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.call-detail-drawer .el-drawer__body {
   flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
-  padding-top: 4px;
+  padding-top: 12px;
+  overflow: hidden;
 }
 
 .call-detail-body {
@@ -1082,26 +1086,16 @@ body,
   flex-direction: column;
 }
 
-.call-detail-tabs {
+.call-detail-content {
   flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
 }
 
-.call-detail-tabs .el-tabs__header {
+.call-detail-tab-bar {
   flex-shrink: 0;
   margin-bottom: 8px;
-}
-
-.call-detail-tabs .el-tabs__content {
-  flex: 1;
-  min-height: 0;
-}
-
-.call-detail-tabs .el-tab-pane {
-  height: 100%;
-  min-height: 0;
 }
 
 .call-detail-pane {
