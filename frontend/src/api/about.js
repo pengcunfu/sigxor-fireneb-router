@@ -4,6 +4,8 @@ export const DEFAULT_ABOUT = {
   name: 'Fireneb Router',
   version: 'dev',
   tagline: '本地多协议代理',
+  website: 'https://fireneb.com',
+  email: 'contact@fireneb.com',
 }
 
 export function normalizeAbout(data) {
@@ -13,7 +15,10 @@ export function normalizeAbout(data) {
   return {
     name: data.name || DEFAULT_ABOUT.name,
     version: String(version),
+    release_date: data.release_date || '',
     tagline: data.tagline || DEFAULT_ABOUT.tagline,
+    website: data.website || DEFAULT_ABOUT.website,
+    email: data.email || DEFAULT_ABOUT.email,
   }
 }
 

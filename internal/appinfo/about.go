@@ -13,5 +13,7 @@ func About(version, releaseDate string) web.AboutInfo {
 		Version:     version,
 		ReleaseDate: releaseDate,
 		Tagline:     "本地多协议代理",
+		Website:     brand.Website,
+		Email:       brand.Email,
 	}
 }

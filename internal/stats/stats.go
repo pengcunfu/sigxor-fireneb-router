@@ -598,14 +598,37 @@ func RecentCalls(records []CallRecord, limit int) []CallRecord {
 	if limit <= 0 || len(records) == 0 {
 		return []CallRecord{}
 	}
+	sorted := sortCallsDesc(records)
+	if len(sorted) > limit {
+		sorted = sorted[:limit]
+	}
+	return sorted
+}
+
+// PageCalls 按时间倒序分页返回调用，同时返回过滤后的总条数。
+// offset 越界或 limit <= 0 时返回空切片，总数仍然有效。
+func PageCalls(records []CallRecord, offset, limit int) ([]CallRecord, int) {
+	total := len(records)
+	if total == 0 || limit <= 0 || offset >= total {
+		return []CallRecord{}, total
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	sorted := sortCallsDesc(records)
+	end := min(offset+limit, total)
+	out := make([]CallRecord, end-offset)
+	copy(out, sorted[offset:end])
+	return out, total
+}
+
+// sortCallsDesc 复制一份记录并按时间倒序排列。
+func sortCallsDesc(records []CallRecord) []CallRecord {
 	sorted := make([]CallRecord, len(records))
 	copy(sorted, records)
 	slices.SortFunc(sorted, func(a, b CallRecord) int {
 		return b.Timestamp.Compare(a.Timestamp)
 	})
-	if len(sorted) > limit {
-		sorted = sorted[:limit]
-	}
 	return sorted
 }
 

@@ -189,6 +189,31 @@ export function fetchCalls(params = {}) {
   return request('/calls' + (qs ? `?${qs}` : '')).then((data) => (Array.isArray(data) ? data : []))
 }
 
+/** 拉取调用筛选下拉框的可选值（按时间范围汇总）。 */
+export function fetchCallFacets(params = {}) {
+  const q = new URLSearchParams()
+  Object.entries(params).forEach(([k, v]) => {
+    if (v != null && v !== '') q.set(k, String(v))
+  })
+  const qs = q.toString()
+  return request('/calls/facets' + (qs ? `?${qs}` : ''))
+}
+
+/** 分页拉取调用记录，返回 { calls, total }。 */
+export function fetchCallPage(params = {}) {
+  const q = new URLSearchParams({ with_total: '1' })
+  Object.entries(params).forEach(([k, v]) => {
+    if (v != null && v !== '') q.set(k, String(v))
+  })
+  return request('/calls?' + q.toString()).then((data) => {
+    if (Array.isArray(data)) return { calls: data, total: data.length }
+    return {
+      calls: Array.isArray(data?.calls) ? data.calls : [],
+      total: Number(data?.total) || 0,
+    }
+  })
+}
+
 /** 按记录 id 拉取请求 / 响应详情；详情超过保留期时接口返回 404。 */
 export function fetchCallDetail(id) {
   const q = new URLSearchParams({ id: String(id) })

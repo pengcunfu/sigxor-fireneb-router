@@ -28,6 +28,8 @@ type AboutInfo struct {
 	Version     string `json:"version"`
 	ReleaseDate string `json:"release_date,omitempty"`
 	Tagline     string `json:"tagline"`
+	Website     string `json:"website,omitempty"`
+	Email       string `json:"email,omitempty"`
 }
 
 // Prefix 是统计面板在代理上的挂载前缀。
@@ -175,6 +177,12 @@ func NewHandler(statsPath string, opts ...dashOption) (http.Handler, error) {
 		}
 		if info.Tagline == "" {
 			info.Tagline = "本地多协议代理"
+		}
+		if info.Website == "" {
+			info.Website = brand.Website
+		}
+		if info.Email == "" {
+			info.Email = brand.Email
 		}
 		writeJSON(w, http.StatusOK, info)
 	})
@@ -372,10 +380,36 @@ func NewHandler(statsPath string, opts ...dashOption) (http.Handler, error) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 			return
 		}
+		filter, err := parseCallFilter(r)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+			return
+		}
 		records := stats.FilterRange(o.records(), rng)
-		calls := stats.RecentCalls(records, queryInt(r, "limit", 100))
+		records = stats.FilterCalls(records, filter)
+		offset := queryInt(r, "offset", 0)
+		if offset < 0 {
+			offset = 0
+		}
+		calls, total := stats.PageCalls(records, offset, queryInt(r, "limit", 100))
 		o.annotateCosts(calls)
+		// with_total=1 时返回 {calls, total} 供分页组件使用；否则保持旧版数组响应。
+		if r.URL.Query().Get("with_total") == "1" {
+			writeJSON(w, http.StatusOK, map[string]any{"calls": calls, "total": total})
+			return
+		}
 		writeJSON(w, http.StatusOK, calls)
+	})
+
+	// 调用筛选下拉框的可选值：按时间范围汇总记录里出现过的厂商、模型等。
+	mux.HandleFunc("GET /dashboard/api/calls/facets", func(w http.ResponseWriter, r *http.Request) {
+		rng, err := stats.ParseRange(r.URL.Query().Get("since"))
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+			return
+		}
+		records := stats.FilterRange(o.records(), rng)
+		writeJSON(w, http.StatusOK, stats.BuildCallFacets(records))
 	})
 
 	// 单条调用的请求 / 响应详情。列表接口不带大字段，点开详情时才按 id 读取。
@@ -503,6 +537,39 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
 	_ = enc.Encode(v)
+}
+
+// parseCallFilter 从查询参数读取调用筛选条件。
+// 各字段为空表示不限制；状态与耗时格式非法时返回错误。
+func parseCallFilter(r *http.Request) (stats.CallFilter, error) {
+	q := r.URL.Query()
+	f := stats.CallFilter{
+		Status:   strings.TrimSpace(q.Get("status")),
+		Provider: strings.TrimSpace(q.Get("provider")),
+		Model:    strings.TrimSpace(q.Get("model")),
+		Protocol: strings.TrimSpace(q.Get("protocol")),
+		Window:   strings.TrimSpace(q.Get("window")),
+		KeyName:  strings.TrimSpace(q.Get("key")),
+		Query:    strings.TrimSpace(q.Get("q")),
+	}
+	if f.Status != "" {
+		if code, err := strconv.Atoi(f.Status); err != nil {
+			lower := strings.ToLower(f.Status)
+			if lower != "ok" && lower != "fail" {
+				return stats.CallFilter{}, fmt.Errorf("状态筛选无效: %q（支持 ok / fail 或状态码）", f.Status)
+			}
+		} else if code <= 0 {
+			return stats.CallFilter{}, fmt.Errorf("状态筛选无效: %q", f.Status)
+		}
+	}
+	if s := strings.TrimSpace(q.Get("min_latency_ms")); s != "" {
+		n, err := strconv.ParseInt(s, 10, 64)
+		if err != nil || n < 0 {
+			return stats.CallFilter{}, fmt.Errorf("耗时筛选无效: %q", s)
+		}
+		f.MinLatencyMS = n
+	}
+	return f, nil
 }
 
 // queryInt 读取整数查询参数，缺省或非法时返回 def。

@@ -5,6 +5,10 @@ const (
 	// Name 是产品全称，用于面板、托盘、帮助与文档。
 	Name = "Fireneb Router"
 
+	// Website / Email 是「关于」页展示的官网与联系邮箱。
+	Website = "https://fireneb.com"
+	Email   = "contact@fireneb.com"
+
 	// Binary 是可执行文件主名（不含扩展名）。
 	Binary = "FirenebRouter"
 

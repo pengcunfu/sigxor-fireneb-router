@@ -43,6 +43,16 @@ onMounted(() => {
   load()
   loadChangelog()
 })
+
+// 桌面壳优先用系统浏览器打开外链，Web 版退回新标签页。
+function openExternal(url) {
+  if (!url) return
+  if (window.runtime?.BrowserOpenURL) {
+    window.runtime.BrowserOpenURL(url)
+    return
+  }
+  window.open(url, '_blank', 'noopener')
+}
 </script>
 
 <template>
@@ -59,6 +69,16 @@ onMounted(() => {
         <code class="version">{{ version }}</code>
         <span class="label">发布日期</span>
         <code class="version">{{ info?.release_date || '—' }}</code>
+      </div>
+      <div class="about-contact-row">
+        <span class="label">官网</span>
+        <a :href="info?.website" @click.prevent="openExternal(info?.website)">
+          {{ info?.website }}
+        </a>
+        <span class="label">邮箱</span>
+        <a :href="`mailto:${info?.email}`" @click.prevent="openExternal(`mailto:${info?.email}`)">
+          {{ info?.email }}
+        </a>
       </div>
     </section>
 

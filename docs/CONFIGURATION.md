@@ -685,7 +685,8 @@ codex -m minimax-m3
 | GET | `/dashboard/api/config` | 读取配置 JSON 原文 |
 | PUT | `/dashboard/api/config` | 整份覆盖配置；返回 `restart_required` |
 | GET | `/dashboard/api/stats?since=24h` | 聚合统计。`since` 取 `today` / `yesterday` / `Nh` / `Nd` / `YYYY-MM-DD`，留空为全部 |
-| GET | `/dashboard/api/calls?since=...&limit=...` | 最近调用明细，`since` 取值同上 |
+| GET | `/dashboard/api/calls?since=...&limit=...` | 最近调用明细，`since` 取值同上；可选筛选：`status`（`ok` / `fail` / 状态码）、`provider`、`model`、`protocol`、`window`、`key`、`min_latency_ms`、`q`（关键词）；分页用 `limit` + `offset`，加 `with_total=1` 返回 `{calls,total}`（否则保持数组响应） |
+| GET | `/dashboard/api/calls/facets?since=...` | 调用筛选下拉框可选值（厂商 / 模型 / 协议 / 时段 / 凭证 / 状态码） |
 | GET | `/dashboard/api/stream` | SSE 实时推送：有新记录时发 `event: stats`，25 秒心跳 |
 | GET | `/dashboard/api/agent-setup/{target}` | 查询 Claude/Codex 接入状态 |
 | POST | `/dashboard/api/agent-setup/{target}/apply` | 一键接入（自动写入真实访问凭证） |
