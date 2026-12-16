@@ -38,6 +38,41 @@ func TestStatusWriterDefaultsToOK(t *testing.T) {
 	}
 }
 
+// TestStatusWriterFirstTokenMS 验证流式首字按内容帧计时，非流式退回首个字节时刻。
+func TestStatusWriterFirstTokenMS(t *testing.T) {
+	rr := httptest.NewRecorder()
+	sw := newStatusWriter(rr)
+	sw.Header().Set("Content-Type", "text/event-stream")
+	sw.WriteHeader(http.StatusOK)
+	sw.startedAt = time.Now().Add(-200 * time.Millisecond)
+	sw.Write([]byte("data: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":1}}}\n\n"))
+	if !sw.usage.firstTokenTime().IsZero() {
+		t.Fatal("message_start 控制帧不应算作首字")
+	}
+	sw.Write([]byte("data: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"你好\"}}\n\n"))
+	if !sw.Streaming() {
+		t.Fatal("SSE 响应应识别为流式")
+	}
+	got := sw.FirstTokenMS()
+	if got < 150 || got > 350 {
+		t.Errorf("流式首字应在 150~350ms 之间, got %d", got)
+	}
+
+	rr2 := httptest.NewRecorder()
+	sw2 := newStatusWriter(rr2)
+	sw2.startedAt = time.Now().Add(-200 * time.Millisecond)
+	_, _ = sw2.Write([]byte("hello"))
+	if got := sw2.FirstTokenMS(); got < 150 || got > 350 {
+		t.Errorf("首个字节到达时间应接近 200ms, got %d", got)
+	}
+
+	empty := newStatusWriter(httptest.NewRecorder())
+	empty.startedAt = time.Now().Add(-time.Second)
+	if got := empty.FirstTokenMS(); got != 0 {
+		t.Errorf("没有响应体时首字应为 0, got %d", got)
+	}
+}
+
 type flushRecorder struct {
 	*httptest.ResponseRecorder
 	flushed int

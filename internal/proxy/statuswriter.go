@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"time"
 )
 
 // payloadCaptureLimit 是单次调用请求 / 响应内容的安全上限。
@@ -28,6 +29,10 @@ type statusWriter struct {
 	status  int
 	bytes   int64
 	written bool
+
+	// startedAt 是请求开始时间；firstWriteAt 是响应体第一块数据写给客户端的时刻。
+	startedAt    time.Time
+	firstWriteAt time.Time
 
 	// usage 从转发出去的响应体里收集 token 用量。
 	usage usageScanner
@@ -66,6 +71,9 @@ func (w *statusWriter) Write(b []byte) (int, error) {
 		w.contentType = w.Header().Get("Content-Type")
 		w.contentEncoding = w.Header().Get("Content-Encoding")
 		w.usage.begin(w.contentType, w.contentEncoding)
+	}
+	if len(b) > 0 && w.firstWriteAt.IsZero() {
+		w.firstWriteAt = time.Now()
 	}
 	w.usage.feed(b)
 	w.captureChunk(b)
@@ -156,4 +164,31 @@ func (w *statusWriter) Bytes() int64 {
 // 响应体写完后调用，重复调用返回同一结果。
 func (w *statusWriter) Usage() TokenUsage {
 	return w.usage.finish()
+}
+
+// Streaming 表示本次响应是否为 SSE 流式输出。
+func (w *statusWriter) Streaming() bool {
+	return strings.Contains(strings.ToLower(w.contentType), "text/event-stream")
+}
+
+// FirstTokenMS 返回从请求开始到首个 token 的毫秒数（首字耗时）。
+//
+// 流式响应取解析到的首个内容帧时刻；没检测到内容帧（如压缩流、错误响应）时
+// 退回首个响应体字节到达时刻。没有响应体时返回 0。
+func (w *statusWriter) FirstTokenMS() int64 {
+	if w.bytes == 0 || w.startedAt.IsZero() {
+		return 0
+	}
+	t := w.usage.firstTokenTime()
+	if t.IsZero() {
+		t = w.firstWriteAt
+	}
+	if t.IsZero() {
+		return 0
+	}
+	ms := t.Sub(w.startedAt).Milliseconds()
+	if ms < 0 {
+		return 0
+	}
+	return ms
 }

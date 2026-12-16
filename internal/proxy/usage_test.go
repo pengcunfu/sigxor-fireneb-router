@@ -82,6 +82,49 @@ func TestExtractTokenUsage(t *testing.T) {
 	}
 }
 
+// TestIsFirstTokenPayload 验证首字计时只认内容增量帧，控制帧不算。
+func TestIsFirstTokenPayload(t *testing.T) {
+	cases := []struct {
+		name string
+		data string
+		want bool
+	}{
+		{"Anthropic 内容增量", `{"type":"content_block_delta","delta":{"type":"text_delta","text":"你"}}`, true},
+		{"Anthropic 思考增量", `{"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"想"}}`, true},
+		{"Anthropic 工具参数", `{"type":"content_block_delta","delta":{"type":"input_json_delta","partial_json":"{\"a\":"}}`, true},
+		{"Anthropic 消息开始", `{"type":"message_start","message":{"usage":{"input_tokens":10}}}`, false},
+		{"Anthropic 消息结束", `{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":5}}`, false},
+		{"Anthropic ping", `{"type":"ping"}`, false},
+		{"Chat 内容增量", `{"choices":[{"delta":{"content":"你好"}}]}`, true},
+		{"Chat 角色帧", `{"choices":[{"delta":{"role":"assistant","content":""}}]}`, false},
+		{"Chat 结束帧", `{"choices":[{"delta":{},"finish_reason":"stop"}]}`, false},
+		{"Chat 工具调用", `{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"name":"read","arguments":""}}]}}]}`, true},
+		{"Responses 文本增量", `{"type":"response.output_text.delta","delta":"Hello"}`, true},
+		{"Responses 创建事件", `{"type":"response.created","response":{"id":"r"}}`, false},
+		{"Responses 完成事件", `{"type":"response.completed","response":{"usage":{"output_tokens":5}}}`, false},
+		{"空增量", `{"type":"content_block_delta","delta":{"type":"text_delta","text":""}}`, false},
+	}
+	for _, c := range cases {
+		if got := isFirstTokenPayload([]byte(c.data)); got != c.want {
+			t.Errorf("%s: 首字判定 = %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+// TestUsageScannerFirstTokenTime 验证流式首个内容帧会记录检测时刻。
+func TestUsageScannerFirstTokenTime(t *testing.T) {
+	var s usageScanner
+	s.begin("text/event-stream", "")
+	s.feed([]byte("data: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":10}}}\n\n"))
+	if !s.firstTokenTime().IsZero() {
+		t.Fatal("message_start 不应被当作首字")
+	}
+	s.feed([]byte("data: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"你好\"}}\n\n"))
+	if s.firstTokenTime().IsZero() {
+		t.Fatal("首个内容帧应记录首字时刻")
+	}
+}
+
 // TestUsageScannerStream 验证 SSE 流里能把分散的用量合并起来。
 func TestUsageScannerStream(t *testing.T) {
 	var s usageScanner

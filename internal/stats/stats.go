@@ -30,7 +30,10 @@ type CallRecord struct {
 	Upstream  string    `json:"upstream,omitempty"`
 	Status    int       `json:"status"`
 	LatencyMS int64     `json:"latency_ms"`
-	Bytes     int64     `json:"bytes"`
+	// FirstTokenMS 是从请求开始到首个模型输出 token 到达的毫秒数（首字耗时）。
+	// 流式响应按首个内容帧计时，非流式等于完整响应耗时；0 表示未记录（旧数据）。
+	FirstTokenMS int64 `json:"first_token_ms,omitempty"`
+	Bytes        int64 `json:"bytes"`
 
 	// 审计字段：谁在什么时候、用什么凭证发起了这次调用。
 	// 均不包含请求体与密钥明文，客户端 IP 优先取 X-Forwarded-For。

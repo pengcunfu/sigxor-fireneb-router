@@ -97,6 +97,21 @@ export function fmtMsShort(n) {
   return (n / 60000).toFixed(1) + 'm'
 }
 
+/**
+ * Token 生成速度：输出 Token ÷ 生成耗时。
+ * 生成耗时通常取「总耗时 - 首字耗时」，拿不到或无效时由调用方传入总耗时。
+ * 没有输出 Token 或耗时无效时返回空串。
+ */
+export function fmtTokenSpeed(tokens, ms) {
+  tokens = tokens ?? 0
+  ms = ms ?? 0
+  if (tokens <= 0 || ms <= 0) return ''
+  const tps = tokens / (ms / 1000)
+  if (!Number.isFinite(tps) || tps <= 0) return ''
+  const digits = tps >= 100 ? 0 : tps >= 10 ? 1 : 2
+  return tps.toFixed(digits) + U + 'tok/s'
+}
+
 export function pct(part, whole) {
   if (!whole) return '0%'
   return ((part / whole) * 100).toFixed(part / whole < 0.01 ? 2 : 1) + '%'

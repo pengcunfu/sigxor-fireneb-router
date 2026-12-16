@@ -218,14 +218,15 @@ func TestAuditFieldsRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec.Record(CallRecord{
-		Timestamp: time.Now(),
-		Provider:  "p",
-		Status:    200,
-		ClientIP:  "203.0.113.9",
-		KeyID:     "kid",
-		KeyName:   "cli",
-		UserAgent: "claude-cli/1.0",
-		RequestID: "deadbeef",
+		Timestamp:    time.Now(),
+		Provider:     "p",
+		Status:       200,
+		ClientIP:     "203.0.113.9",
+		KeyID:        "kid",
+		KeyName:      "cli",
+		UserAgent:    "claude-cli/1.0",
+		RequestID:    "deadbeef",
+		FirstTokenMS: 320,
 	})
 	if err := rec.Close(); err != nil {
 		t.Fatal(err)
@@ -241,6 +242,9 @@ func TestAuditFieldsRoundTrip(t *testing.T) {
 	if got.ClientIP != "203.0.113.9" || got.KeyID != "kid" || got.KeyName != "cli" ||
 		got.UserAgent != "claude-cli/1.0" || got.RequestID != "deadbeef" {
 		t.Errorf("审计字段未完整保留: %+v", got)
+	}
+	if got.FirstTokenMS != 320 {
+		t.Errorf("首字耗时 = %d, want 320", got.FirstTokenMS)
 	}
 }
 

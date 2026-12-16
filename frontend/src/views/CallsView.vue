@@ -11,6 +11,7 @@ import {
   fmtMoney,
   fmtMsShort,
   fmtTime,
+  fmtTokenSpeed,
   pct,
 } from '../utils/format'
 
@@ -68,6 +69,10 @@ const rows = computed(() =>
     const cacheTotal = cacheRead + cacheWrite
     // 输入已扣除缓存命中，三项相加才是本次请求的提示总量。
     const promptTotal = input + cacheTotal
+    const latencyMs = c.latency_ms ?? 0
+    const firstTokenMs = c.first_token_ms ?? 0
+    // 生成耗时 = 总耗时 - 首字耗时；非流式或旧数据拿不到首字时退回总耗时。
+    const genMs = firstTokenMs > 0 && firstTokenMs < latencyMs ? latencyMs - firstTokenMs : latencyMs
     return {
       ...c,
       timeLabel: fmtTime(c.ts),
@@ -75,6 +80,11 @@ const rows = computed(() =>
       pathLabel: `${c.method || 'GET'} ${c.path || ''}`.trim(),
       upstreamLabel: c.upstream || `${c.method || 'GET'} ${c.path || ''}`.trim() || '—',
       latencyLabel: fmtMsShort(c.latency_ms),
+      firstTokenMs,
+      genMs,
+      firstTokenLabel: firstTokenMs > 0 ? fmtMsShort(firstTokenMs) : '—',
+      speedLabel: fmtTokenSpeed(c.output_tokens, genMs) || '—',
+      speedTitle: '输出 Token ÷ 生成耗时（耗时 - 首字）',
       bytesLabel: fmtBytes(c.bytes),
       tokenIn: fmtInt(input),
       tokenOut: fmtInt(c.output_tokens),
@@ -147,6 +157,10 @@ const summary = computed(() => {
   let output = 0
   let cacheRead = 0
   let cacheWrite = 0
+  let firstSum = 0
+  let firstCount = 0
+  let speedTokens = 0
+  let speedMs = 0
   let unpriced = 0
   const costs = new Map()
   for (const r of list) {
@@ -156,6 +170,14 @@ const summary = computed(() => {
     output += r.output_tokens || 0
     cacheRead += r.cache_read_tokens || 0
     cacheWrite += r.cache_write_tokens || 0
+    if (r.firstTokenMs > 0) {
+      firstSum += r.firstTokenMs
+      firstCount++
+    }
+    if (r.output_tokens > 0 && r.genMs > 0) {
+      speedTokens += r.output_tokens
+      speedMs += r.genMs
+    }
     if (r.priced) {
       const cur = r.currency || ''
       costs.set(cur, (costs.get(cur) || 0) + (r.cost || 0))
@@ -170,6 +192,8 @@ const summary = computed(() => {
     ok,
     failed: total - ok,    okRate: pct(ok, total),
     avgLatency: fmtMsShort(Math.round(latency / total)),
+    avgFirst: firstCount ? fmtMsShort(Math.round(firstSum / firstCount)) : '',
+    avgSpeed: speedMs > 0 ? fmtTokenSpeed(speedTokens, speedMs) : '',
     tokens: fmtCompact(input + output + cacheRead + cacheWrite),
     cacheRate: fmtCacheRate(cacheRead, promptTotal),
     costLabel: [...costs.entries()]
@@ -563,6 +587,8 @@ onUnmounted(() => {
       <span>本页 {{ summary.total }} 条<template v-if="total !== summary.total"> · 共 {{ total }} 条</template></span>
       <span>成功 {{ summary.ok }} · 失败 {{ summary.failed }}（成功率 {{ summary.okRate }}）</span>
       <span>平均耗时 {{ summary.avgLatency }}</span>
+      <span v-if="summary.avgFirst">平均首字 {{ summary.avgFirst }}</span>
+      <span v-if="summary.avgSpeed">平均速度 {{ summary.avgSpeed }}</span>
       <span>Token {{ summary.tokens }}</span>
       <span v-if="summary.cacheRate">缓存率 {{ summary.cacheRate }}</span>
       <span v-if="summary.costLabel">费用 {{ summary.costLabel }}</span>
@@ -601,6 +627,12 @@ onUnmounted(() => {
             <span class="call-sep">·</span>
             <span class="call-label">耗时</span>
             <span>{{ row.latencyLabel }}</span>
+            <span class="call-sep">·</span>
+            <span class="call-label">首字</span>
+            <span>{{ row.firstTokenLabel }}</span>
+            <span class="call-sep">·</span>
+            <span class="call-label">速度</span>
+            <span :title="row.speedTitle">{{ row.speedLabel }}</span>
             <span class="call-sep">·</span>
             <span class="call-label">字节</span>
             <span>{{ row.bytesLabel }}</span>
@@ -779,6 +811,16 @@ onUnmounted(() => {
               <div class="call-detail-meta-item">
                 <span class="call-detail-meta-label">耗时</span>
                 <span class="call-detail-meta-value">{{ detailRow.latencyLabel }}</span>
+              </div>
+              <div class="call-detail-meta-item">
+                <span class="call-detail-meta-label">首字</span>
+                <span class="call-detail-meta-value">{{ detailRow.firstTokenLabel }}</span>
+              </div>
+              <div class="call-detail-meta-item">
+                <span class="call-detail-meta-label">速度</span>
+                <span class="call-detail-meta-value" :title="detailRow.speedTitle">
+                  {{ detailRow.speedLabel }}
+                </span>
               </div>
               <div class="call-detail-meta-item">
                 <span class="call-detail-meta-label">字节</span>

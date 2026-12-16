@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 // usageBodyLimit 是单条响应体参与 token 解析的最大字节数（解压后）。
@@ -269,6 +270,9 @@ type usageScanner struct {
 	line bytes.Buffer
 	use  TokenUsage
 	done bool
+	// firstTokenAt 是解析到第一段模型输出内容（首个 token）的时刻。
+	// 零值表示尚未检测到，statusWriter 会退回首个响应字节到达时间。
+	firstTokenAt time.Time
 }
 
 // usageKind 表示响应体的形态，决定怎么解析。
@@ -320,6 +324,7 @@ func (s *usageScanner) feed(chunk []byte) {
 		return
 	}
 	if s.kind == usageStream {
+		now := time.Now()
 		s.line.Write(chunk)
 		for {
 			text := s.line.String()
@@ -333,7 +338,9 @@ func (s *usageScanner) feed(chunk []byte) {
 			}
 			s.line.Reset()
 			s.line.WriteString(rest)
-			s.parseStreamLine(strings.TrimRight(head, "\r"))
+			if s.parseStreamLine(strings.TrimRight(head, "\r")) && s.firstTokenAt.IsZero() {
+				s.firstTokenAt = now
+			}
 		}
 	}
 	if s.body.Len() < usageBodyLimit {
@@ -341,19 +348,101 @@ func (s *usageScanner) feed(chunk []byte) {
 	}
 }
 
-// parseStreamLine 解析一行 SSE 数据。调用方持有锁。
-func (s *usageScanner) parseStreamLine(line string) {
+// parseStreamLine 解析一行 SSE 数据，返回这一行是否携带了首个输出内容。
+func (s *usageScanner) parseStreamLine(line string) bool {
 	line = strings.TrimSpace(line)
 	if !strings.HasPrefix(line, "data:") {
-		return
+		return false
 	}
 	payload := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
 	if payload == "" || payload == "[DONE]" {
-		return
+		return false
 	}
-	if u, p, ok := extractTokenUsagePresence([]byte(payload)); ok {
+	data := []byte(payload)
+	firstToken := isFirstTokenPayload(data)
+	if u, p, ok := extractTokenUsagePresence(data); ok {
 		s.use.merge(u, p)
 	}
+	return firstToken
+}
+
+// isFirstTokenPayload 判断一帧 SSE 数据是否携带模型输出的第一段内容。
+//
+// 只认内容增量帧：Anthropic 的 content_block_delta / content_block_start、
+// OpenAI Chat 的 choices[].delta、OpenAI Responses 的 *.delta 事件；
+// message_start、message_delta、ping 这类控制帧不算首字。
+func isFirstTokenPayload(data []byte) bool {
+	var root map[string]json.RawMessage
+	if err := json.Unmarshal(data, &root); err != nil {
+		return false
+	}
+	if raw, ok := root["delta"]; ok && hasContent(raw) {
+		return true
+	}
+	if raw, ok := root["content_block"]; ok && hasContent(raw) {
+		return true
+	}
+	if raw, ok := root["choices"]; ok {
+		var choices []struct {
+			Delta json.RawMessage `json:"delta"`
+			Text  string          `json:"text"`
+		}
+		if json.Unmarshal(raw, &choices) == nil {
+			for _, ch := range choices {
+				if ch.Text != "" || hasContent(ch.Delta) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// hasContent 判断 delta / content_block 对象或字符串里是否有非空输出内容。
+func hasContent(raw json.RawMessage) bool {
+	if len(raw) == 0 {
+		return false
+	}
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		return s != ""
+	}
+	var obj map[string]json.RawMessage
+	if json.Unmarshal(raw, &obj) != nil {
+		return false
+	}
+	for _, key := range []string{"text", "thinking", "partial_json", "content", "reasoning_content", "reasoning", "arguments", "name"} {
+		if v, ok := obj[key]; ok && hasNonEmptyString(v) {
+			return true
+		}
+	}
+	if raw, ok := obj["function"]; ok && hasContent(raw) {
+		return true
+	}
+	// OpenAI Chat 的 tool_calls 增量：function.arguments 分片即输出内容。
+	if raw, ok := obj["tool_calls"]; ok {
+		var calls []map[string]json.RawMessage
+		if json.Unmarshal(raw, &calls) == nil {
+			for _, call := range calls {
+				if fn, ok := call["function"]; ok && hasContent(fn) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+func hasNonEmptyString(raw json.RawMessage) bool {
+	var s string
+	return json.Unmarshal(raw, &s) == nil && s != ""
+}
+
+// firstTokenTime 返回首个输出内容的检测时刻；未检测到返回零值。
+func (s *usageScanner) firstTokenTime() time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.firstTokenAt
 }
 
 // finish 收尾并返回统计到的用量。重复调用返回同一结果。

@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS call_records (
   upstream TEXT NOT NULL DEFAULT '',
   status INTEGER NOT NULL DEFAULT 0,
   latency_ms INTEGER NOT NULL DEFAULT 0,
+  first_token_ms INTEGER NOT NULL DEFAULT 0,
   bytes INTEGER NOT NULL DEFAULT 0,
   input_tokens INTEGER NOT NULL DEFAULT 0,
   output_tokens INTEGER NOT NULL DEFAULT 0,
@@ -50,14 +51,15 @@ CREATE TABLE IF NOT EXISTS call_payloads (
 );
 `
 
-// auditColumns 是后加的审计字段。老库通过 ALTER TABLE 补齐，
+// extraColumns 是后加的字段。老库通过 ALTER TABLE 补齐，
 // 保证升级后无需手动迁移。
-var auditColumns = []struct{ name, ddl string }{
+var extraColumns = []struct{ name, ddl string }{
 	{"client_ip", "ALTER TABLE call_records ADD COLUMN client_ip TEXT NOT NULL DEFAULT ''"},
 	{"key_id", "ALTER TABLE call_records ADD COLUMN key_id TEXT NOT NULL DEFAULT ''"},
 	{"key_name", "ALTER TABLE call_records ADD COLUMN key_name TEXT NOT NULL DEFAULT ''"},
 	{"user_agent", "ALTER TABLE call_records ADD COLUMN user_agent TEXT NOT NULL DEFAULT ''"},
 	{"request_id", "ALTER TABLE call_records ADD COLUMN request_id TEXT NOT NULL DEFAULT ''"},
+	{"first_token_ms", "ALTER TABLE call_records ADD COLUMN first_token_ms INTEGER NOT NULL DEFAULT 0"},
 }
 
 type sqliteStore struct {
@@ -123,7 +125,7 @@ func ensureAuditColumns(db *sql.DB) error {
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	for _, col := range auditColumns {
+	for _, col := range extraColumns {
 		if have[col.name] {
 			continue
 		}
@@ -178,9 +180,9 @@ func (s *sqliteStore) Record(rec CallRecord) error {
 	res, err := tx.Exec(`
 INSERT INTO call_records (
   ts, provider, window_name, protocol, model, method, path, upstream,
-  status, latency_ms, bytes, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens,
+  status, latency_ms, first_token_ms, bytes, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens,
   client_ip, key_id, key_name, user_agent, request_id
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		rec.Timestamp.UTC().Format(time.RFC3339Nano),
 		rec.Provider,
 		rec.Window,
@@ -191,6 +193,7 @@ INSERT INTO call_records (
 		rec.Upstream,
 		rec.Status,
 		rec.LatencyMS,
+		rec.FirstTokenMS,
 		rec.Bytes,
 		rec.InputTokens,
 		rec.OutputTokens,
@@ -322,13 +325,13 @@ func (s *sqliteStore) Read(since time.Time) ([]CallRecord, error) {
 	if since.IsZero() {
 		rows, err = s.db.Query(`
 SELECT id, ts, provider, window_name, protocol, model, method, path, upstream,
-       status, latency_ms, bytes, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens,
+       status, latency_ms, first_token_ms, bytes, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens,
        client_ip, key_id, key_name, user_agent, request_id
 FROM call_records ORDER BY ts ASC, id ASC`)
 	} else {
 		rows, err = s.db.Query(`
 SELECT id, ts, provider, window_name, protocol, model, method, path, upstream,
-       status, latency_ms, bytes, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens,
+       status, latency_ms, first_token_ms, bytes, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens,
        client_ip, key_id, key_name, user_agent, request_id
 FROM call_records WHERE ts >= ? ORDER BY ts ASC, id ASC`,
 			since.UTC().Format(time.RFC3339Nano))
@@ -358,7 +361,7 @@ func (s *sqliteStore) ReadAfterID(afterID int64) ([]CallRecord, int64, error) {
 	}
 	rows, err := s.db.Query(`
 SELECT id, ts, provider, window_name, protocol, model, method, path, upstream,
-       status, latency_ms, bytes, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens,
+       status, latency_ms, first_token_ms, bytes, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens,
        client_ip, key_id, key_name, user_agent, request_id
 FROM call_records WHERE id > ? ORDER BY id ASC`, afterID)
 	if err != nil {
@@ -397,6 +400,7 @@ func scanCallRecordWithID(rows *sql.Rows, id *int64) (CallRecord, error) {
 		&rec.Upstream,
 		&rec.Status,
 		&rec.LatencyMS,
+		&rec.FirstTokenMS,
 		&rec.Bytes,
 		&rec.InputTokens,
 		&rec.OutputTokens,
@@ -431,7 +435,7 @@ func (s *sqliteStore) ReadAllWithID() ([]CallRecord, int64, int64, error) {
 	}
 	rows, err := s.db.Query(`
 SELECT id, ts, provider, window_name, protocol, model, method, path, upstream,
-       status, latency_ms, bytes, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens,
+       status, latency_ms, first_token_ms, bytes, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens,
        client_ip, key_id, key_name, user_agent, request_id
 FROM call_records ORDER BY ts ASC, id ASC`)
 	if err != nil {
@@ -484,6 +488,7 @@ func scanCallRecord(rows *sql.Rows) (CallRecord, error) {
 		&rec.Upstream,
 		&rec.Status,
 		&rec.LatencyMS,
+		&rec.FirstTokenMS,
 		&rec.Bytes,
 		&rec.InputTokens,
 		&rec.OutputTokens,

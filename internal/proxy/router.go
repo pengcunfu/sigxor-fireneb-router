@@ -223,6 +223,7 @@ func NewProxy(baseCfg *config.Config, lg *logx.Logger, opts ...ProxyOption) http
 		origPath := r.URL.Path
 		protocol := detectProtocol(r)
 		sw := newStatusWriter(w)
+		sw.startedAt = start
 		reqID := newRequestID()
 		clientIP, peerIP := requestClient(r)
 		ev := &auditEvent{
@@ -305,21 +306,28 @@ func NewProxy(baseCfg *config.Config, lg *logx.Logger, opts ...ProxyOption) http
 			if o.stats == nil {
 				return
 			}
+			latencyMS := time.Since(start).Milliseconds()
+			firstTokenMS := sw.FirstTokenMS()
+			if !sw.Streaming() && sw.Bytes() > 0 {
+				// 非流式响应整包到达，首字耗时就等于总耗时。
+				firstTokenMS = latencyMS
+			}
 			rec := stats.CallRecord{
-				Timestamp: start,
-				Provider:  name,
-				Window:    windowName,
-				Protocol:  protocol,
-				Method:    r.Method,
-				Path:      origPath,
-				Status:    sw.Status(),
-				LatencyMS: time.Since(start).Milliseconds(),
-				Bytes:     sw.Bytes(),
-				ClientIP:  clientIP,
-				KeyID:     ev.KeyID,
-				KeyName:   ev.KeyName,
-				UserAgent: truncateUserAgent(r.UserAgent()),
-				RequestID: reqID,
+				Timestamp:    start,
+				Provider:     name,
+				Window:       windowName,
+				Protocol:     protocol,
+				Method:       r.Method,
+				Path:         origPath,
+				Status:       sw.Status(),
+				LatencyMS:    latencyMS,
+				FirstTokenMS: firstTokenMS,
+				Bytes:        sw.Bytes(),
+				ClientIP:     clientIP,
+				KeyID:        ev.KeyID,
+				KeyName:      ev.KeyName,
+				UserAgent:    truncateUserAgent(r.UserAgent()),
+				RequestID:    reqID,
 			}
 			if u := sw.Usage(); !u.isZero() {
 				rec.InputTokens = u.Input
