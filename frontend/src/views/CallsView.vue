@@ -257,12 +257,7 @@ async function syncActiveMark() {
   const mark = pre.querySelector(`.call-detail-mark[data-match-index="${matchIndex.value}"]`)
   if (!mark) return
   mark.classList.add('is-active')
-  // 内容区随抽屉整体滚动，把当前匹配滚到可视区域中间。
-  const scroller = pre.closest('.el-drawer__body') || pre
-  const markRect = mark.getBoundingClientRect()
-  const boxRect = scroller.getBoundingClientRect()
-  const top = markRect.top - boxRect.top + scroller.scrollTop
-  scroller.scrollTop = Math.max(0, top - scroller.clientHeight / 2)
+  pre.scrollTop = Math.max(0, mark.offsetTop - pre.clientHeight / 2)
 }
 
 function nextMatch() {
@@ -665,74 +660,6 @@ onUnmounted(() => {
       <div v-loading="detailLoading" class="call-detail-body">
         <p v-if="detailError" class="call-detail-empty">{{ detailError }}</p>
         <div v-else-if="detail" class="call-detail-content">
-          <div v-if="detailRow" class="call-detail-meta-grid">
-            <div class="call-detail-meta-item">
-              <span class="call-detail-meta-label">时间</span>
-              <span class="call-detail-meta-value">{{ detailRow.timeLabel }}</span>
-            </div>
-            <div class="call-detail-meta-item">
-              <span class="call-detail-meta-label">状态</span>
-              <span
-                class="call-detail-meta-value call-status"
-                :class="{ ok: detailRow.ok, bad: !detailRow.ok }"
-              >
-                {{ detailRow.status }}
-              </span>
-            </div>
-            <div class="call-detail-meta-item">
-              <span class="call-detail-meta-label">厂商</span>
-              <span class="call-detail-meta-value">{{ detailRow.provider || '—' }}</span>
-            </div>
-            <div class="call-detail-meta-item">
-              <span class="call-detail-meta-label">时段</span>
-              <span class="call-detail-meta-value">{{ detailRow.window || '—' }}</span>
-            </div>
-            <div class="call-detail-meta-item">
-              <span class="call-detail-meta-label">协议</span>
-              <span class="call-detail-meta-value">{{ detailRow.protocol || '—' }}</span>
-            </div>
-            <div class="call-detail-meta-item">
-              <span class="call-detail-meta-label">耗时</span>
-              <span class="call-detail-meta-value">{{ detailRow.latencyLabel }}</span>
-            </div>
-            <div class="call-detail-meta-item">
-              <span class="call-detail-meta-label">字节</span>
-              <span class="call-detail-meta-value">{{ detailRow.bytesLabel }}</span>
-            </div>
-            <div class="call-detail-meta-item">
-              <span class="call-detail-meta-label">模型</span>
-              <span class="call-detail-meta-value">{{ detailRow.modelLabel }}</span>
-            </div>
-            <div class="call-detail-meta-item call-detail-meta-item--wide">
-              <span class="call-detail-meta-label">上游</span>
-              <span class="call-detail-meta-value" :title="detailRow.upstreamLabel">
-                {{ detailRow.upstreamLabel }}
-              </span>
-            </div>
-            <div class="call-detail-meta-item">
-              <span class="call-detail-meta-label">Token</span>
-              <span class="call-detail-meta-value">
-                {{ detailRow.tokenIn }}/{{ detailRow.tokenOut }}
-              </span>
-            </div>
-            <div class="call-detail-meta-item">
-              <span class="call-detail-meta-label">缓存</span>
-              <span class="call-detail-meta-value">
-                {{ detailRow.hasCache ? detailRow.tokenCache : '—' }}
-                <template v-if="detailRow.cacheRate"> · {{ detailRow.cacheRate }}</template>
-              </span>
-            </div>
-            <div class="call-detail-meta-item">
-              <span class="call-detail-meta-label">费用</span>
-              <span class="call-detail-meta-value">{{ detailRow.costLabel }}</span>
-            </div>
-            <div class="call-detail-meta-item call-detail-meta-item--wide">
-              <span class="call-detail-meta-label">来源</span>
-              <span class="call-detail-meta-value" :title="detailRow.sourceTitle">
-                {{ detailRow.sourceLabel }}
-              </span>
-            </div>
-          </div>
           <div class="call-detail-bar">
             <div class="settings-tab-bar call-detail-tab-bar" role="tablist" aria-label="调用详情内容">
               <button
@@ -755,8 +682,26 @@ onUnmounted(() => {
               >
                 <span class="settings-tab-text">响应内容</span>
               </button>
+              <button
+                type="button"
+                role="tab"
+                class="settings-tab"
+                :class="{ active: detailTab === 'info' }"
+                :aria-selected="detailTab === 'info'"
+                @click="detailTab = 'info'"
+              >
+                <span class="settings-tab-text">基础信息</span>
+              </button>
             </div>
-            <div class="call-detail-search">
+            <div v-if="detailTab !== 'info'" class="call-detail-search">
+              <el-switch
+                v-if="detailTab === 'response'"
+                v-model="showRawResponse"
+                size="small"
+                inline-prompt
+                active-text="原始"
+                inactive-text="文本"
+              />
               <el-input
                 v-model="searchQuery"
                 size="small"
@@ -798,20 +743,89 @@ onUnmounted(() => {
             </div>
             <pre ref="preRef" class="call-detail-pre" v-html="highlightedContent.html" />
           </div>
-          <div v-else class="call-detail-pane">
-            <div class="call-detail-head">
-              <el-switch
-                v-model="showRawResponse"
-                size="small"
-                inline-prompt
-                active-text="原始"
-                inactive-text="文本"
-              />
-              <span v-if="detail.response_truncated" class="call-detail-warn">
-                内容过长，已截断
-              </span>
+          <div v-else-if="detailTab === 'response'" class="call-detail-pane">
+            <div v-if="detail.response_truncated" class="call-detail-head">
+              <span class="call-detail-warn">内容过长，已截断</span>
             </div>
             <pre ref="preRef" class="call-detail-pre" v-html="highlightedContent.html" />
+          </div>
+          <div v-else class="call-detail-pane call-detail-pane--info">
+            <div v-if="detailRow" class="call-detail-meta-grid">
+              <div class="call-detail-meta-item">
+                <span class="call-detail-meta-label">时间</span>
+                <span class="call-detail-meta-value">{{ detailRow.timeLabel }}</span>
+              </div>
+              <div class="call-detail-meta-item">
+                <span class="call-detail-meta-label">状态</span>
+                <span
+                  class="call-detail-meta-value call-status"
+                  :class="{ ok: detailRow.ok, bad: !detailRow.ok }"
+                >
+                  {{ detailRow.status }}
+                </span>
+              </div>
+              <div class="call-detail-meta-item">
+                <span class="call-detail-meta-label">厂商</span>
+                <span class="call-detail-meta-value">{{ detailRow.provider || '—' }}</span>
+              </div>
+              <div class="call-detail-meta-item">
+                <span class="call-detail-meta-label">时段</span>
+                <span class="call-detail-meta-value">{{ detailRow.window || '—' }}</span>
+              </div>
+              <div class="call-detail-meta-item">
+                <span class="call-detail-meta-label">协议</span>
+                <span class="call-detail-meta-value">{{ detailRow.protocol || '—' }}</span>
+              </div>
+              <div class="call-detail-meta-item">
+                <span class="call-detail-meta-label">耗时</span>
+                <span class="call-detail-meta-value">{{ detailRow.latencyLabel }}</span>
+              </div>
+              <div class="call-detail-meta-item">
+                <span class="call-detail-meta-label">字节</span>
+                <span class="call-detail-meta-value">{{ detailRow.bytesLabel }}</span>
+              </div>
+              <div class="call-detail-meta-item">
+                <span class="call-detail-meta-label">模型</span>
+                <span class="call-detail-meta-value">{{ detailRow.modelLabel }}</span>
+              </div>
+              <div class="call-detail-meta-item call-detail-meta-item--wide">
+                <span class="call-detail-meta-label">上游</span>
+                <span class="call-detail-meta-value" :title="detailRow.upstreamLabel">
+                  {{ detailRow.upstreamLabel }}
+                </span>
+              </div>
+              <div class="call-detail-meta-item call-detail-meta-item--wide">
+                <span class="call-detail-meta-label">路径</span>
+                <span class="call-detail-meta-value">{{ detailRow.pathLabel }}</span>
+              </div>
+              <div class="call-detail-meta-item">
+                <span class="call-detail-meta-label">Token</span>
+                <span class="call-detail-meta-value">
+                  {{ detailRow.tokenIn }}/{{ detailRow.tokenOut }}
+                </span>
+              </div>
+              <div class="call-detail-meta-item">
+                <span class="call-detail-meta-label">缓存</span>
+                <span class="call-detail-meta-value">
+                  {{ detailRow.hasCache ? detailRow.tokenCache : '—' }}
+                  <template v-if="detailRow.cacheRate"> · {{ detailRow.cacheRate }}</template>
+                </span>
+              </div>
+              <div class="call-detail-meta-item">
+                <span class="call-detail-meta-label">费用</span>
+                <span class="call-detail-meta-value">{{ detailRow.costLabel }}</span>
+              </div>
+              <div class="call-detail-meta-item call-detail-meta-item--wide">
+                <span class="call-detail-meta-label">来源</span>
+                <span class="call-detail-meta-value" :title="detailRow.sourceTitle">
+                  {{ detailRow.sourceLabel }}
+                </span>
+              </div>
+              <div v-if="detailRow.request_id" class="call-detail-meta-item call-detail-meta-item--wide">
+                <span class="call-detail-meta-label">请求 ID</span>
+                <span class="call-detail-meta-value">{{ detailRow.request_id }}</span>
+              </div>
+            </div>
           </div>
         </div>
         <p v-else class="call-detail-empty">正在读取详情…</p>
