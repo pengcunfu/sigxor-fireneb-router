@@ -39,3 +39,58 @@ func TestPublicBaseForwardedProto(t *testing.T) {
 		t.Fatalf("反代 Base = %s://%s (ok=%v), want https://api.example.com", scheme, host, ok)
 	}
 }
+
+func TestLocalTestBase(t *testing.T) {
+	cases := []struct {
+		listen string
+		want   string
+	}{
+		{"0.0.0.0:4169", "http://127.0.0.1:4169"},
+		{":4169", "http://127.0.0.1:4169"},
+		{"127.0.0.1:4169", "http://127.0.0.1:4169"},
+		{"192.168.1.5:8080", "http://192.168.1.5:8080"},
+		{"[::]:4169", "http://127.0.0.1:4169"},
+		{"", "http://127.0.0.1:4169"},
+	}
+	for _, tc := range cases {
+		if got := localTestBase(tc.listen); got != tc.want {
+			t.Errorf("localTestBase(%q) = %q, want %q", tc.listen, got, tc.want)
+		}
+	}
+}
+
+func TestExtractChatContent(t *testing.T) {
+	cases := []struct {
+		name string
+		raw  string
+		want string
+	}{
+		{
+			"字符串内容",
+			`{"choices":[{"message":{"role":"assistant","content":"你好！"}}]}`,
+			"你好！",
+		},
+		{
+			"分段内容",
+			`{"choices":[{"message":{"content":[{"type":"text","text":"你"},{"type":"text","text":"好"}]}}]}`,
+			"你好",
+		},
+		{
+			"output_text",
+			`{"output_text":"hi"}`,
+			"hi",
+		},
+		{
+			"非 JSON",
+			`<html>bad gateway</html>`,
+			"",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := extractChatContent([]byte(tc.raw)); got != tc.want {
+				t.Errorf("extractChatContent = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}

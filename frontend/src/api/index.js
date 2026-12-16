@@ -279,6 +279,14 @@ export function revokeKey(id) {
   return request(`/keys/${encodeURIComponent(id)}/revoke`, { method: 'POST' })
 }
 
+/** 用指定凭证向本地代理发一次 chat completions 测试请求。 */
+export function runKeyTest(payload) {
+  return request('/keys/test', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
 /**
  * 开启或关闭强制凭证校验。开关写进 config.json，代理无需重启即可生效。
  */

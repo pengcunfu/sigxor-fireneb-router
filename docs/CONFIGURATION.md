@@ -695,6 +695,7 @@ codex -m minimax-m3
 | POST | `/dashboard/api/keys` | 新建凭证，body `{"name":"...","expires_at":"2026-01-01T00:00:00Z"}`；`expires_at` 省略表示永不过期 |
 | PUT | `/dashboard/api/keys/enforcement` | 开关强制校验，body `{"require_key":true}`；写回 `config.json` 并立即生效 |
 | POST | `/dashboard/api/keys/{id}/revoke` | 吊销凭证 |
+| POST | `/dashboard/api/keys/test` | 用指定凭证向本地代理发一次 chat completions 测试请求，body `{"key_id":"...","model":"auto","prompt":"你好"}`，返回状态码、耗时、回复内容与原始响应 |
 | GET | `/dashboard/api/autostart` | 开机自启状态 |
 | POST | `/dashboard/api/autostart` | 开关开机自启，body `{"enabled":true}` |
 

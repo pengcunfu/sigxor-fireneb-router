@@ -1,7 +1,10 @@
 package web
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -168,6 +171,175 @@ func registerKeyRoutes(mux *http.ServeMux, o *dashOptions) {
 			"state": o.keyState(r),
 		})
 	})
+
+	// 运行快速接入里的 curl：服务端代发一次真实的 chat completions 请求并返回结果，
+	// 避免桌面壳或浏览器跨域直连代理端口。
+	mux.HandleFunc("POST /dashboard/api/keys/test", func(w http.ResponseWriter, r *http.Request) {
+		if !isLoopbackRequest(r) {
+			writeJSON(w, http.StatusForbidden, map[string]any{"error": "只允许本机运行测试请求"})
+			return
+		}
+		if o.keys == nil {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "凭证存储未启用"})
+			return
+		}
+		var body struct {
+			KeyID  string `json:"key_id"`
+			Model  string `json:"model"`
+			Prompt string `json:"prompt"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, maxKeyBodyBytes)).Decode(&body); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "请求体不是合法 JSON: " + err.Error()})
+			return
+		}
+		keyID := strings.TrimSpace(body.KeyID)
+		if keyID == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "缺少 key_id"})
+			return
+		}
+		token := ""
+		for _, k := range o.keys.List() {
+			if k.ID == keyID {
+				token = k.Token
+				break
+			}
+		}
+		if token == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "凭证不存在"})
+			return
+		}
+		model := strings.TrimSpace(body.Model)
+		if model == "" {
+			model = config.DefaultAutoModel
+			if cfg := o.currentConfig(); cfg != nil && strings.TrimSpace(cfg.AutoModel) != "" {
+				model = strings.TrimSpace(cfg.AutoModel)
+			}
+		}
+		prompt := strings.TrimSpace(body.Prompt)
+		if prompt == "" {
+			prompt = "你好"
+		}
+		writeJSON(w, http.StatusOK, o.runKeyTest(r, token, model, prompt))
+	})
+}
+
+// keyTestResult 是「运行 curl」返回给面板的结果。
+type keyTestResult struct {
+	OK         bool   `json:"ok"`
+	Status     int    `json:"status"`
+	DurationMS int64  `json:"duration_ms"`
+	Model      string `json:"model"`
+	URL        string `json:"url"`
+	Content    string `json:"content,omitempty"`
+	Body       string `json:"body,omitempty"`
+	Error      string `json:"error,omitempty"`
+}
+
+// runKeyTest 用指定凭证向本地代理发一次 chat completions 请求。
+// 上游返回非 2xx 时仍然返回 HTTP 200，把状态码与响应体交给前端展示。
+func (o *dashOptions) runKeyTest(r *http.Request, token, model, prompt string) keyTestResult {
+	listen := "127.0.0.1:4169"
+	if cfg := o.currentConfig(); cfg != nil && strings.TrimSpace(cfg.Listen) != "" {
+		listen = cfg.Listen
+	}
+	target := localTestBase(listen) + "/v1/chat/completions"
+	payload, err := json.Marshal(map[string]any{
+		"model":    model,
+		"messages": []map[string]string{{"role": "user", "content": prompt}},
+	})
+	if err != nil {
+		return keyTestResult{Model: model, URL: target, Error: "构造请求失败: " + err.Error()}
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 180*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, bytes.NewReader(payload))
+	if err != nil {
+		return keyTestResult{Model: model, URL: target, Error: "构造请求失败: " + err.Error()}
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Content-Type", "application/json")
+
+	client := &http.Client{Timeout: 180 * time.Second}
+	start := time.Now()
+	resp, err := client.Do(req)
+	elapsed := time.Since(start).Milliseconds()
+	if err != nil {
+		return keyTestResult{Model: model, URL: target, DurationMS: elapsed, Error: "请求失败: " + err.Error()}
+	}
+	defer resp.Body.Close()
+	raw, readErr := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	res := keyTestResult{
+		OK:         resp.StatusCode >= 200 && resp.StatusCode < 300,
+		Status:     resp.StatusCode,
+		DurationMS: elapsed,
+		Model:      model,
+		URL:        target,
+		Body:       strings.TrimSpace(string(raw)),
+		Content:    extractChatContent(raw),
+	}
+	if readErr != nil {
+		res.Error = "读取响应失败: " + readErr.Error()
+	} else if !res.OK {
+		res.Error = fmt.Sprintf("HTTP %d", resp.StatusCode)
+	}
+	return res
+}
+
+// localTestBase 把监听地址转成服务端可直连的本地代理地址。
+// 监听通配地址时改连 127.0.0.1，避免连 0.0.0.0 失败。
+func localTestBase(listen string) string {
+	listen = strings.TrimSpace(listen)
+	host, port, err := net.SplitHostPort(listen)
+	if err != nil {
+		if strings.HasPrefix(listen, ":") {
+			host, port = "", strings.TrimPrefix(listen, ":")
+		} else {
+			host, port = "127.0.0.1", "4169"
+		}
+	}
+	if port == "" {
+		port = "4169"
+	}
+	h := strings.Trim(strings.TrimSpace(host), "[]")
+	if h == "" || h == "0.0.0.0" || h == "::" {
+		h = "127.0.0.1"
+	}
+	return "http://" + net.JoinHostPort(h, port)
+}
+
+// extractChatContent 从 OpenAI Chat Completions 响应里取出助手回复文本。
+// 解析不出时返回空字符串，由前端展示原始响应。
+func extractChatContent(raw []byte) string {
+	var v struct {
+		Choices []struct {
+			Message struct {
+				Content any `json:"content"`
+			} `json:"message"`
+			Text string `json:"text"`
+		} `json:"choices"`
+		OutputText string `json:"output_text"`
+	}
+	if err := json.Unmarshal(raw, &v); err != nil || len(v.Choices) == 0 {
+		return v.OutputText
+	}
+	choice := v.Choices[0]
+	if s, ok := choice.Message.Content.(string); ok && s != "" {
+		return s
+	}
+	if parts, ok := choice.Message.Content.([]any); ok {
+		var b strings.Builder
+		for _, p := range parts {
+			if m, ok := p.(map[string]any); ok {
+				if text, ok := m["text"].(string); ok {
+					b.WriteString(text)
+				}
+			}
+		}
+		if b.Len() > 0 {
+			return b.String()
+		}
+	}
+	return choice.Text
 }
 
 // keyState 汇总凭证列表、鉴权状态与快速接入参数。

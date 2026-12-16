@@ -1,9 +1,9 @@
 <script setup>
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { createKey, fetchKeys, revokeKey, setKeyEnforcement } from '../api'
+import { createKey, fetchKeys, revokeKey, runKeyTest, setKeyEnforcement } from '../api'
 import { copyText } from '../utils/clipboard'
-import { fmtTime } from '../utils/format'
+import { fmtMsShort, fmtTime } from '../utils/format'
 
 const loading = ref(false)
 const loaded = ref(false)
@@ -41,6 +41,21 @@ const models = computed(() =>
     ? connect.value.models
     : ['auto'],
 )
+// 快速接入里选中的请求模型：点击模型标签切换，配置片段与 curl 同步更新。
+const selectedModel = ref('')
+const requestModel = computed(
+  () => selectedModel.value || connect.value.auto_model || 'auto',
+)
+const running = ref(false)
+const runResult = ref(null)
+
+watch(
+  models,
+  (list) => {
+    if (!list.includes(selectedModel.value)) selectedModel.value = list[0] || ''
+  },
+  { immediate: true },
+)
 
 watch(
   activeKeys,
@@ -66,26 +81,26 @@ const snippets = computed(() => {
   const base = c.base_url || 'http://127.0.0.1:4169'
   const openai = c.openai_base_url || base.replace(/\/$/, '') + '/v1'
   const token = selectedKey.value?.token || '<请先创建凭证>'
-  const auto = c.auto_model || 'auto'
+  const model = requestModel.value
   const modelList = models.value.map((m) => JSON.stringify(m)).join(', ')
   return {
     json: `{
   "base_url": ${JSON.stringify(base)},
   "api_key": ${JSON.stringify(token)},
-  "model": ${JSON.stringify(auto)},
+  "model": ${JSON.stringify(model)},
   "models": [${modelList}]
 }`,
     claude: `{
   "env": {
     "ANTHROPIC_BASE_URL": ${JSON.stringify(base)},
     "ANTHROPIC_AUTH_TOKEN": ${JSON.stringify(token)},
-    "ANTHROPIC_MODEL": ${JSON.stringify(auto)},
-    "ANTHROPIC_DEFAULT_HAIKU_MODEL": ${JSON.stringify(auto)},
-    "ANTHROPIC_DEFAULT_SONNET_MODEL": ${JSON.stringify(auto)},
-    "ANTHROPIC_DEFAULT_OPUS_MODEL": ${JSON.stringify(auto)}
+    "ANTHROPIC_MODEL": ${JSON.stringify(model)},
+    "ANTHROPIC_DEFAULT_HAIKU_MODEL": ${JSON.stringify(model)},
+    "ANTHROPIC_DEFAULT_SONNET_MODEL": ${JSON.stringify(model)},
+    "ANTHROPIC_DEFAULT_OPUS_MODEL": ${JSON.stringify(model)}
   }
 }`,
-    codex: `model = ${JSON.stringify(auto)}
+    codex: `model = ${JSON.stringify(model)}
 model_provider = "fireneb-router"
 
 [model_providers.fireneb-router]
@@ -96,7 +111,7 @@ experimental_bearer_token = ${JSON.stringify(token)}`,
     curl: `curl "${openai}/chat/completions" \\
   -H "Authorization: Bearer ${token}" \\
   -H "Content-Type: application/json" \\
-  -d '{"model":${JSON.stringify(auto)},"messages":[{"role":"user","content":"你好"}]}'`,
+  -d '{"model":${JSON.stringify(model)},"messages":[{"role":"user","content":"你好"}]}'`,
   }
 })
 
@@ -244,6 +259,46 @@ function disablePastDate(d) {
   return d.getTime() < Date.now() - 24 * 60 * 60 * 1000
 }
 
+// 切换模型或凭证后清掉旧结果，避免把上一次请求的响应当成本次结果。
+watch([requestModel, selectedId], () => {
+  runResult.value = null
+})
+
+function prettyBody(raw) {
+  try {
+    return JSON.stringify(JSON.parse(raw), null, 2)
+  } catch {
+    return raw
+  }
+}
+
+async function runSnippet() {
+  const key = selectedKey.value
+  if (!key?.token) {
+    ElMessage.warning('请先创建可用的访问凭证')
+    return
+  }
+  running.value = true
+  runResult.value = null
+  try {
+    runResult.value = await runKeyTest({
+      key_id: key.id,
+      model: requestModel.value,
+      prompt: '你好',
+    })
+  } catch (e) {
+    runResult.value = {
+      ok: false,
+      status: 0,
+      duration_ms: 0,
+      model: requestModel.value,
+      error: e.message || '运行失败',
+    }
+  } finally {
+    running.value = false
+  }
+}
+
 onMounted(load)
 </script>
 
@@ -372,8 +427,19 @@ onMounted(load)
             </span>
           </div>
           <div class="keys-field keys-field--models">
-            <span class="keys-field-label">可用模型</span>
-            <el-tag v-for="m in models" :key="m" size="small" class="keys-model-tag">{{ m }}</el-tag>
+            <span class="keys-field-label">可用模型（点击选用）</span>
+            <el-tag
+              v-for="m in models"
+              :key="m"
+              size="small"
+              :effect="requestModel === m ? 'dark' : 'light'"
+              class="keys-model-tag"
+              :class="{ 'is-active': requestModel === m }"
+              :title="`点击选择请求模型 ${m}`"
+              @click="selectedModel = m"
+            >
+              {{ m }}
+            </el-tag>
             <el-button size="small" text @click="copy(models.join('\n'), '模型列表')">复制</el-button>
           </div>
         </div>
@@ -391,9 +457,38 @@ onMounted(load)
                 {{ tab.label }}
               </button>
             </div>
-            <el-button size="small" @click="copy(snippet, '配置片段')">复制全部</el-button>
+            <div class="keys-snippet-actions">
+              <el-button
+                v-if="snippetTab === 'curl'"
+                size="small"
+                type="primary"
+                :loading="running"
+                @click="runSnippet"
+              >
+                运行
+              </el-button>
+              <el-button size="small" @click="copy(snippet, '配置片段')">复制全部</el-button>
+            </div>
           </div>
           <pre class="keys-snippet-body">{{ snippet }}</pre>
+          <div v-if="snippetTab === 'curl' && runResult" class="keys-run-result">
+            <div class="keys-run-meta">
+              <el-tag size="small" :type="runResult.ok ? 'success' : 'danger'">
+                {{ runResult.status ? `HTTP ${runResult.status}` : '请求失败' }}
+              </el-tag>
+              <span v-if="runResult.duration_ms">耗时 {{ fmtMsShort(runResult.duration_ms) }}</span>
+              <span v-if="runResult.model">模型 {{ runResult.model }}</span>
+              <span v-if="runResult.error" class="keys-run-error">{{ runResult.error }}</span>
+            </div>
+            <template v-if="runResult.content">
+              <div class="keys-run-label">回复内容</div>
+              <pre class="keys-run-content">{{ runResult.content }}</pre>
+            </template>
+            <details v-if="runResult.body" class="keys-run-raw">
+              <summary>原始响应</summary>
+              <pre>{{ prettyBody(runResult.body) }}</pre>
+            </details>
+          </div>
         </div>
       </template>
     </section>
