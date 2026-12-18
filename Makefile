@@ -45,12 +45,17 @@ VERSION ?= $(shell cat VERSION 2>/dev/null || git describe --tags --abbrev=0 2>/
 COMMIT  ?= $(shell git rev-parse --short HEAD)
 RELEASE_DATE ?= $(shell date +%Y-%m-%d)
 
+# Dev mode (wails dev) adds the "dev" build tag automatically. It uses its own
+# port so it can run beside the installed build (which keeps 4169), reads the
+# repo-root config.json, and disables the single-instance lock.
+DEV_LISTEN ?= 127.0.0.1:4179
+
 .PHONY: help run build dist web clean sync-frontend upgrade
 
 help:
 	@echo "Fireneb Router - available commands"
 	@echo ""
-	@echo "  make run             wails dev (hot reload desktop + frontend)"
+	@echo "  make run             wails dev (dev build: config.json, listen $(DEV_LISTEN), multi-instance ok)"
 	@echo "  make build           build $(DIST_DIR)/$(BINARY)$(EXT) (Wails desktop) with config and docs"
 	@echo "  make sync-frontend   copy internal/web/assets -> frontend/dist"
 	@echo "  make dist            cross-compile $(words $(PLATFORMS)) platforms into $(DIST_DIR)/"
@@ -59,11 +64,12 @@ help:
 	@echo "  make clean           remove $(DIST_DIR)/ and build/bin/"
 	@echo ""
 	@echo "  upgrade targets: $(UPGRADE_EXE)"
-	@echo "  variables: VERSION=$(VERSION) COMMIT=$(COMMIT) RELEASE_DATE=$(RELEASE_DATE)"
+	@echo "  variables: VERSION=$(VERSION) COMMIT=$(COMMIT) RELEASE_DATE=$(RELEASE_DATE) DEV_LISTEN=$(DEV_LISTEN)"
 
 run:
 	@command -v wails >/dev/null 2>&1 || { echo "[error] wails not found"; exit 1; }; \
-	wails dev
+	echo "[run] wails dev (dev listen $(DEV_LISTEN), multi-instance allowed)"; \
+	FIRENEB_ROUTER_DEV_LISTEN="$(DEV_LISTEN)" wails dev
 
 sync-frontend:
 	@echo "[ok] frontend is built by Vite (wails build / npm run build)"

@@ -234,10 +234,6 @@ onBeforeUnmount(() => {
     </div>
     <div v-else class="app-shell">
       <aside class="app-aside">
-        <div class="brand">
-          <h1>Fireneb Router</h1>
-          <span class="sub">本地多协议代理</span>
-        </div>
         <el-menu class="aside-menu-main" :default-active="page" @select="onPageSelect">
           <el-menu-item index="stats">
             <el-icon><DataAnalysis /></el-icon>
@@ -288,7 +284,7 @@ onBeforeUnmount(() => {
       </aside>
 
       <div class="app-body">
-        <header class="app-topbar">
+        <header v-if="page !== 'settings'" class="app-topbar">
           <h2>{{ pageTitle }}</h2>
           <template v-if="page === 'stats'">
             <div class="model-picker">

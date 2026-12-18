@@ -110,25 +110,6 @@ body,
   --el-menu-icon-width: 18px;
 }
 
-.app-aside .brand {
-  padding: 2px 8px 10px;
-}
-
-.app-aside .brand h1 {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 700;
-  letter-spacing: 0.2px;
-  color: var(--fn-text);
-}
-
-.app-aside .brand .sub {
-  display: block;
-  margin-top: 3px;
-  color: var(--fn-muted);
-  font-size: 12px;
-}
-
 .app-aside .el-menu {
   border-right: none;
   background: transparent;
@@ -839,8 +820,7 @@ body,
   flex-direction: column;
 }
 
-.settings-page > .settings-alert,
-.settings-page > .settings-bar {
+.settings-page > .settings-alert {
   flex-shrink: 0;
 }
 
@@ -857,28 +837,18 @@ body,
   border-top: none;
 }
 
-.settings-bar {
+.settings-toolbar {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
-  margin: 0;
-  padding: 8px var(--fn-page-pad-x);
-  background: var(--fn-surface);
-  border: none;
-  border-bottom: 1px solid var(--fn-border);
-  border-radius: 0;
+  margin-bottom: 10px;
 }
 
-.settings-bar .spacer {
+.settings-toolbar .spacer {
   flex: 1;
   min-width: 8px;
-}
-
-.settings-bar-hint {
-  min-width: 0;
-  font-size: 12px;
-  line-height: 1.35;
 }
 
 .settings-bar-actions {
@@ -1276,7 +1246,7 @@ body,
   gap: 2px;
   width: fit-content;
   max-width: 100%;
-  margin: 0 0 10px;
+  margin: 0;
   padding: 3px;
   background: var(--fn-surface-2);
   border: 1px solid var(--fn-border);
@@ -1641,9 +1611,6 @@ body,
   }
   .app-aside {
     width: 72px;
-  }
-  .app-aside .brand .sub {
-    font-size: 10px;
   }
   .app-aside .el-menu-item span {
     display: none;

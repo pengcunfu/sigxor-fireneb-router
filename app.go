@@ -13,6 +13,7 @@ import (
 	"ccproxy/internal/brand"
 	"ccproxy/internal/config"
 	"ccproxy/internal/daemon"
+	"ccproxy/internal/devmode"
 	"ccproxy/internal/keys"
 	"ccproxy/internal/logx"
 	"ccproxy/internal/proxy"
@@ -238,8 +239,11 @@ func (a *App) DashboardHandler() http.Handler {
 
 func (a *App) startProxy() error {
 	// 已有存活实例时不抢端口：由单实例锁唤起对方窗口；这里直接失败提示。
-	if info, ok := daemon.LivingInstance(a.cfgPath); ok && info.PID != os.Getpid() {
-		return fmt.Errorf("%s 已在运行 (PID %d)。若看不到窗口，请点托盘图标或先执行 stop 再打开", brand.Name, info.PID)
+	// 开发模式不做单实例限制，允许与正式版及多个开发实例同时运行。
+	if !devmode.Enabled {
+		if info, ok := daemon.LivingInstance(a.cfgPath); ok && info.PID != os.Getpid() {
+			return fmt.Errorf("%s 已在运行 (PID %d)。若看不到窗口，请点托盘图标或先执行 stop 再打开", brand.Name, info.PID)
+		}
 	}
 
 	cfg, err := config.LoadConfig(a.cfgPath)
@@ -276,12 +280,16 @@ func (a *App) startProxy() error {
 	// SSE 达不到实时效果，改为把事件抛到前端，前端收到后重新拉取统计。
 	a.watchStats(rec)
 
-	pidFile := daemon.PIDFilePath(a.cfgPath)
+	// 开发模式不读写 pid 文件：既不做实例判断，也不覆盖正式版的 pid。
+	pidFile := ""
 	myPID := os.Getpid()
-	_ = os.Remove(daemon.ResolvePIDFile(a.cfgPath))
-	_ = os.Remove(daemon.PIDFilePath(a.cfgPath))
-	if err := daemon.WritePIDFile(pidFile, myPID); err != nil {
-		lg.Printf("警告: 写入 pid 文件 %s 失败: %v", pidFile, err)
+	if !devmode.Enabled {
+		pidFile = daemon.PIDFilePath(a.cfgPath)
+		_ = os.Remove(daemon.ResolvePIDFile(a.cfgPath))
+		_ = os.Remove(daemon.PIDFilePath(a.cfgPath))
+		if err := daemon.WritePIDFile(pidFile, myPID); err != nil {
+			lg.Printf("警告: 写入 pid 文件 %s 失败: %v", pidFile, err)
+		}
 	}
 
 	srv := &http.Server{
@@ -291,6 +299,10 @@ func (a *App) startProxy() error {
 	}
 
 	a.logStartup(lg, cfg)
+	if devmode.Enabled {
+		lg.Printf("开发模式：监听 %s（已忽略配置里的 listen），不限制多实例；可用 %s 换端口",
+			cfg.Listen, devmode.EnvListen)
+	}
 	switch {
 	case !cfg.RequireKeyEnabled():
 		lg.Printf("访问凭证 %s（强制校验已在配置中关闭，模型调用不校验）", ks.Path())
@@ -364,7 +376,7 @@ func (a *App) startTray() {
 	a.mu.Unlock()
 
 	go tray.Run(tray.Options{
-		Tooltip: brand.Name + " · " + listen,
+		Tooltip: devmode.WindowTitle() + " · " + listen,
 		CfgPath: cfgPath,
 		OnOpenPanel: func() {
 			a.ShowPanel()
@@ -469,7 +481,8 @@ func (a *App) assetMiddleware(next http.Handler) http.Handler {
 //
 // 普通打开（双击 / 终端 run）一律显示桌面窗口。
 // 仅 daemon.Start / 开机自启（DaemonEnvKey 且非 GUI 双击）才静默托盘。
-// 二次启动走单实例锁，唤起已有窗口，不再打开浏览器。
+// 二次启动走单实例锁，唤起已有窗口，不再打开浏览器；
+// 开发模式（wails dev）不启用单实例锁，窗口标题加「开发模式」后缀以便区分。
 func runDesktop(cfgPath string, guiLaunch bool) error {
 	daemonOnly := os.Getenv(logx.DaemonEnvKey) == "1" && !guiLaunch
 	startHidden := daemonOnly
@@ -477,8 +490,19 @@ func runDesktop(cfgPath string, guiLaunch bool) error {
 
 	app := NewApp(cfgPath, startHidden, showOnReady)
 
+	var singleInstance *options.SingleInstanceLock
+	if !devmode.Enabled {
+		singleInstance = &options.SingleInstanceLock{
+			// 固定 ID：任务栏 / Dock 钉住的图标再次单击走二次启动，唤起已有窗口。
+			UniqueId: brand.AutostartKey,
+			OnSecondInstanceLaunch: func(_ options.SecondInstanceData) {
+				app.ShowPanel()
+			},
+		}
+	}
+
 	err := wails.Run(&options.App{
-		Title:                    brand.Name,
+		Title:                    devmode.WindowTitle(),
 		Width:                    960,
 		Height:                   600,
 		MinWidth:                 760,
@@ -491,18 +515,12 @@ func runDesktop(cfgPath string, guiLaunch bool) error {
 			Assets:     assets,
 			Middleware: app.assetMiddleware,
 		},
-		OnStartup:     app.startup,
-		OnDomReady:    app.domReady,
-		OnShutdown:    app.shutdown,
-		OnBeforeClose: app.beforeClose,
-		Bind:          []interface{}{app},
-		SingleInstanceLock: &options.SingleInstanceLock{
-			// 固定 ID：任务栏 / Dock 钉住的图标再次单击走二次启动，唤起已有窗口。
-			UniqueId: brand.AutostartKey,
-			OnSecondInstanceLaunch: func(_ options.SecondInstanceData) {
-				app.ShowPanel()
-			},
-		},
+		OnStartup:          app.startup,
+		OnDomReady:         app.domReady,
+		OnShutdown:         app.shutdown,
+		OnBeforeClose:      app.beforeClose,
+		Bind:               []interface{}{app},
+		SingleInstanceLock: singleInstance,
 		Windows: &windows.Options{
 			WebviewIsTransparent: false,
 			WindowIsTranslucent:  false,

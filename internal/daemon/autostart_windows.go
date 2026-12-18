@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"ccproxy/internal/brand"
+	"ccproxy/internal/devmode"
 
 	"golang.org/x/sys/windows/registry"
 )
@@ -38,7 +39,8 @@ func autostartCommand(cfgPath string) (string, error) {
 }
 
 // AutostartSupported 表示当前平台支持开机自启。
-func AutostartSupported() bool { return true }
+// 开发构建（wails dev）不支持：避免把 build/bin 下的临时产物写进启动项、覆盖正式版的设置。
+func AutostartSupported() bool { return !devmode.Enabled }
 
 // AutostartEnabled 判断当前用户是否已开启开机自启（新/旧注册表项或旧版计划任务）。
 func AutostartEnabled() bool {
@@ -67,6 +69,10 @@ func autostartTaskInstalled() bool {
 
 // Install 注册当前用户开机自启（登录后启动，无需管理员）。
 func Install(cfgPath string) error {
+	// 开发模式的 exe 是 build/bin 下的临时产物，写进启动项只会破坏正式版配置。
+	if !AutostartSupported() {
+		return fmt.Errorf("开发模式不支持开机自启（避免覆盖正式版启动项）")
+	}
 	cmd, err := autostartCommand(cfgPath)
 	if err != nil {
 		return err
@@ -99,6 +105,9 @@ func Install(cfgPath string) error {
 
 // Uninstall 移除开机自启（新/旧注册表项与旧版计划任务）。
 func Uninstall(_ string) error {
+	if !AutostartSupported() {
+		return fmt.Errorf("开发模式不支持修改开机自启（避免覆盖正式版设置）")
+	}
 	removed := false
 
 	k, err := registry.OpenKey(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\Run`, registry.SET_VALUE)

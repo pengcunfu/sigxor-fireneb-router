@@ -19,6 +19,7 @@ import (
 	"ccproxy/internal/daemon"
 	"ccproxy/internal/keys"
 	"ccproxy/internal/pricing"
+	"ccproxy/internal/reveal"
 	"ccproxy/internal/stats"
 )
 
@@ -83,6 +84,8 @@ type dashOptions struct {
 	recorder     *stats.StatsRecorder
 	// keys 是访问凭证集合；未注入时凭证页只展示不可用状态。
 	keys *keys.Store
+	// reveal 在文件管理器中定位配置文件；未注入时用 internal/reveal 的平台实现。
+	reveal func(path string) error
 	// statsPathFallback 是 NewHandler 传入的统计库路径，配置读不到时使用。
 	statsPathFallback string
 
@@ -136,6 +139,16 @@ func WithAutostart(cfgPath string) dashOption {
 // WithKeys 让面板管理访问凭证。
 func WithKeys(ks *keys.Store) dashOption {
 	return func(o *dashOptions) { o.keys = ks }
+}
+
+// WithReveal 替换「在文件管理器中定位配置文件」的实现。
+// 未注入时用 internal/reveal；测试里注入桩函数，避免真的弹出资源管理器。
+func WithReveal(fn func(path string) error) dashOption {
+	return func(o *dashOptions) {
+		if fn != nil {
+			o.reveal = fn
+		}
+	}
 }
 
 // NewHandler 返回统计面板的 HTTP handler。
@@ -267,6 +280,28 @@ func NewHandler(statsPath string, opts ...dashOption) (http.Handler, error) {
 			"restart_required": restart,
 			"models":           buildModelState(o.holder.Get()),
 		})
+	})
+
+	mux.HandleFunc("POST /dashboard/api/config/reveal", func(w http.ResponseWriter, r *http.Request) {
+		// 会在本机拉起文件管理器，只允许本机操作。
+		if !isLoopbackRequest(r) {
+			writeJSON(w, http.StatusForbidden, map[string]any{"error": "只允许本机打开配置文件位置"})
+			return
+		}
+		if o.holder == nil {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "配置未加载"})
+			return
+		}
+		path := o.holder.Path()
+		fn := o.reveal
+		if fn == nil {
+			fn = reveal.InFolder
+		}
+		if err := fn(path); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error(), "path": path})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "path": path})
 	})
 
 	mux.HandleFunc("GET /dashboard/api/autostart", func(w http.ResponseWriter, r *http.Request) {

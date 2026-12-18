@@ -19,6 +19,8 @@
 
 配置文件里的 `log_file`、`stats_file` 如果是相对路径，**按配置文件所在目录解析**，不是按当前工作目录解析。
 
+开发模式（`wails dev` / `make run`）与正式版并存：读项目根目录的 `config.json`，监听 `127.0.0.1:4179`（忽略配置里的 `listen`，不写回文件；可用 `FIRENEB_ROUTER_DEV_LISTEN` 覆盖），不做单实例限制、不读写 pid 文件、不提供开机自启切换。`make build` / `make dist` / `make web` 不带 `dev` 标签，行为与正式版一致。
+
 首次部署先生成模板：
 
 ```bat

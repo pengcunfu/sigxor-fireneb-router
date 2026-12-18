@@ -16,6 +16,7 @@ import (
 	"ccproxy/internal/brand"
 	"ccproxy/internal/config"
 	"ccproxy/internal/daemon"
+	"ccproxy/internal/devmode"
 	"ccproxy/internal/keys"
 	"ccproxy/internal/logx"
 	"ccproxy/internal/proxy"
@@ -57,8 +58,11 @@ func cmdServe(cfgPath string, opts Options, args []string) error {
 	cfg.Listen = listen
 
 	// 同一份配置只允许一个实例，避免抢端口和写坏统计库。
-	if info, ok := daemon.LivingInstance(cfgPath); ok {
-		return fmt.Errorf("%s 已在运行 (PID %d)", brand.Name, info.PID)
+	// 开发模式不做此项限制，便于和正式版或多开发实例同时运行。
+	if !devmode.Enabled {
+		if info, ok := daemon.LivingInstance(cfgPath); ok {
+			return fmt.Errorf("%s 已在运行 (PID %d)", brand.Name, info.PID)
+		}
 	}
 
 	lg := logx.NewLoggerWithRetention(cfg.LogFile, cfg.RetentionDays())

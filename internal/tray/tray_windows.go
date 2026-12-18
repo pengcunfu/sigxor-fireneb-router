@@ -84,24 +84,26 @@ func onReady(opts Options) {
 	mOpen := systray.AddMenuItem("打开面板", "打开统计与设置面板")
 	mOpen.Click(openPanel)
 
-	mAuto := systray.AddMenuItemCheckbox("开机自启动", "登录 Windows 后自动启动 "+brand.Name, daemon.AutostartEnabled())
-	mAuto.Click(func() {
-		if daemon.AutostartEnabled() {
-			if err := daemon.Uninstall(opts.CfgPath); err != nil {
-				systray.SetTooltip("取消开机自启失败: " + err.Error())
+	if daemon.AutostartSupported() {
+		mAuto := systray.AddMenuItemCheckbox("开机自启动", "登录 Windows 后自动启动 "+brand.Name, daemon.AutostartEnabled())
+		mAuto.Click(func() {
+			if daemon.AutostartEnabled() {
+				if err := daemon.Uninstall(opts.CfgPath); err != nil {
+					systray.SetTooltip("取消开机自启失败: " + err.Error())
+					return
+				}
+				mAuto.Uncheck()
+				systray.SetTooltip(tip + " · 已取消开机自启")
 				return
 			}
-			mAuto.Uncheck()
-			systray.SetTooltip(tip + " · 已取消开机自启")
-			return
-		}
-		if err := daemon.Install(opts.CfgPath); err != nil {
-			systray.SetTooltip("开启开机自启失败: " + err.Error())
-			return
-		}
-		mAuto.Check()
-		systray.SetTooltip(tip + " · 已开启开机自启")
-	})
+			if err := daemon.Install(opts.CfgPath); err != nil {
+				systray.SetTooltip("开启开机自启失败: " + err.Error())
+				return
+			}
+			mAuto.Check()
+			systray.SetTooltip(tip + " · 已开启开机自启")
+		})
+	}
 
 	systray.AddSeparator()
 	mQuit := systray.AddMenuItem("退出", "停止代理并退出")

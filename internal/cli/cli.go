@@ -14,6 +14,7 @@ import (
 	"ccproxy/internal/brand"
 	"ccproxy/internal/config"
 	"ccproxy/internal/daemon"
+	"ccproxy/internal/devmode"
 	"ccproxy/internal/logx"
 	"ccproxy/internal/web"
 )
@@ -144,8 +145,14 @@ func parseArgs(args []string) (cfgPath, cmd string, cmdArgs []string, err error)
 	return cfgPath, cmd, cmdArgs, nil
 }
 
-// defaultConfigPath 返回可执行文件同目录的 config.json。
+// defaultConfigPath 返回默认配置路径。
+//
+// 正式构建是可执行文件同目录的 config.json；
+// wails dev 的开发产物在 build/bin 下，开发模式改为读取项目根目录的 config.json。
 func defaultConfigPath() string {
+	if p := devmode.DefaultConfigPath(); p != "" {
+		return p
+	}
 	exe, err := os.Executable()
 	if err != nil {
 		return "config.json"
@@ -156,6 +163,10 @@ func defaultConfigPath() string {
 // printUsage 打印命令帮助。
 func printUsage(version string) {
 	fmt.Printf("%s %s —— 按时段自动切换、也可按模型名直连的本地多协议代理\n\n", brand.Name, version)
+	if devmode.Enabled {
+		fmt.Printf("开发构建：默认配置为当前目录 config.json，监听 %s（可用 %s 覆盖），不限制多实例。\n\n",
+			devmode.ListenOverride(), devmode.EnvListen)
+	}
 	fmt.Printf(`用法:
   %s [命令] [-c 配置文件]
 

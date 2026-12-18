@@ -7,7 +7,7 @@ import (
 	"syscall"
 	"unsafe"
 
-	"ccproxy/internal/brand"
+	"ccproxy/internal/devmode"
 
 	"golang.org/x/sys/windows"
 )
@@ -64,7 +64,8 @@ type winInput struct {
 }
 
 func mainWindowHwnd() uintptr {
-	title, err := syscall.UTF16PtrFromString(brand.Name)
+	// 开发模式窗口标题带「开发模式」后缀，按实际标题查找才不会误唤正式版窗口。
+	title, err := syscall.UTF16PtrFromString(devmode.WindowTitle())
 	if err != nil {
 		return 0
 	}

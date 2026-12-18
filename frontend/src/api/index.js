@@ -253,6 +253,15 @@ export function saveConfig(body) {
   })
 }
 
+/**
+ * 在系统文件管理器中定位 config.json。
+ *
+ * 桌面版与浏览器版都可用（只允许本机请求）；远程部署的面板会返回 403。
+ */
+export function revealConfigFile() {
+  return request('/config/reveal', { method: 'POST' })
+}
+
 export function fetchAutostart() {
   return request('/autostart')
 }

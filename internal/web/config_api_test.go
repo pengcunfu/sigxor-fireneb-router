@@ -235,4 +235,45 @@ func TestDashboardConfigAPI(t *testing.T) {
 			t.Errorf("状态码 = %d, want 403", rr.Code)
 		}
 	})
+
+	t.Run("打开配置文件位置", func(t *testing.T) {
+		var got string
+		h, err := NewHandler(filepath.Join(dir, "calls.jsonl"),
+			WithConfig(holder),
+			WithReveal(func(p string) error { got = p; return nil }))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		req := httptest.NewRequest(http.MethodPost, "/dashboard/api/config/reveal", nil)
+		req.RemoteAddr = "127.0.0.1:12345"
+		rr := httptest.NewRecorder()
+		h.ServeHTTP(rr, req)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("状态码 = %d: %s", rr.Code, rr.Body.String())
+		}
+		if got != cfgPath {
+			t.Errorf("定位路径 = %q, want %q", got, cfgPath)
+		}
+	})
+
+	t.Run("非本机打开配置文件位置被拒绝", func(t *testing.T) {
+		called := false
+		h, err := NewHandler(filepath.Join(dir, "calls.jsonl"),
+			WithConfig(holder),
+			WithReveal(func(string) error { called = true; return nil }))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest(http.MethodPost, "/dashboard/api/config/reveal", nil)
+		req.RemoteAddr = "203.0.113.7:12345"
+		rr := httptest.NewRecorder()
+		h.ServeHTTP(rr, req)
+		if rr.Code != http.StatusForbidden {
+			t.Errorf("状态码 = %d, want 403", rr.Code)
+		}
+		if called {
+			t.Error("远程请求不应触发本机文件管理器")
+		}
+	})
 }

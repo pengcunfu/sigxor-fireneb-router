@@ -512,9 +512,20 @@ token 用量来自上游响应里的 `usage` 字段：流式响应按 SSE 的 `d
 cd frontend
 npm install
 npm run dev
-:: 或整应用热重载
+:: 或整应用热重载（等价于 make run）
 wails dev
+:: 默认开发端口 127.0.0.1:4179，可换端口：
+make run DEV_LISTEN=127.0.0.1:4189
 ```
+
+开发模式由 `wails dev` 自动加的 `dev` 构建标签识别，和已安装的正式版互不干扰：
+
+- 读取项目根目录的 `config.json`（正式版读可执行文件同目录），不用复制配置；
+- 监听 `127.0.0.1:4179`，忽略配置里的 `listen`（只改内存不写回文件），可用 `FIRENEB_ROUTER_DEV_LISTEN` 覆盖；
+- 不启用 Wails 单实例锁，也不检查/写入 pid 文件，可与正式版同时运行、`stop` 不会误杀开发实例；
+- 窗口标题与托盘提示带「开发模式」后缀，便于区分；
+- 不提供开机自启切换，避免把 `build/bin` 下的临时产物写进启动项；
+- 统计库、日志、凭证仍沿用 `config.json` 所在目录，开发数据与正式版（安装目录）分开。
 
 代理没跑时可用独立命令起面板（同样内嵌前端，浏览器可直接打开）：
 
@@ -637,8 +648,10 @@ make build
 本地开发桌面壳也可用：
 
 ```bat
-wails dev
+make run      :: 等价于 wails dev，开发模式见上文说明
 ```
+
+`make build` / `make dist` / `make web` 不带 `dev` 标签，行为与正式版完全一致；`go vet` / `go test` 默认也按正式构建编译，dev 专属代码见 `internal/devmode`（`go test -tags dev ./internal/devmode`）。
 
 单元测试覆盖：时间窗口/跨天、按模型名直连与 auto 回退、全局默认模型的选路与配置校验、三种协议的路径识别与映射、provider 级与端点级配置回退、鉴权头替换、model 覆盖、缺失协议端点的错误结构、token 用量的解析（流式与非流式）与聚合、调用记录的读写与聚合、统计面板的页面与接口、面板的模型列表与切换接口、全量配置读写与非法配置还原、根路径/旧前缀跳转、配置热加载、保序 JSON 编辑、TOML 段的增删改。
 

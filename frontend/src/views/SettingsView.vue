@@ -5,7 +5,7 @@ import SettingsBasic from '../components/settings/SettingsBasic.vue'
 import SettingsPricing from '../components/settings/SettingsPricing.vue'
 import SettingsProviders from '../components/settings/SettingsProviders.vue'
 import SettingsWindows from '../components/settings/SettingsWindows.vue'
-import { fetchConfig, saveConfig } from '../api'
+import { fetchConfig, revealConfigFile, saveConfig } from '../api'
 import { openDevTools } from '../utils/devtools'
 
 const emit = defineEmits(['models-updated'])
@@ -250,6 +250,21 @@ function collect() {
   return body
 }
 
+// 「打开配置文件位置」走本机接口，桌面版和本机浏览器都能用；
+// 远程部署的面板会被后端以 403 拒绝，这里给出明确提示。
+const revealing = ref(false)
+
+async function revealConfig() {
+  revealing.value = true
+  try {
+    await revealConfigFile()
+  } catch (e) {
+    ElMessage.error('无法打开配置文件位置：' + e.message)
+  } finally {
+    revealing.value = false
+  }
+}
+
 async function save() {
   saving.value = true
   try {
@@ -290,31 +305,30 @@ onBeforeUnmount(() => {
       class="settings-alert"
     />
 
-    <div class="settings-bar">
-      <el-button size="small" text @click="openDevTools">开发者工具</el-button>
-      <span class="muted settings-bar-hint">路由相关保存即生效；监听与日志路径需重启</span>
-      <span class="spacer" />
-      <div class="settings-bar-actions">
-        <el-button size="small" :loading="loading" @click="load">重新加载</el-button>
-        <el-button type="primary" size="small" :loading="saving" @click="save">保存</el-button>
-      </div>
-    </div>
-
     <section :key="configRevision" class="settings-tabs">
-      <div class="settings-tab-bar" role="tablist" aria-label="设置分类">
-        <button
-          v-for="tab in tabItems"
-          :key="tab.id"
-          type="button"
-          role="tab"
-          class="settings-tab"
-          :class="{ active: settingsTab === tab.id }"
-          :aria-selected="settingsTab === tab.id"
-          @click="settingsTab = tab.id"
-        >
-          <span class="settings-tab-text">{{ tab.label }}</span>
-          <span v-if="tab.count" class="settings-tab-count">{{ tab.count }}</span>
-        </button>
+      <div class="settings-toolbar">
+        <div class="settings-tab-bar" role="tablist" aria-label="设置分类">
+          <button
+            v-for="tab in tabItems"
+            :key="tab.id"
+            type="button"
+            role="tab"
+            class="settings-tab"
+            :class="{ active: settingsTab === tab.id }"
+            :aria-selected="settingsTab === tab.id"
+            @click="settingsTab = tab.id"
+          >
+            <span class="settings-tab-text">{{ tab.label }}</span>
+            <span v-if="tab.count" class="settings-tab-count">{{ tab.count }}</span>
+          </button>
+        </div>
+        <span class="spacer" />
+        <div class="settings-bar-actions">
+          <el-button size="small" text :loading="revealing" @click="revealConfig">打开配置文件位置</el-button>
+          <el-button size="small" text @click="openDevTools">开发者工具</el-button>
+          <el-button size="small" :loading="loading" @click="load">重新加载</el-button>
+          <el-button type="primary" size="small" :loading="saving" @click="save">保存</el-button>
+        </div>
       </div>
       <div ref="panelsEl" class="settings-tab-panels">
         <SettingsBasic v-if="visitedTabs.basic" v-show="settingsTab === 'basic'" :draft="draft" />

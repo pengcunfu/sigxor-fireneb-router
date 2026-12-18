@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"ccproxy/internal/brand"
+	"ccproxy/internal/devmode"
 )
 
 const (
@@ -266,6 +267,11 @@ func LoadConfig(path string) (*Config, error) {
 	}
 	if cfg.Listen == "" {
 		cfg.Listen = "127.0.0.1:4169"
+	}
+	// 开发模式固定使用开发端口，只改内存不写回文件，避免和已安装的正式版抢端口。
+	// 每次重载配置都会再次应用，面板展示的接入地址也始终指向开发端口。
+	if addr := devmode.ListenOverride(); addr != "" {
+		cfg.Listen = addr
 	}
 	if cfg.LogFile == "" {
 		cfg.LogFile = brand.DefaultLogFile
