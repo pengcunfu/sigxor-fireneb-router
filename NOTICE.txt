@@ -1,0 +1,37 @@
+Fireneb Router
+Copyright (c) 2026 Fireneb. All rights reserved.
+
+NOTICE / 声明
+
+一、软件归属
+本软件「Fireneb Router」（以下简称"本软件"）及其程序、界面、图标与随附文档的版权归 Fireneb 所有。
+"Fireneb"、"Fireneb Router" 及相关标识为本项目名称，未经许可不得用于暗示官方背书或授权。
+
+二、使用说明
+1. 本软件是本地运行的代理与协议透传工具，仅负责将请求转发到用户自行配置的上游服务，
+   不提供任何模型服务，也不代表任何模型厂商。
+2. 用户需自行获取并配置上游服务的 API Key，并确保其使用方式符合上游服务条款及适用法律法规。
+3. 本软件按原样提供，不附带任何明示或默示的担保；因配置、网络、上游服务或使用不当造成的损失，
+   由使用者自行承担。
+
+三、数据与隐私
+1. 配置文件、访问凭证、调用统计数据库、pid 文件与运行日志均保存在本机，本软件不会主动上传。
+2. 统计数据库与 pid 文件默认位于可执行文件同目录的 data 目录下。
+3. 配置文件与访问凭证包含敏感信息，请妥善保管，不要随发布包外发或提交到代码仓库。
+
+四、第三方开源组件
+本软件在构建与运行时使用了以下第三方开源组件，其版权与许可归各自作者所有，
+并遵循各自项目的许可证（详见对应项目仓库）：
+
+- Go 语言运行时与标准库（BSD-3-Clause）
+- Wails v2（MIT）
+- Vue 3（MIT）
+- Element Plus（MIT）
+- Apache ECharts（Apache-2.0）
+- CodeMirror（MIT）
+- Remix Icon（Apache-2.0）
+- modernc.org/sqlite（BSD-3-Clause）
+- energye/systray（Apache-2.0）
+- golang.org/x/sys（BSD-3-Clause）
+
+本声明不改变上述第三方组件原有许可证所赋予的权利与义务。

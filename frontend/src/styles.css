@@ -103,7 +103,7 @@ body,
   border-right: 1px solid var(--fn-border);
   display: flex;
   flex-direction: column;
-  padding: 0 8px 8px;
+  padding: 8px;
   --el-menu-item-height: 40px;
   --el-menu-item-font-size: 13px;
   --el-menu-base-level-padding: 12px;
@@ -118,6 +118,12 @@ body,
 .app-aside .el-menu-item {
   margin: 1px 0;
   border-radius: 6px;
+}
+
+.app-aside .el-menu-item:first-child,
+.app-aside .el-menu-item:last-child {
+  margin-top: 0;
+  margin-bottom: 0;
 }
 
 .app-aside .el-menu-item [class^='el-icon'] {
@@ -901,6 +907,7 @@ body,
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
+  padding: 6px;
 }
 
 .calls-empty {
@@ -921,8 +928,14 @@ body,
 }
 
 .call-row {
-  padding: 5px 8px;
-  border-bottom: 1px solid var(--fn-border);
+  padding: 6px 8px;
+  border: 1px solid var(--fn-border);
+  border-radius: 6px;
+  background: var(--fn-surface);
+}
+
+.call-row + .call-row {
+  margin-top: 4px;
 }
 
 .call-row--alt {
@@ -931,6 +944,7 @@ body,
 
 .call-row:hover {
   background: rgba(51, 112, 255, 0.06);
+  border-color: rgba(51, 112, 255, 0.28);
 }
 
 .call-line {
@@ -1281,6 +1295,18 @@ body,
   overflow-x: hidden;
   overflow-y: auto;
   padding-bottom: var(--fn-page-pad-y);
+}
+
+.settings-footer {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  padding: 8px 0 10px;
+  border-top: 1px solid var(--fn-border);
+}
+
+.settings-footer .el-button {
+  margin: 0;
 }
 
 .settings-section {

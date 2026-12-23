@@ -11,13 +11,15 @@
 | 文件 | 默认位置 | 说明 |
 | --- | --- | --- |
 | `config.json` | 可执行文件同目录 | 主配置；可用 `-c/--config` 指定其他路径 |
-| `fireneb-router-<配置名>.pid` | 配置文件同目录 | 后台进程 pid，例如 `config.json` → `fireneb-router-config.pid` |
+| `CONFIGURATION.md` / `NOTICE.txt` | 可执行文件同目录 | 配置说明与版权声明文件，随构建产物一起分发 |
+| `data\` | 配置文件同目录 | 运行数据目录，存放统计数据库与 pid 文件 |
+| `fireneb-router-<配置名>.pid` | `data\` 目录 | 后台进程 pid，例如 `config.json` → `data\fireneb-router-config.pid` |
 | 日志 | `log_file` 指定 | 按天切分，见第 8 节 |
-| 调用统计 | `stats_file` 指定 | 默认 SQLite 数据库 `fireneb-router-stats.db` |
+| 调用统计 | `stats_file` 指定 | 默认 SQLite 数据库 `data\fireneb-router-stats.db` |
 | `fireneb-router-<配置名>-keys.json` | 配置文件同目录 | 访问凭证，例如 `config.json` → `fireneb-router-config-keys.json`；独立于 `config.json` |
 | `config.json.bak` | 配置文件同目录 | 面板保存配置或切换默认模型前的滚动备份（只留一份） |
 
-配置文件里的 `log_file`、`stats_file` 如果是相对路径，**按配置文件所在目录解析**，不是按当前工作目录解析。
+配置文件里的 `log_file` 如果是相对路径，**按配置文件所在目录解析**；`stats_file` 如果是相对路径，**按配置文件同目录的 `data` 目录解析**（默认配置与可执行文件同目录，因此 `data` 就在可执行文件目录下），都不是按当前工作目录解析。升级前放在配置文件同目录的统计库（含 `-wal` / `-shm` 伴生文件）会在首次加载配置时自动迁移进 `data\`，无需手动搬移。
 
 开发模式（`wails dev` / `make run`）与正式版并存：读项目根目录的 `config.json`，监听 `127.0.0.1:4179`（忽略配置里的 `listen`，不写回文件；可用 `FIRENEB_ROUTER_DEV_LISTEN` 覆盖），不做单实例限制、不读写 pid 文件、不提供开机自启切换。`make build` / `make dist` / `make web` 不带 `dev` 标签，行为与正式版一致。
 
@@ -101,7 +103,7 @@ dist\FirenebRouter.exe gen-config
 | --- | --- | --- | --- | --- |
 | `listen` | string | 否 | `127.0.0.1:4169` | 代理监听地址。改端口只改这里；改完需重启进程 |
 | `log_file` | string | 否 | `logs/fireneb-router.log` | 运行日志基名；相对路径按配置文件目录解析。改完需重启 |
-| `stats_file` | string | 否 | `fireneb-router-stats.db` | 调用统计存储路径；以 `.jsonl` 结尾时自动迁移到同名 `.db`。改完需重启 |
+| `stats_file` | string | 否 | `fireneb-router-stats.db` | 调用统计存储路径，相对路径按配置文件同目录的 `data` 目录解析；以 `.jsonl` 结尾时自动迁移到同名 `.db`。改完需重启 |
 | `default_provider` | string | **是** | 无 | 未命中任何时段时使用的 provider，必须存在于 `providers` |
 | `default_model` | string | 否 | 空 | 全局默认模型：客户端没指定可识别模型时直连它，留空则按时段路由 |
 | `require_key` | bool | 否 | `true` | 是否强制校验访问凭证。省略视为开启；设为 `false` 后即使已创建凭证也直接放行，写入后立即生效 |
@@ -414,7 +416,7 @@ dist\FirenebRouter.exe -c D:\path\to\config.json status
 dist\FirenebRouter.exe status --config D:\path\to\config.json
 ```
 
-`-c/--config` 可以放在命令前后。pid 文件按配置文件名区分，同一目录可以并存多份配置，但 `listen` 端口不能冲突。
+`-c/--config` 可以放在命令前后。pid 文件按配置文件名区分并放在配置文件同目录的 `data\` 下，同一目录可以并存多份配置，但 `listen` 端口不能冲突。
 
 ### 7.1 统计命令
 
@@ -491,7 +493,7 @@ logs/fireneb-router.log  →  logs/fireneb-router.2026-12-02.log
 
 ### 8.2 调用统计
 
-`stats_file` 默认是 **SQLite** 数据库（`fireneb-router-stats.db`，WAL 模式）。配置若仍写成 `*.jsonl`，会自动改用同名 `.db`，并在首次打开时把旧 JSONL 一次性迁移进去（仅当新库为空时迁移）。
+`stats_file` 默认是 **SQLite** 数据库（`data\fireneb-router-stats.db`，WAL 模式）。相对路径落在配置文件同目录的 `data` 目录下；旧版放在配置文件同目录的统计库会在首次加载配置时自动迁移到 `data\`。配置若仍写成 `*.jsonl`，会自动改用同名 `.db`，并在首次打开时把旧 JSONL 一次性迁移进去（仅当新库为空时迁移）。
 
 调用记录默认**永久保留**，与运行日志分开配置：`stats_retention_days` 为 `0` 或 `-1` 时永久保留，正整数时只保留最近 N 天（启动时清理一次，之后每天首次写入时再清理）。统计与 Token 用量全部来自这个数据库，不解析运行日志。
 
@@ -755,6 +757,9 @@ scripts\build.cmd   :: 没装 make 时的 Windows 构建脚本
 
 - `FirenebRouter.exe`（或平台对应二进制）
 - `config.json`（根目录存在时复制）
-- 本目录下的文档（`docs\*.md`），例如 `dist\CONFIGURATION.md`
+- `CONFIGURATION.md`（完整配置文档）
+- `NOTICE.txt`（版权与第三方组件声明）
+
+首次运行会在可执行文件同目录生成 `data\` 目录，用于存放统计数据库和 pid 文件；运行日志仍在配置里的 `log_file` 指定位置（默认 `logs\`）。
 
 `make dist` 的发布包同样会把文档放在二进制旁边。分发时可以直接把整个 `dist\` 目录交给使用者；`config.json` 含 Key，发布前请自行移除或替换为模板。

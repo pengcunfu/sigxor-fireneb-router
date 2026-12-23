@@ -25,6 +25,7 @@ fireneb-router-linux-amd64     # 单二进制，前端已嵌入
 fireneb-router.service         # systemd unit 模板
 WEB_DEPLOY.md                  # 本文档
 CONFIGURATION.md               # 配置字段说明
+NOTICE.txt                         # 版权与第三方组件声明
 ```
 
 不装 GNU Make 时手动构建：
@@ -218,7 +219,7 @@ sudo systemctl start fireneb-router
 反代没有传 `X-Forwarded-Host`。按上面的 Nginx / Caddy 示例补齐请求头。
 
 **端口被占用 / 提示已在运行**
-同一份配置已有实例在跑。`serve` 会写 pid 文件（`fireneb-router-config.pid`），
+同一份配置已有实例在跑。`serve` 会在配置文件同目录的 `data\` 下写 pid 文件（`data/fireneb-router-config.pid`），
 停止旧进程后重启；不同环境请用不同的 `-c` 配置文件。
 
 **配置里的 API Key 会暴露吗**

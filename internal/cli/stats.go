@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"ccproxy/internal/brand"
 	"ccproxy/internal/config"
 	"ccproxy/internal/pricing"
 	"ccproxy/internal/stats"
@@ -72,13 +73,12 @@ func cmdStats(cfgPath string, args []string) error {
 }
 
 // statsFilePath 推断调用记录文件路径。
-// 优先读配置里的 stats_file，配置读不到时退回配置文件同目录的默认文件名。
+// 优先读配置里的 stats_file，配置读不到时退回 data 目录下的默认文件名。
 func statsFilePath(cfgPath string) string {
 	if cfg, err := config.LoadConfig(cfgPath); err == nil && cfg.StatsFile != "" {
 		return cfg.StatsFile
 	}
-	dir := filepath.Dir(cfgPath)
-	return filepath.Join(dir, config.DefaultStatsFileName)
+	return filepath.Join(brand.DataDir(cfgPath), config.DefaultStatsFileName)
 }
 
 // clearStatsStore 清空统计库（不含运行日志）。

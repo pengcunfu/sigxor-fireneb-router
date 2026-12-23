@@ -85,7 +85,7 @@ func Start(cfgPath string) error {
 		return fmt.Errorf("%s 已在运行 (PID %d)", brand.Name, info.PID)
 	}
 	_ = os.Remove(ResolvePIDFile(cfgPath))
-	_ = os.Remove(legacyPIDFilePath(cfgPath))
+	RemoveLegacyPIDFiles(cfgPath)
 	pidFile := PIDFilePath(cfgPath)
 
 	exe, err := os.Executable()

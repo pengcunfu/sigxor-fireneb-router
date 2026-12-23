@@ -74,10 +74,11 @@ scripts\build.cmd v0.1.0
 | `FirenebRouter.exe` | Wails 桌面程序：内嵌统计/设置面板，后台跑本地代理 |
 | `config.json` | 配置文件，本地已有则自动复制；没有时先运行 `dist\FirenebRouter.exe gen-config` 生成 |
 | `CONFIGURATION.md` | 完整配置文档，由 `docs\` 复制到可执行文件同目录 |
+| `NOTICE.txt` | 版权与第三方组件声明文件，随产物分发 |
 
 各客户端的接入不再附带独立启动脚本，直接在面板侧边栏的「接入工具」里切换对应 Tab，点「一键接入」即可（见下文）。
 
-首次运行会在 `config.json` 同目录的 `logs\` 下生成 `fireneb-router.log`，并生成 `fireneb-router-calls.jsonl`、`fireneb-router-config.pid`，无需提前准备。
+首次运行会在可执行文件同目录生成 `data\` 目录，统计数据库（`fireneb-router-stats.db`）与 pid 文件（`fireneb-router-config.pid`）都放在其中；运行日志仍在 `config.json` 同目录的 `logs\` 下生成 `fireneb-router.log`，无需提前准备。旧版放在根目录的统计库和 pid 文件会在升级后自动迁移/识别。
 
 `dist\config.json` 是从根目录原样复制的，里面有真实 API Key，只留作本地运行，不要把这个目录外发或提交。
 
@@ -91,7 +92,7 @@ fireneb-router/
 ├── frontend/             面板前端（Vue 3 + Element Plus + ECharts + Vite），桌面与 Web 共用
 ├── build/                Wails 打包资源（图标、Windows manifest）
 ├── deploy/               systemd unit 模板
-├── docs/                 配置与部署文档（构建时复制到 dist/，与可执行文件同目录）
+├── docs/                 配置与部署文档（构建时 CONFIGURATION.md 复制到 dist/）
 ├── wails.json
 ├── internal/
 │   ├── appinfo/          面板「关于」信息
@@ -175,7 +176,7 @@ fireneb-router/
 | `log_retention_days` | 运行日志文件的保留天数（含当天），默认 `7`；`-1` 表示永久保留 |
 | `stats_retention_days` | 调用记录（SQLite）的保留天数，默认 `0`（永久保留）；正整数表示只保留最近 N 天 |
 | `payload_retention_days` | 调用详情（请求 / 响应内容）保留天数，默认 `7`；`-1` 表示永久保留 |
-| `stats_file` | 调用记录文件（SQLite），默认 `fireneb-router-stats.db`；相对路径按配置文件所在目录解析 |
+| `stats_file` | 调用记录文件（SQLite），默认 `fireneb-router-stats.db`；相对路径按配置文件同目录的 `data\` 目录解析 |
 | `default_provider` | 未命中任何时段时使用的 provider |
 | `auto_model` | 触发按时段自动路由的客户端模型名，默认 `auto` |
 | `default_model` | 全局默认模型。客户端没指定可识别的模型时直连它；留空表示按时段自动路由。可在 Web 面板里切换，改动会写回本文件 |
@@ -389,7 +390,7 @@ make build
 
 开机自启写入当前用户的注册表 `HKCU\...\Run`（登录后后台启动），不需要管理员；托盘菜单和设置页里都可以随时开关。若以前用过旧的 SYSTEM 计划任务，执行一次 `install` 会迁移并尽量删掉旧任务。
 
-pid 文件按配置文件名区分（如 `config.json` → `fireneb-router-config.pid`）。
+pid 文件按配置文件名区分，放在配置文件同目录的 `data\` 下（如 `config.json` → `data\fireneb-router-config.pid`）。
 
 ## 部署为 Web 服务（远程服务器）
 
@@ -645,7 +646,7 @@ git push origin v0.1.0
 make dist
 ```
 
-`make dist` 会先构建前端，再交叉编译 windows/amd64、linux/amd64、darwin/amd64、darwin/arm64，并把 `docs\` 一并放进 `dist\`。产物由本地自行打包分发，需要校验和时自行生成 `SHA256SUMS.txt`。
+`make dist` 会先构建前端，再交叉编译 windows/amd64、linux/amd64、darwin/amd64、darwin/arm64，并把 `CONFIGURATION.md` 与 `NOTICE.txt` 一并放进 `dist\`。产物由本地自行打包分发，需要校验和时自行生成 `SHA256SUMS.txt`。
 
 发布包不含 `config.json`，首次运行用 `FirenebRouter gen-config` 生成配置。Claude Code / Codex 的接入在面板侧边栏里完成，不再附带独立启动脚本。
 

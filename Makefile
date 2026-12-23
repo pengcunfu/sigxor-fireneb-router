@@ -60,7 +60,7 @@ help:
 	@echo "Fireneb Router - available commands"
 	@echo ""
 	@echo "  make run             wails dev (dev build: config.json, listen $(DEV_LISTEN), multi-instance ok)"
-	@echo "  make build           build $(DIST_DIR)/$(BINARY)$(EXT) (Wails desktop) with config and docs"
+	@echo "  make build           build $(DIST_DIR)/$(BINARY)$(EXT) (Wails desktop) with config, CONFIGURATION.md and NOTICE.txt"
 	@echo "  make sync-frontend   copy internal/web/assets -> frontend/dist"
 	@echo "  make dist            cross-compile $(words $(PLATFORMS)) platforms into $(DIST_DIR)/"
 	@echo "  make web             build Linux server binary (serve + embedded panel) into $(DIST_DIR)/web/"
@@ -104,8 +104,10 @@ build:
 	fi; \
 	if [ -f config.json ]; then cp config.json $(DIST_DIR)/; \
 	else echo "[skip] config.json not found: run $(DIST_DIR)/$(BINARY)$$ext gen-config"; fi; \
-	if [ -d docs ]; then cp -R docs/. $(DIST_DIR)/; echo "[ok] docs -> $(DIST_DIR)/"; \
-	else echo "[skip] docs/ not found"; fi; \
+	if [ -f docs/CONFIGURATION.md ]; then cp docs/CONFIGURATION.md $(DIST_DIR)/; echo "[ok] CONFIGURATION.md -> $(DIST_DIR)/"; \
+	else echo "[skip] docs/CONFIGURATION.md not found"; fi; \
+	if [ -f NOTICE.txt ]; then cp NOTICE.txt $(DIST_DIR)/; echo "[ok] NOTICE.txt -> $(DIST_DIR)/"; \
+	else echo "[skip] NOTICE.txt not found"; fi; \
 	echo "[ok] $(DIST_DIR)/"
 
 # Cross-compile matrix. Non-Windows targets are headless-capable go builds
@@ -123,8 +125,10 @@ dist:
 	    -ldflags "$$ldflags" \
 	    -o $(DIST_DIR)/$(BINARY)-$$os-$$arch$$ext $(PKG) || exit 1; \
 	done
-	@if [ -d docs ]; then cp -R docs/. $(DIST_DIR)/; echo "[ok] docs -> $(DIST_DIR)/"; \
-	else echo "[skip] docs/ not found"; fi
+	@if [ -f docs/CONFIGURATION.md ]; then cp docs/CONFIGURATION.md $(DIST_DIR)/; echo "[ok] CONFIGURATION.md -> $(DIST_DIR)/"; \
+	else echo "[skip] docs/CONFIGURATION.md not found"; fi
+	@if [ -f NOTICE.txt ]; then cp NOTICE.txt $(DIST_DIR)/; echo "[ok] NOTICE.txt -> $(DIST_DIR)/"; \
+	else echo "[skip] NOTICE.txt not found"; fi
 	@echo "[ok] $(words $(PLATFORMS)) platforms -> $(DIST_DIR)/"
 
 clean:
@@ -142,6 +146,7 @@ web:
 	  -o $(DIST_DIR)/web/fireneb-router-linux-amd64 . || exit 1
 	@cp deploy/fireneb-router.service $(DIST_DIR)/web/ 2>/dev/null || true
 	@cp docs/WEB_DEPLOY.md docs/CONFIGURATION.md $(DIST_DIR)/web/ 2>/dev/null || true
+	@cp NOTICE.txt $(DIST_DIR)/web/ 2>/dev/null || true
 	@echo "[ok] $(DIST_DIR)/web/"
 
 # Build a fresh exe, then upgrade the running production install in place:

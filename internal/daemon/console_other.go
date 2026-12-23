@@ -5,6 +5,9 @@ package daemon
 // AttachParentConsole 在非 Windows 上无操作。
 func AttachParentConsole() {}
 
+// FlushConsole 在非 Windows 上无操作。
+func FlushConsole() {}
+
 // HasConsole 在非 Windows 上视为有终端。
 func HasConsole() bool { return true }
 

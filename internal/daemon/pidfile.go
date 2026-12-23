@@ -16,35 +16,53 @@ type PIDInfo struct {
 	Exe string
 }
 
-// PIDFilePath 按配置文件区分 pid 文件，避免同目录多个配置相互覆盖。
-// 例如 config.json → fireneb-router-config.pid。
+// PIDFilePath 按配置文件区分 pid 文件，放在配置文件同目录的 data 下，
+// 避免同目录多个配置相互覆盖。例如 config.json → data/fireneb-router-config.pid。
 func PIDFilePath(cfgPath string) string {
-	return pidPathWithPrefix(cfgPath, brand.PIDPrefix)
+	return pidPathIn(brand.DataDir(cfgPath), cfgPath, brand.PIDPrefix)
 }
 
-// legacyPIDFilePath 返回旧版 ccproxy-*.pid 路径，便于 stop/status 兼容升级。
+// legacyFirenebPIDFilePath 返回旧版放在配置文件同目录的 pid 路径。
+func legacyFirenebPIDFilePath(cfgPath string) string {
+	return pidPathIn(filepath.Dir(cfgPath), cfgPath, brand.PIDPrefix)
+}
+
+// legacyPIDFilePath 返回更早版本 ccproxy-*.pid 路径，便于 stop/status 兼容升级。
 func legacyPIDFilePath(cfgPath string) string {
-	return pidPathWithPrefix(cfgPath, brand.LegacyPIDPrefix)
+	return pidPathIn(filepath.Dir(cfgPath), cfgPath, brand.LegacyPIDPrefix)
 }
 
-func pidPathWithPrefix(cfgPath, prefix string) string {
+// LegacyPIDFilePaths 返回旧版（配置文件同目录）的 pid 文件路径，升级时用于清理。
+func LegacyPIDFilePaths(cfgPath string) []string {
+	return []string{legacyFirenebPIDFilePath(cfgPath), legacyPIDFilePath(cfgPath)}
+}
+
+// RemoveLegacyPIDFiles 删除旧版放在配置文件同目录的 pid 文件。
+func RemoveLegacyPIDFiles(cfgPath string) {
+	for _, p := range LegacyPIDFilePaths(cfgPath) {
+		_ = os.Remove(p)
+	}
+}
+
+func pidPathIn(dir, cfgPath, prefix string) string {
 	base := filepath.Base(cfgPath)
 	stem := strings.TrimSuffix(base, filepath.Ext(base))
 	if stem == "" {
 		stem = prefix
 	}
-	return filepath.Join(filepath.Dir(cfgPath), prefix+"-"+stem+".pid")
+	return filepath.Join(dir, prefix+"-"+stem+".pid")
 }
 
-// ResolvePIDFile 优先用新版 pid，没有则回退旧版路径。
+// ResolvePIDFile 优先用 data 目录下的新版 pid，没有则回退旧版路径。
 func ResolvePIDFile(cfgPath string) string {
 	cur := PIDFilePath(cfgPath)
 	if _, err := os.Stat(cur); err == nil {
 		return cur
 	}
-	legacy := legacyPIDFilePath(cfgPath)
-	if _, err := os.Stat(legacy); err == nil {
-		return legacy
+	for _, legacy := range LegacyPIDFilePaths(cfgPath) {
+		if _, err := os.Stat(legacy); err == nil {
+			return legacy
+		}
 	}
 	return cur
 }
@@ -69,6 +87,11 @@ func ReadPIDFile(path string) (PIDInfo, error) {
 
 // WritePIDFile 写入 pid 文件，同时记下可执行文件路径。
 func WritePIDFile(path string, pid int) error {
+	if dir := filepath.Dir(path); dir != "" {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return err
+		}
+	}
 	exe, _ := os.Executable()
 	if exe != "" {
 		if abs, err := filepath.Abs(exe); err == nil {

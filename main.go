@@ -23,11 +23,14 @@ func main() {
 	// windowsgui 子系统双击无控制台；挂到父终端后，cmd 里仍能看到 CLI 输出。
 	daemon.AttachParentConsole()
 
-	os.Exit(cli.Run(os.Args[1:], cli.Options{
+	code := cli.Run(os.Args[1:], cli.Options{
 		Assets:     assets,
 		Version:    versionString(),
 		About:      appinfo.About(versionString(), releaseDateString()),
 		Changelog:  changelogMarkdown,
 		RunDesktop: runDesktop,
-	}))
+	})
+	// 排空控制台输出泵，避免最后几行中文在进程退出前丢失。
+	daemon.FlushConsole()
+	os.Exit(code)
 }

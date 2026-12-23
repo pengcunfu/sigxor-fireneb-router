@@ -116,6 +116,7 @@ func cmdServe(cfgPath string, opts Options, args []string) error {
 	pidFile := daemon.PIDFilePath(cfgPath)
 	myPID := os.Getpid()
 	_ = os.Remove(daemon.ResolvePIDFile(cfgPath))
+	daemon.RemoveLegacyPIDFiles(cfgPath)
 	if err := daemon.WritePIDFile(pidFile, myPID); err != nil {
 		lg.Printf("警告: 写入 pid 文件 %s 失败: %v", pidFile, err)
 	}

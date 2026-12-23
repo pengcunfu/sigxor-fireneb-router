@@ -246,12 +246,14 @@ onBeforeUnmount(() => {
           <el-button size="small" text @click="openDevTools">开发者工具</el-button>
           <el-button size="small" :loading="loading" @click="load">重新加载</el-button>
           <el-button type="primary" size="small" :loading="saving" @click="save">保存</el-button>
-          <el-button v-if="isDesktop" type="danger" size="small" text @click="emit('quit')">退出</el-button>
         </div>
       </div>
       <div ref="panelsEl" class="settings-tab-panels">
         <SettingsBasic v-if="visitedTabs.basic" v-show="settingsTab === 'basic'" :draft="draft" />
         <SettingsWindows v-if="visitedTabs.windows" v-show="settingsTab === 'windows'" :draft="draft" />
+      </div>
+      <div v-if="isDesktop" class="settings-footer">
+        <el-button type="danger" size="small" text @click="emit('quit')">退出程序</el-button>
       </div>
     </section>
   </div>

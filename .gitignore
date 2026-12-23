@@ -13,6 +13,8 @@
 /build/windows/installer/*.exe
 # 根目录下的其他 Windows 可执行文件
 /*.exe
+# wails build 生成的 Windows 资源文件
+/*.syso
 *.dll
 *.so
 *.dylib
@@ -32,6 +34,8 @@
 fireneb-router-*-keys.json
 
 # ===== 运行产物 =====
+# 运行数据目录：统计数据库、pid 文件等（默认位于配置文件/可执行文件同目录）
+/data/
 # 日志：ccproxy.log / ccproxy.stderr.log
 *.log
 logs/

@@ -108,6 +108,17 @@ if [ "$replaced" != "1" ]; then
 fi
 step "replaced: $TO"
 
+# 3.5) Sync docs beside the exe (CONFIGURATION.md / NOTICE.txt) when shipped with the new binary.
+FROM_DIR=$(dirname "$FROM")
+TO_DIR=$(dirname "$TO")
+for f in CONFIGURATION.md NOTICE.txt; do
+  if [ -f "$FROM_DIR/$f" ]; then
+    if cp -f "$FROM_DIR/$f" "$TO_DIR/$f" 2>/dev/null; then
+      step "updated: $TO_DIR/$f"
+    fi
+  fi
+done
+
 # 4) Start the new version. On failure roll back to the backup and start it.
 step "starting new version"
 if "$TO" start -c "$CONFIG"; then

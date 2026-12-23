@@ -32,7 +32,7 @@ const (
 	MinContextLength = 1024
 	MaxContextLength = 10_000_000
 
-	// DefaultStatsFileName 是调用记录文件的默认名，与配置文件同目录。
+	// DefaultStatsFileName 是调用记录文件的默认名，位于配置文件同目录的 data 下。
 	DefaultStatsFileName = brand.DefaultStatsFile
 
 	// DefaultLogRetentionDays 是运行日志与调用记录的默认保留天数。
@@ -291,7 +291,9 @@ func loadPricingFile(cfgPath string, cfg *Config) error {
 	return nil
 }
 
-// LoadConfig 读取并校验配置。相对 log_file 按配置文件所在目录解析。
+// LoadConfig 读取并校验配置。
+// 相对 log_file 按配置文件所在目录解析；相对 stats_file 按配置文件同目录的
+// data 目录解析，旧版放在配置文件同目录的统计库会自动迁移进 data。
 func LoadConfig(path string) (*Config, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -323,7 +325,7 @@ func LoadConfig(path string) (*Config, error) {
 		cfg.StatsFile = DefaultStatsFileName
 	}
 	if !filepath.IsAbs(cfg.StatsFile) {
-		cfg.StatsFile = filepath.Join(filepath.Dir(path), cfg.StatsFile)
+		cfg.StatsFile = resolveStatsFile(path, cfg.StatsFile)
 	}
 	if err := loadPricingFile(path, &cfg); err != nil {
 		return nil, err
@@ -332,6 +334,50 @@ func LoadConfig(path string) (*Config, error) {
 		return nil, err
 	}
 	return &cfg, nil
+}
+
+// resolveStatsFile 把相对 stats_file 解析到配置文件同目录的 data 目录下。
+// 升级前放在配置文件同目录的统计库会一次性迁移到 data，避免历史数据丢失。
+func resolveStatsFile(cfgPath, name string) string {
+	cfgDir := filepath.Dir(cfgPath)
+	dst := filepath.Join(brand.DataDir(cfgPath), name)
+	migrateLegacyStats(filepath.Join(cfgDir, name), dst)
+	return dst
+}
+
+// statsStorePath 与 stats 包保持一致：.jsonl 配置实际使用同名 .db。
+func statsStorePath(path string) string {
+	if strings.EqualFold(filepath.Ext(path), ".jsonl") {
+		return strings.TrimSuffix(path, filepath.Ext(path)) + ".db"
+	}
+	return path
+}
+
+// migrateLegacyStats 尽力把旧版统计库（含 WAL/SHM 伴生文件与旧 JSONL）移动到 data 目录。
+// 目标已存在或源文件被占用时跳过，不影响配置加载。
+func migrateLegacyStats(oldPath, newPath string) {
+	oldDB, newDB := statsStorePath(oldPath), statsStorePath(newPath)
+	if filepath.Clean(oldDB) != filepath.Clean(newDB) && fileExists(oldDB) && !fileExists(newDB) {
+		if err := os.MkdirAll(filepath.Dir(newDB), 0o755); err == nil {
+			if err := os.Rename(oldDB, newDB); err == nil {
+				for _, suffix := range []string{"-wal", "-shm"} {
+					if fileExists(oldDB + suffix) {
+						_ = os.Rename(oldDB+suffix, newDB+suffix)
+					}
+				}
+			}
+		}
+	}
+	if filepath.Clean(oldPath) != filepath.Clean(newPath) && fileExists(oldPath) && !fileExists(newPath) {
+		if err := os.MkdirAll(filepath.Dir(newPath), 0o755); err == nil {
+			_ = os.Rename(oldPath, newPath)
+		}
+	}
+}
+
+func fileExists(path string) bool {
+	st, err := os.Stat(path)
+	return err == nil && !st.IsDir()
 }
 
 func (c *Config) validate() error {

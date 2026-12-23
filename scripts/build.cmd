@@ -59,11 +59,17 @@ if exist config.json (
 )
 
 echo [3/3] copy docs
-if exist docs (
-  copy /y docs\*.md dist\ >nul
-  echo   docs\*.md -^> dist\
+if exist docs\CONFIGURATION.md (
+  copy /y docs\CONFIGURATION.md dist\ >nul
+  echo   CONFIGURATION.md -^> dist\
 ) else (
-  echo   docs not found, skipped
+  echo   docs\CONFIGURATION.md not found, skipped
+)
+if exist NOTICE.txt (
+  copy /y NOTICE.txt dist\ >nul
+  echo   NOTICE.txt -^> dist\
+) else (
+  echo   NOTICE.txt not found, skipped
 )
 
 echo.

@@ -291,7 +291,7 @@ func (a *App) startProxy() error {
 	if !devmode.Enabled {
 		pidFile = daemon.PIDFilePath(a.cfgPath)
 		_ = os.Remove(daemon.ResolvePIDFile(a.cfgPath))
-		_ = os.Remove(daemon.PIDFilePath(a.cfgPath))
+		daemon.RemoveLegacyPIDFiles(a.cfgPath)
 		if err := daemon.WritePIDFile(pidFile, myPID); err != nil {
 			lg.Printf("警告: 写入 pid 文件 %s 失败: %v", pidFile, err)
 		}
