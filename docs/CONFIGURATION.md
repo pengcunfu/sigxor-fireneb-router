@@ -16,7 +16,7 @@
 | `fireneb-router-<配置名>.pid` | `data\` 目录 | 后台进程 pid，例如 `config.json` → `data\fireneb-router-config.pid` |
 | 日志 | `log_file` 指定 | 按天切分，见第 8 节 |
 | 调用统计 | `stats_file` 指定 | 默认 SQLite 数据库 `data\fireneb-router-stats.db` |
-| `fireneb-router-<配置名>-keys.json` | 配置文件同目录 | 访问凭证，例如 `config.json` → `fireneb-router-config-keys.json`；独立于 `config.json` |
+| `keys.json` | 配置文件同目录 | 访问凭证，独立于 `config.json`；旧版 `fireneb-router-<配置名>-keys.json` 会自动迁移 |
 | `config.json.bak` | 配置文件同目录 | 面板保存配置或切换默认模型前的滚动备份（只留一份） |
 
 配置文件里的 `log_file` 如果是相对路径，**按配置文件所在目录解析**；`stats_file` 如果是相对路径，**按配置文件同目录的 `data` 目录解析**（默认配置与可执行文件同目录，因此 `data` 就在可执行文件目录下），都不是按当前工作目录解析。升级前放在配置文件同目录的统计库（含 `-wal` / `-shm` 伴生文件）会在首次加载配置时自动迁移进 `data\`，无需手动搬移。
@@ -738,7 +738,7 @@ codex -m minimax-m3
 1. `config.json`、`.bak` 文件和访问凭证文件都含真实密钥，已被 `.gitignore` 忽略，不要提交或打包外发。
 2. 默认只监听 `127.0.0.1`。改成 `0.0.0.0` 时，先在「访问凭证」页创建凭证，并确认强制校验开关为开启（`require_key` 默认开启）；开关关闭时所有请求都会直接放行。
 3. 面板写操作只接受本机请求，但读接口（统计等）没有账号体系；不要把面板端口直接暴露到公网。
-4. 访问凭证以明文保存在 `fireneb-router-<配置名>-keys.json`，只有本机可读；Tokens 形如 `fbr_...`，泄露后请立即吊销。
+4. 访问凭证以明文保存在 `keys.json`，只有本机可读；Tokens 形如 `fbr_...`，泄露后请立即吊销。
 5. 发布包不应包含 `config.json` 与凭证文件；首次运行用 `gen-config` 生成模板。
 
 ---

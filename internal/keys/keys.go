@@ -97,9 +97,21 @@ type Store struct {
 	lastTouchSave time.Time
 }
 
-// PathForConfig 返回与配置文件配套的凭证文件路径。
-// 例如 config.json → fireneb-router-config-keys.json。
+// KeysFileName 是凭证文件名，与配置文件放在同一目录。
+const KeysFileName = "keys.json"
+
+// PathForConfig 返回与配置文件配套的凭证文件路径：配置文件同目录的 keys.json。
+// 旧版 fireneb-router-<配置名>-keys.json 会在首次访问时自动迁移为 keys.json。
 func PathForConfig(cfgPath string) string {
+	dir := filepath.Dir(cfgPath)
+	cur := filepath.Join(dir, KeysFileName)
+	migrateLegacyKeys(cfgPath, cur)
+	return cur
+}
+
+// LegacyPathForConfig 返回旧版凭证文件路径，例如
+// config.json → fireneb-router-config-keys.json。
+func LegacyPathForConfig(cfgPath string) string {
 	base := filepath.Base(cfgPath)
 	if ext := filepath.Ext(base); ext != "" {
 		base = strings.TrimSuffix(base, ext)
@@ -108,6 +120,27 @@ func PathForConfig(cfgPath string) string {
 		base = "config"
 	}
 	return filepath.Join(filepath.Dir(cfgPath), brand.PIDPrefix+"-"+base+"-keys.json")
+}
+
+// migrateLegacyKeys 在 keys.json 不存在时把旧版凭证文件改名过去，
+// 避免升级后找不到凭证导致强制校验失效。
+func migrateLegacyKeys(cfgPath, cur string) {
+	if _, err := os.Stat(cur); err == nil {
+		return
+	}
+	old := LegacyPathForConfig(cfgPath)
+	if old == cur {
+		return
+	}
+	if _, err := os.Stat(old); err != nil {
+		return
+	}
+	_ = os.Rename(old, cur)
+	if _, err := os.Stat(old + ".bak"); err == nil {
+		if _, err := os.Stat(cur + ".bak"); os.IsNotExist(err) {
+			_ = os.Rename(old+".bak", cur+".bak")
+		}
+	}
 }
 
 // Load 读取凭证文件。文件不存在时返回空集合，不会创建文件。

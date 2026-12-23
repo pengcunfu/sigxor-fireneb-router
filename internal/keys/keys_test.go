@@ -10,14 +10,37 @@ import (
 
 func TestPathForConfig(t *testing.T) {
 	cases := map[string]string{
-		filepath.Join("a", "config.json"): filepath.Join("a", "fireneb-router-config-keys.json"),
-		filepath.Join("a", "router.json"): filepath.Join("a", "fireneb-router-router-keys.json"),
-		filepath.Join("a", "config.toml"): filepath.Join("a", "fireneb-router-config-keys.json"),
+		filepath.Join("a", "config.json"): filepath.Join("a", "keys.json"),
+		filepath.Join("a", "router.json"): filepath.Join("a", "keys.json"),
+		filepath.Join("a", "config.toml"): filepath.Join("a", "keys.json"),
 	}
 	for in, want := range cases {
 		if got := PathForConfig(in); got != want {
 			t.Errorf("PathForConfig(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestPathForConfigMigratesLegacyFile(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.json")
+	legacy := LegacyPathForConfig(cfgPath)
+	if legacy != filepath.Join(dir, "fireneb-router-config-keys.json") {
+		t.Fatalf("LegacyPathForConfig = %q", legacy)
+	}
+	if err := os.WriteFile(legacy, []byte(`{"version":1,"keys":[]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got := PathForConfig(cfgPath)
+	want := filepath.Join(dir, "keys.json")
+	if got != want {
+		t.Fatalf("PathForConfig = %q, want %q", got, want)
+	}
+	if _, err := os.Stat(want); err != nil {
+		t.Fatalf("旧凭证文件未迁移到 keys.json: %v", err)
+	}
+	if _, err := os.Stat(legacy); !os.IsNotExist(err) {
+		t.Errorf("旧凭证文件 %s 应该已移走", legacy)
 	}
 }
 
