@@ -41,6 +41,10 @@ ifeq ($(OS),Windows_NT)
   endif
 endif
 
+# Track whether VERSION came from the caller before the default assignment.
+# `make upgrade` bumps VERSION automatically unless it was set explicitly.
+VERSION_FROM_CALLER := $(filter command line environment override,$(origin VERSION))
+
 VERSION ?= $(shell cat VERSION 2>/dev/null || git describe --tags --abbrev=0 2>/dev/null || echo dev)
 COMMIT  ?= $(shell git rev-parse --short HEAD)
 RELEASE_DATE ?= $(shell date +%Y-%m-%d)
@@ -60,7 +64,7 @@ help:
 	@echo "  make sync-frontend   copy internal/web/assets -> frontend/dist"
 	@echo "  make dist            cross-compile $(words $(PLATFORMS)) platforms into $(DIST_DIR)/"
 	@echo "  make web             build Linux server binary (serve + embedded panel) into $(DIST_DIR)/web/"
-	@echo "  make upgrade         build, then stop/replace/restart the production exe (Windows)"
+	@echo "  make upgrade         bump VERSION patch, build, then stop/replace/restart the production exe (Windows)"
 	@echo "  make clean           remove $(DIST_DIR)/ and build/bin/"
 	@echo ""
 	@echo "  upgrade targets: $(UPGRADE_EXE)"
@@ -144,10 +148,14 @@ web:
 # stop current instance -> backup to <exe>.bak -> replace -> start.
 # Rolls back to the backup if the new exe fails to start.
 # Windows only; the target config file is never modified.
-upgrade: build
+upgrade:
 	@if [ "$(OS)" != "Windows_NT" ]; then \
 	  echo "[error] make upgrade is Windows-only"; exit 1; \
 	fi; \
+	if [ -z "$(VERSION_FROM_CALLER)" ]; then \
+	  sh scripts/bump-version.sh || exit 1; \
+	fi; \
+	$(MAKE) --no-print-directory build || exit 1; \
 	[ -f "$(UPGRADE_FROM)" ] || { \
 	  echo "[error] build output missing: $(UPGRADE_FROM)"; exit 1; \
 	}; \

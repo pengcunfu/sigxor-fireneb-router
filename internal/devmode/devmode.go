@@ -11,6 +11,10 @@
 //   - 不提供开机自启切换，避免把 build/bin 下的临时产物写进启动项。
 package devmode
 
+import (
+	"strings"
+)
+
 const (
 	// EnvListen 可临时覆盖开发模式监听地址，例如 make run DEV_LISTEN=127.0.0.1:4179。
 	EnvListen = "FIRENEB_ROUTER_DEV_LISTEN"
@@ -19,3 +23,12 @@ const (
 	// 以及面板「web」命令默认的 4168。
 	DefaultListen = "127.0.0.1:4179"
 )
+
+// versionSuffix 返回「 v0.8.22」形式的版本后缀，无有效版本时返回空串。
+func versionSuffix(version string) string {
+	v := strings.TrimSpace(version)
+	if v == "" || v == "dev" {
+		return ""
+	}
+	return " " + v
+}

@@ -194,7 +194,12 @@ func (a *App) GetAbout() web.AboutInfo {
 }
 
 func (a *App) OpenDevTools() error {
-	return winfocus.OpenDevTools()
+	return winfocus.OpenDevTools(windowTitle())
+}
+
+// windowTitle 返回主窗口标题，带构建版本号（开发模式另加后缀）。
+func windowTitle() string {
+	return devmode.WindowTitle(versionString())
 }
 
 // ShowPanel 显示并聚焦主窗口（托盘单击 / 任务栏 Dock 二次启动调用）。
@@ -227,7 +232,7 @@ func (a *App) showPanelNow() {
 		runtime.WindowShow(ctx)
 		runtime.WindowUnminimise(ctx)
 	}
-	winfocus.BringMainWindowToFront()
+	winfocus.BringMainWindowToFront(windowTitle())
 }
 
 // DashboardHandler 返回挂到 AssetServer 的面板 handler（含 /dashboard/api）。
@@ -376,7 +381,7 @@ func (a *App) startTray() {
 	a.mu.Unlock()
 
 	go tray.Run(tray.Options{
-		Tooltip: devmode.WindowTitle() + " · " + listen,
+		Tooltip: windowTitle() + " · " + listen,
 		CfgPath: cfgPath,
 		OnOpenPanel: func() {
 			a.ShowPanel()
@@ -502,7 +507,7 @@ func runDesktop(cfgPath string, guiLaunch bool) error {
 	}
 
 	err := wails.Run(&options.App{
-		Title:                    devmode.WindowTitle(),
+		Title:                    windowTitle(),
 		Width:                    960,
 		Height:                   600,
 		MinWidth:                 760,

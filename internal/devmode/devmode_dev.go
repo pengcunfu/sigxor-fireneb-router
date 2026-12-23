@@ -49,8 +49,10 @@ func DefaultConfigPath() string {
 	return ""
 }
 
-// WindowTitle 给开发窗口加「开发模式」后缀，便于和正式版窗口区分。
-func WindowTitle() string { return brand.Name + " - 开发模式" }
+// WindowTitle 在正式标题基础上加「开发模式」后缀，便于和正式版窗口区分。
+func WindowTitle(version string) string {
+	return brand.Name + versionSuffix(version) + " - 开发模式"
+}
 
 func isFile(path string) bool {
 	st, err := os.Stat(path)

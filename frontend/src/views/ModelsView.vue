@@ -1,5 +1,7 @@
 <script setup>
 import { computed, onMounted } from 'vue'
+import { Icon } from '@iconify/vue'
+import { resolveModelIcon } from '../utils/modelIcons'
 
 const props = defineProps({
   state: {
@@ -27,6 +29,10 @@ function choose(val) {
   emit('change', val)
 }
 
+function modelIcon(m) {
+  return resolveModelIcon(m.name, m.provider)
+}
+
 onMounted(() => emit('refresh'))
 </script>
 
@@ -51,7 +57,10 @@ onMounted(() => emit('refresh'))
         @click="choose('')"
       >
         <div class="model-card-top">
-          <span class="model-card-name">{{ autoCard.name }}</span>
+          <span class="model-card-title">
+            <span class="model-icon model-icon--auto"><i class="ri-shuffle-line" /></span>
+            <span class="model-card-name">{{ autoCard.name }}</span>
+          </span>
           <span v-if="!current" class="model-card-badge">当前</span>
         </div>
         <p class="model-card-desc">{{ autoCard.desc }}</p>
@@ -74,7 +83,13 @@ onMounted(() => emit('refresh'))
         @keydown.space.prevent="choose(m.name)"
       >
         <div class="model-card-top">
-          <span class="model-card-name" :title="m.name">{{ m.name }}</span>
+          <span class="model-card-title">
+            <span class="model-icon">
+              <Icon v-if="modelIcon(m)" :icon="modelIcon(m)" :width="18" :height="18" />
+              <i v-else class="ri-cpu-line" />
+            </span>
+            <span class="model-card-name" :title="m.name">{{ m.name }}</span>
+          </span>
           <span v-if="current === m.name" class="model-card-badge">当前</span>
         </div>
         <p class="model-card-desc" :title="m.upstream_model || ''">
@@ -170,6 +185,38 @@ onMounted(() => emit('refresh'))
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+}
+
+.model-card-title {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.model-icon {
+  flex-shrink: 0;
+  width: 30px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+  color: var(--fn-text-2);
+  background: var(--fn-surface-2);
+  border: 1px solid var(--fn-border);
+  border-radius: 7px;
+}
+
+.model-icon .ri {
+  font-size: 16px;
+  line-height: 1;
+}
+
+.model-icon--auto {
+  color: var(--fn-s1);
+  background: rgba(51, 112, 255, 0.08);
+  border-color: transparent;
 }
 
 .model-card-name {

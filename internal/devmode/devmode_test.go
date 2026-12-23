@@ -19,8 +19,14 @@ func TestReleaseDefaults(t *testing.T) {
 	if got := DefaultConfigPath(); got != "" {
 		t.Errorf("DefaultConfigPath() = %q, want 空", got)
 	}
-	if got := WindowTitle(); got != brand.Name {
-		t.Errorf("WindowTitle() = %q, want %q", got, brand.Name)
+	if got := WindowTitle("v0.8.22"); got != brand.Name+" v0.8.22" {
+		t.Errorf("WindowTitle() = %q, want %q", got, brand.Name+" v0.8.22")
+	}
+	if got := WindowTitle("dev"); got != brand.Name {
+		t.Errorf("WindowTitle(dev) = %q, want %q", got, brand.Name)
+	}
+	if got := WindowTitle(""); got != brand.Name {
+		t.Errorf("WindowTitle(空) = %q, want %q", got, brand.Name)
 	}
 }
 
@@ -38,8 +44,8 @@ func TestDevDefaults(t *testing.T) {
 	if got := ListenOverride(); got != "127.0.0.1:4199" {
 		t.Errorf("ListenOverride() = %q, want 环境变量覆盖值", got)
 	}
-	if got := WindowTitle(); got != brand.Name+" - 开发模式" {
-		t.Errorf("WindowTitle() = %q, want %q", got, brand.Name+" - 开发模式")
+	if got := WindowTitle("v0.8.22"); got != brand.Name+" v0.8.22 - 开发模式" {
+		t.Errorf("WindowTitle() = %q, want %q", got, brand.Name+" v0.8.22 - 开发模式")
 	}
 
 	dir := t.TempDir()

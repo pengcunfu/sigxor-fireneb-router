@@ -14,7 +14,7 @@
   --fn-good: #00a870;
   --fn-warning: #ff7d00;
   --fn-critical: #f53f3f;
-  --fn-sidebar-width: 200px;
+  --fn-sidebar-width: 164px;
   --fn-page-pad-x: 12px;
   --fn-page-pad-y: 8px;
   --fn-scrollbar-size: 6px;
@@ -103,7 +103,7 @@ body,
   border-right: 1px solid var(--fn-border);
   display: flex;
   flex-direction: column;
-  padding: 10px 8px;
+  padding: 0 8px 8px;
   --el-menu-item-height: 40px;
   --el-menu-item-font-size: 13px;
   --el-menu-base-level-padding: 12px;
@@ -125,91 +125,14 @@ body,
   font-size: 16px;
 }
 
+.app-aside .el-menu-item .ri {
+  font-size: 16px;
+  line-height: 1;
+}
+
 .aside-menu-main {
   flex: 1;
   min-height: 0;
-}
-
-.aside-footer {
-  flex-shrink: 0;
-  margin-top: auto;
-  padding: 8px 8px 4px;
-  min-width: 0;
-}
-
-.aside-actions {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  width: 100%;
-}
-
-.aside-version {
-  flex: 0 0 auto;
-  margin: 0;
-  padding: 2px 0;
-  border: none;
-  background: none;
-  font: inherit;
-  font-size: 12px;
-  line-height: 1.4;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  color: var(--fn-muted);
-  cursor: pointer;
-}
-
-.aside-version:hover,
-.aside-version.active {
-  color: var(--fn-s1);
-}
-
-.aside-version.active {
-  font-weight: 600;
-}
-
-.aside-action-btn {
-  flex: 0 0 auto;
-  margin: 0;
-  padding: 2px 0;
-  border: none;
-  background: none;
-  font: inherit;
-  font-size: 12px;
-  line-height: 1.4;
-  color: var(--fn-text-2);
-  text-align: left;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.aside-settings-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  margin-left: auto;
-  font-size: 13px;
-}
-
-.aside-settings-btn .el-icon {
-  font-size: 15px;
-}
-
-.aside-action-btn:hover {
-  color: var(--fn-s1);
-}
-
-.aside-action-btn.active {
-  color: var(--fn-s1);
-  font-weight: 600;
-}
-
-.aside-action-btn.danger {
-  color: #d4380d;
-}
-
-.aside-action-btn.danger:hover {
-  color: #d4380d;
 }
 
 .about-page {
@@ -321,8 +244,9 @@ body,
 
 .changelog-title {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 8px;
+  line-height: 1;
 }
 
 .changelog-version {
@@ -335,11 +259,16 @@ body,
 }
 
 .changelog-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
   font-size: 10px;
+  line-height: 1;
   color: var(--fn-s1);
   background: rgba(51, 112, 255, 0.1);
-  border-radius: 8px;
-  padding: 1px 6px;
+  border-radius: 9px;
+  padding: 0 6px;
+  white-space: nowrap;
 }
 
 .changelog-section h4 {

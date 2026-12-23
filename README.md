@@ -37,7 +37,7 @@ make clean          :: 清掉 dist\ 与 build\bin\
 
 ### 一键升级生产实例
 
-`make upgrade` 先执行 `make build`，再调用 `scripts/upgrade.sh` 完成原地升级：
+`make upgrade` 会先自动把 `VERSION` 的修订号加一（并同步 `wails.json` 的 `productVersion`），再执行 `make build`，最后调用 `scripts/upgrade.sh` 完成原地升级。如果命令行或环境变量显式指定了 `VERSION`，则跳过自动加一，按指定版本构建：
 
 1. 用程序自带的 `stop` 按 pid 文件停止当前实例（若实例是手动 `run` 启动、没有 pid 文件，会按 exe 完整路径兜底结束进程）；
 2. 把旧 exe 备份为 `FirenebRouter.exe.bak`；
@@ -49,6 +49,7 @@ make clean          :: 清掉 dist\ 与 build\bin\
 ```bat
 make upgrade
 make upgrade UPGRADE_EXE=D:/Other/FirenebRouter.exe UPGRADE_CONFIG=D:/Other/config.json
+make upgrade VERSION=v0.9.0
 ```
 
 只替换 exe，不会改动生产目录里的 `config.json`、凭证和统计数据库。脚本支持 `--dry-run` 仅检查参数与路径：
@@ -59,7 +60,7 @@ sh scripts/upgrade.sh --from dist/FirenebRouter.exe \
   --config D:/App/Tools/FirenebRouter/config.json --dry-run
 ```
 
-版本号以项目根目录的 `VERSION` 文件为准（当前 `v0.2.0`），每次发版前修改该文件；`VERSION` 缺失时回退到最近的 git tag。发布日期默认取构建当天，也可以在构建时显式指定：
+版本号以项目根目录的 `VERSION` 文件为准，每次 `make upgrade` 会自动递增修订号（例如 `v0.8.22` → `v0.8.23`）；`VERSION` 缺失时回退到最近的 git tag。发布日期默认取构建当天，也可以在构建时显式指定：
 
 ```bat
 make build VERSION=v0.2.0 RELEASE_DATE=2026-12-11

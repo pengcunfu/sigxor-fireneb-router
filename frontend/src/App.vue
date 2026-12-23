@@ -1,6 +1,5 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { Coin, Connection, DataAnalysis, Grid, Key, List, OfficeBuilding, Setting } from '@element-plus/icons-vue'
 import StatsView from './views/StatsView.vue'
 import CallsView from './views/CallsView.vue'
 import ModelsView from './views/ModelsView.vue'
@@ -83,10 +82,6 @@ function quitApp() {
     return
   }
   if (window.runtime?.Quit) window.runtime.Quit()
-}
-
-function openAbout() {
-  onPageSelect('about')
 }
 
 const mainEl = ref(null)
@@ -199,66 +194,47 @@ onBeforeUnmount(() => {
       <aside class="app-aside">
         <el-menu class="aside-menu-main" :default-active="page" @select="onPageSelect">
           <el-menu-item index="stats">
-            <el-icon><DataAnalysis /></el-icon>
+            <el-icon><i class="ri-dashboard-line" /></el-icon>
             <span>统计面板</span>
           </el-menu-item>
           <el-menu-item index="calls">
-            <el-icon><List /></el-icon>
+            <el-icon><i class="ri-history-line" /></el-icon>
             <span>最近调用</span>
           </el-menu-item>
           <el-menu-item index="models">
-            <el-icon><Grid /></el-icon>
+            <el-icon><i class="ri-stack-line" /></el-icon>
             <span>模型中心</span>
           </el-menu-item>
           <el-menu-item index="pricing">
-            <el-icon><Coin /></el-icon>
+            <el-icon><i class="ri-price-tag-3-line" /></el-icon>
             <span>计费规则</span>
           </el-menu-item>
           <el-menu-item index="providers">
-            <el-icon><OfficeBuilding /></el-icon>
+            <el-icon><i class="ri-server-line" /></el-icon>
             <span>上游厂商</span>
           </el-menu-item>
           <el-menu-item index="keys">
-            <el-icon><Key /></el-icon>
+            <el-icon><i class="ri-key-2-line" /></el-icon>
             <span>访问凭证</span>
           </el-menu-item>
           <el-menu-item index="agents">
-            <el-icon><Connection /></el-icon>
+            <el-icon><i class="ri-plug-line" /></el-icon>
             <span>接入工具</span>
           </el-menu-item>
+          <el-menu-item index="settings">
+            <el-icon><i class="ri-settings-3-line" /></el-icon>
+            <span>设置</span>
+          </el-menu-item>
+          <el-menu-item index="about">
+            <el-icon><i class="ri-information-line" /></el-icon>
+            <span>关于</span>
+          </el-menu-item>
         </el-menu>
-        <div class="aside-footer">
-          <div class="aside-actions">
-            <button
-              type="button"
-              class="aside-version"
-              :class="{ active: page === 'about' }"
-              title="查看关于"
-              @click="openAbout"
-            >
-              {{ appVersion }}
-            </button>
-            <button
-              type="button"
-              class="aside-action-btn aside-settings-btn"
-              :class="{ active: page === 'settings' }"
-              @click="onPageSelect('settings')"
-            >
-              <el-icon><Setting /></el-icon>
-              <span>设置</span>
-            </button>
-          </div>
-        </div>
       </aside>
 
       <div class="app-body">
         <header v-if="page !== 'settings'" class="app-topbar">
           <h2>{{ pageTitle }}</h2>
-          <div
-            v-if="page === 'calls' || page === 'pricing' || page === 'providers'"
-            id="topbar-title-actions"
-            class="topbar-actions"
-          />
           <el-select
             v-if="page === 'stats'"
             class="topbar-model-select"
@@ -276,6 +252,11 @@ onBeforeUnmount(() => {
             />
           </el-select>
           <span class="spacer" />
+          <div
+            v-if="page === 'calls' || page === 'pricing' || page === 'providers'"
+            id="topbar-title-actions"
+            class="topbar-actions"
+          />
           <div id="topbar-actions" class="topbar-actions"></div>
         </header>
 

@@ -7,8 +7,6 @@ import (
 	"syscall"
 	"unsafe"
 
-	"ccproxy/internal/devmode"
-
 	"golang.org/x/sys/windows"
 )
 
@@ -63,20 +61,20 @@ type winInput struct {
 	mi        mouseInput
 }
 
-func mainWindowHwnd() uintptr {
-	// 开发模式窗口标题带「开发模式」后缀，按实际标题查找才不会误唤正式版窗口。
-	title, err := syscall.UTF16PtrFromString(devmode.WindowTitle())
+func mainWindowHwnd(title string) uintptr {
+	// 按实际窗口标题查找（含版本号与开发模式后缀），避免误唤其他窗口。
+	ptr, err := syscall.UTF16PtrFromString(title)
 	if err != nil {
 		return 0
 	}
-	hwnd, _, _ := procFindWindowW.Call(0, uintptr(unsafe.Pointer(title)))
+	hwnd, _, _ := procFindWindowW.Call(0, uintptr(unsafe.Pointer(ptr)))
 	return hwnd
 }
 
 // BringMainWindowToFront 在托盘 / 任务栏二次启动时，把已隐藏或最小化的主窗口强制拉到前台。
 // Wails 的 WindowShow 在无前台权限时可能只恢复而不置顶，这里用 AttachThreadInput 补一刀。
-func BringMainWindowToFront() {
-	hwnd := mainWindowHwnd()
+func BringMainWindowToFront(title string) {
+	hwnd := mainWindowHwnd(title)
 	if hwnd == 0 {
 		return
 	}
@@ -135,12 +133,12 @@ func sendKeyboardEvents(events []winInput) error {
 }
 
 // OpenDevTools 发送 Ctrl+Shift+F12，与 Wails WebView2 内置快捷键一致。
-func OpenDevTools() error {
-	hwnd := mainWindowHwnd()
+func OpenDevTools(title string) error {
+	hwnd := mainWindowHwnd(title)
 	if hwnd == 0 {
 		return fmt.Errorf("找不到主窗口")
 	}
-	BringMainWindowToFront()
+	BringMainWindowToFront(title)
 	events := []winInput{
 		keyboardEvent(vkControl, false),
 		keyboardEvent(vkShift, false),
