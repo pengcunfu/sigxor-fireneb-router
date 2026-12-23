@@ -68,12 +68,12 @@ if (Test-Path -LiteralPath $doc -PathType Leaf) {
   Write-Host "[skip] docs/CONFIGURATION.md not found"
 }
 
-$notice = Join-Path $root 'NOTICE.txt'
+$notice = Join-Path $root 'NOTICE'
 if (Test-Path -LiteralPath $notice -PathType Leaf) {
   Copy-Item -LiteralPath $notice -Destination $dist -Force
-  Write-Host "[ok] NOTICE.txt -> dist/"
+  Write-Host "[ok] NOTICE -> dist/"
 } else {
-  Write-Host "[skip] NOTICE.txt not found"
+  Write-Host "[skip] NOTICE not found"
 }
 
 Write-Host "[ok] $($platforms.Count) platforms -> dist/"

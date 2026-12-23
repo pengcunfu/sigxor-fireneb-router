@@ -131,9 +131,9 @@ if (-not $replaced) {
 }
 Step "replaced: $toPath"
 
-# 3.5) Sync docs beside the exe (CONFIGURATION.md / NOTICE.txt) when shipped with the new binary.
+# 3.5) Sync docs beside the exe (CONFIGURATION.md / NOTICE) when shipped with the new binary.
 $fromDir = Split-Path -Parent $fromPath
-foreach ($f in @('CONFIGURATION.md', 'NOTICE.txt')) {
+foreach ($f in @('CONFIGURATION.md', 'NOTICE')) {
   $src = Join-Path $fromDir $f
   $dst = Join-Path $toDir $f
   if (Test-Path -LiteralPath $src -PathType Leaf) {
@@ -142,6 +142,14 @@ foreach ($f in @('CONFIGURATION.md', 'NOTICE.txt')) {
       Step "updated: $dst"
     } catch {}
   }
+}
+# 旧版声明文件名为 NOTICE.txt，升级后移除避免残留两份。
+$legacyNotice = Join-Path $toDir 'NOTICE.txt'
+if ((Test-Path -LiteralPath (Join-Path $toDir 'NOTICE') -PathType Leaf) -and (Test-Path -LiteralPath $legacyNotice -PathType Leaf)) {
+  try {
+    Remove-Item -LiteralPath $legacyNotice -Force -ErrorAction Stop
+    Step "removed legacy: $legacyNotice"
+  } catch {}
 }
 
 function Start-NewVersion([string]$ExePath) {

@@ -55,6 +55,7 @@ func cmdWeb(cfgPath string, opts Options, args []string) error {
 		web.WithConfig(holder),
 		web.WithAbout(opts.About),
 		web.WithChangelog(opts.Changelog),
+		web.WithNotice(opts.Notice),
 		web.WithAutostart(cfgPath),
 		web.WithKeys(ks),
 		web.WithStaticFS(static),

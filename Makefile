@@ -59,7 +59,7 @@ help:
 	@echo Fireneb Router - available commands
 	@echo.
 	@echo   make run             wails dev (dev build: config.json, listen $(DEV_LISTEN), multi-instance ok)
-	@echo   make build           build $(DIST_DIR)/$(BINARY).exe (Wails desktop) with config, CONFIGURATION.md and NOTICE.txt
+	@echo   make build           build $(DIST_DIR)/$(BINARY).exe (Wails desktop) with config, CONFIGURATION.md and NOTICE
 	@echo   make sync-frontend   check frontend build note
 	@echo   make dist            cross-compile $(words $(PLATFORMS)) platforms into $(DIST_DIR)/
 	@echo   make web             build Linux server binary (serve + embedded panel) into $(DIST_DIR)/web/

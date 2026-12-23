@@ -97,6 +97,7 @@ func cmdServe(cfgPath string, opts Options, args []string) error {
 		web.WithConfig(holder),
 		web.WithAbout(opts.About),
 		web.WithChangelog(opts.Changelog),
+		web.WithNotice(opts.Notice),
 		web.WithKeys(ks),
 		web.WithRecorder(rec),
 		web.WithStaticFS(static),

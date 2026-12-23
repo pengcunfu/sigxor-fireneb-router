@@ -98,6 +98,8 @@ type dashOptions struct {
 	adminToken string
 	// changelog 是随二进制内嵌的更新日志原文（Markdown）。
 	changelog string
+	// notice 是随二进制内嵌的版权与第三方组件声明原文。
+	notice string
 
 	// cache 缓存调用记录快照与聚合结果。
 	// 面板一次刷新要读全表再聚合（3 万行约 120ms），而 SSE 每条记录都会触发刷新，
@@ -129,6 +131,11 @@ func WithAbout(info AboutInfo) dashOption {
 // WithChangelog 注入更新日志原文（Markdown），供「关于」页展示。
 func WithChangelog(text string) dashOption {
 	return func(o *dashOptions) { o.changelog = text }
+}
+
+// WithNotice 注入版权与第三方组件声明原文，首次进入面板时弹窗展示。
+func WithNotice(text string) dashOption {
+	return func(o *dashOptions) { o.notice = text }
 }
 
 // WithAutostart 让面板能查看并切换当前用户的开机自启。
@@ -204,6 +211,11 @@ func NewHandler(statsPath string, opts ...dashOption) (http.Handler, error) {
 	// 更新日志随二进制内嵌，前端「关于」页直接展示，不再依赖仓库文件。
 	mux.HandleFunc("GET /dashboard/api/changelog", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"markdown": o.changelog})
+	})
+
+	// 声明随二进制内嵌，首次进入面板时弹窗展示，不依赖可执行文件旁的 NOTICE 文件。
+	mux.HandleFunc("GET /dashboard/api/notice", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]any{"text": o.notice})
 	})
 
 	mux.HandleFunc("GET /dashboard/api/models", func(w http.ResponseWriter, r *http.Request) {

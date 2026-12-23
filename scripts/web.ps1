@@ -54,7 +54,7 @@ $copies = @(
   'deploy/fireneb-router.service',
   'docs/WEB_DEPLOY.md',
   'docs/CONFIGURATION.md',
-  'NOTICE.txt'
+  'NOTICE'
 )
 foreach ($rel in $copies) {
   $src = Join-Path $root $rel

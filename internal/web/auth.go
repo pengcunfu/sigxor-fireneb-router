@@ -87,7 +87,7 @@ func (o *dashOptions) guardAPI(next http.Handler) http.Handler {
 // anonymousAPI 返回无需管理令牌即可访问的接口。
 func anonymousAPI(path string) bool {
 	switch path {
-	case "/dashboard/api/session", "/dashboard/api/health", "/dashboard/api/stream":
+	case "/dashboard/api/session", "/dashboard/api/health", "/dashboard/api/stream", "/dashboard/api/notice":
 		return true
 	}
 	return false

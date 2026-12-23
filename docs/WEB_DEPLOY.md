@@ -25,7 +25,7 @@ fireneb-router-linux-amd64     # 单二进制，前端已嵌入
 fireneb-router.service         # systemd unit 模板
 WEB_DEPLOY.md                  # 本文档
 CONFIGURATION.md               # 配置字段说明
-NOTICE.txt                         # 版权与第三方组件声明
+NOTICE                         # 版权与第三方组件声明
 ```
 
 不装 GNU Make 时手动构建：

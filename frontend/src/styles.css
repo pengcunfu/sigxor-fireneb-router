@@ -2155,3 +2155,23 @@ body,
   border-radius: 4px;
   word-break: break-all;
 }
+
+/* 首次进入时的声明弹窗 */
+.notice-dialog {
+  max-width: calc(100vw - 32px);
+}
+
+.notice-dialog .el-dialog__body {
+  max-height: 60vh;
+  overflow-y: auto;
+}
+
+.notice-text {
+  margin: 0;
+  color: var(--fn-text-2);
+  font-family: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+  font-size: 13px;
+  line-height: 1.75;
+  white-space: pre-wrap;
+  word-break: break-word;
+}

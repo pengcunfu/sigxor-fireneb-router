@@ -11,7 +11,7 @@
 | 文件 | 默认位置 | 说明 |
 | --- | --- | --- |
 | `config.json` | 可执行文件同目录 | 主配置；可用 `-c/--config` 指定其他路径 |
-| `CONFIGURATION.md` / `NOTICE.txt` | 可执行文件同目录 | 配置说明与版权声明文件，随构建产物一起分发 |
+| `CONFIGURATION.md` / `NOTICE` | 可执行文件同目录 | 配置说明与版权声明文件，随构建产物一起分发 |
 | `data\` | 配置文件同目录 | 运行数据目录，存放统计数据库与 pid 文件 |
 | `fireneb-router-<配置名>.pid` | `data\` 目录 | 后台进程 pid，例如 `config.json` → `data\fireneb-router-config.pid` |
 | 日志 | `log_file` 指定 | 按天切分，见第 8 节 |
@@ -758,7 +758,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build.ps1   :: 没�
 - `FirenebRouter.exe`（或平台对应二进制）
 - `config.json`（根目录存在时复制）
 - `CONFIGURATION.md`（完整配置文档）
-- `NOTICE.txt`（版权与第三方组件声明）
+- `NOTICE`（版权与第三方组件声明）
 
 首次运行会在可执行文件同目录生成 `data\` 目录，用于存放统计数据库和 pid 文件；运行日志仍在配置里的 `log_file` 指定位置（默认 `logs\`）。
 

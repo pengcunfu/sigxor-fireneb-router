@@ -13,6 +13,7 @@ import {
   ADMIN_REQUIRED_EVENT,
   fetchAbout,
   fetchModels,
+  fetchNotice,
   fetchSession,
   getAdminToken,
   setAdminToken,
@@ -21,7 +22,10 @@ import {
 import { ElMessage } from 'element-plus'
 
 const messageConfig = { placement: 'bottom', offset: 24 }
+const NOTICE_ACK_KEY = 'fireneb.notice-ack'
 const page = ref('stats')
+const noticeVisible = ref(false)
+const noticeText = ref('')
 const modelState = ref({ current: '', models: [], pricing_rules: [], window: {}, auto_model: 'auto' })
 const modelLoading = ref(false)
 const appVersion = ref('…')
@@ -151,8 +155,39 @@ function onAdminRequired() {
   needsLogin.value = true
 }
 
+function noticeAcked() {
+  try {
+    return localStorage.getItem(NOTICE_ACK_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+/** 首次进入时弹窗展示随程序内嵌的版权与第三方组件声明。 */
+async function loadNotice() {
+  if (noticeAcked()) return
+  try {
+    const text = await fetchNotice()
+    if (!text.trim()) return
+    noticeText.value = text
+    noticeVisible.value = true
+  } catch {
+    // 旧后端没有声明接口时静默跳过，不影响正常使用。
+  }
+}
+
+function acceptNotice() {
+  try {
+    localStorage.setItem(NOTICE_ACK_KEY, '1')
+  } catch {
+    // 存储不可用时本次会话内关闭即可。
+  }
+  noticeVisible.value = false
+}
+
 onMounted(async () => {
   window.addEventListener(ADMIN_REQUIRED_EVENT, onAdminRequired)
+  loadNotice()
   await checkSession()
   if (!needsLogin.value) {
     loadModels()
@@ -300,5 +335,21 @@ onBeforeUnmount(() => {
         </main>
       </div>
     </div>
+
+    <el-dialog
+      v-model="noticeVisible"
+      class="notice-dialog"
+      title="声明"
+      width="640px"
+      :close-on-click-modal="false"
+      :close-on-press-escape="false"
+      :show-close="false"
+      append-to-body
+    >
+      <pre class="notice-text">{{ noticeText }}</pre>
+      <template #footer>
+        <el-button type="primary" size="small" @click="acceptNotice">我已阅读</el-button>
+      </template>
+    </el-dialog>
   </el-config-provider>
 </template>

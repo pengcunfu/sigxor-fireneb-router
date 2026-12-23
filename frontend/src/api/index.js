@@ -242,6 +242,13 @@ export function fetchChangelog() {
   )
 }
 
+/** 读取随二进制内嵌的版权与第三方组件声明原文。 */
+export function fetchNotice() {
+  return request('/notice').then((data) =>
+    data && typeof data.text === 'string' ? data.text : '',
+  )
+}
+
 export function fetchConfig() {
   return request('/config')
 }

@@ -75,7 +75,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build.ps1 -Version v
 | `FirenebRouter.exe` | Wails 桌面程序：内嵌统计/设置面板，后台跑本地代理 |
 | `config.json` | 配置文件，本地已有则自动复制；没有时先运行 `dist\FirenebRouter.exe gen-config` 生成 |
 | `CONFIGURATION.md` | 完整配置文档，由 `docs\` 复制到可执行文件同目录 |
-| `NOTICE.txt` | 版权与第三方组件声明文件，随产物分发 |
+| `NOTICE` | 版权与第三方组件声明文件，随产物分发 |
 
 各客户端的接入不再附带独立启动脚本，直接在面板侧边栏的「接入工具」里切换对应 Tab，点「一键接入」即可（见下文）。
 
@@ -647,7 +647,7 @@ git push origin v0.1.0
 make dist
 ```
 
-`make dist` 会先构建前端，再交叉编译 windows/amd64、linux/amd64、darwin/amd64、darwin/arm64，并把 `CONFIGURATION.md` 与 `NOTICE.txt` 一并放进 `dist\`。产物由本地自行打包分发，需要校验和时自行生成 `SHA256SUMS.txt`。
+`make dist` 会先构建前端，再交叉编译 windows/amd64、linux/amd64、darwin/amd64、darwin/arm64，并把 `CONFIGURATION.md` 与 `NOTICE` 一并放进 `dist\`。产物由本地自行打包分发，需要校验和时自行生成 `SHA256SUMS.txt`。
 
 发布包不含 `config.json`，首次运行用 `FirenebRouter gen-config` 生成配置。Claude Code / Codex 的接入在面板侧边栏里完成，不再附带独立启动脚本。
 

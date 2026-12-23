@@ -273,6 +273,7 @@ func (a *App) startProxy() error {
 		web.WithConfig(holder),
 		web.WithAbout(appinfo.About(versionString(), releaseDateString())),
 		web.WithChangelog(changelogMarkdown),
+		web.WithNotice(noticeText),
 		web.WithAutostart(a.cfgPath),
 		web.WithRecorder(rec),
 		web.WithKeys(ks),
