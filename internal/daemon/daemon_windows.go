@@ -131,10 +131,10 @@ func Start(cfgPath string) error {
 	if !ProcessAlive(PIDInfo{PID: pid, Exe: exe}) {
 		_ = os.Remove(pidFile)
 		todayLog := logx.DailyLogPath(cfg.LogFile, time.Now())
-		return fmt.Errorf("后台进程启动后立即退出，请查看日志:\n  %s\n  %s", todayLog, stderrPath)
+		return fmt.Errorf("后台进程启动后立即退出，请查看日志:\n%s\n%s", todayLog, stderrPath)
 	}
 
-	fmt.Printf("已在后台启动 (PID %d)\n  日志: %s\n", pid, logx.DailyLogPath(cfg.LogFile, time.Now()))
+	fmt.Printf("已在后台启动 (PID %d)\n日志: %s\n", pid, logx.DailyLogPath(cfg.LogFile, time.Now()))
 	return nil
 }
 

@@ -750,7 +750,7 @@ codex -m minimax-m3
 ```bat
 make build          :: 本机构建 Wails 桌面程序
 make dist           :: 交叉编译 windows/linux/darwin
-scripts\build.cmd   :: 没装 make 时的 Windows 构建脚本
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build.ps1   :: 没装 make 时的 Windows 构建脚本
 ```
 
 构建会把以下内容放进 `dist\`，与可执行文件同目录：
