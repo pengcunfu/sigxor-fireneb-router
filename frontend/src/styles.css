@@ -183,6 +183,18 @@ body,
   cursor: pointer;
 }
 
+.aside-settings-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  font-size: 13px;
+}
+
+.aside-settings-btn .el-icon {
+  font-size: 15px;
+}
+
 .aside-action-btn:hover {
   color: var(--fn-s1);
 }
@@ -385,8 +397,28 @@ body,
 
 .app-topbar h2 {
   margin: 0;
+  height: 24px;
+  display: flex;
+  align-items: center;
   font-size: 16px;
   font-weight: 600;
+  line-height: 24px;
+}
+
+.topbar-model-select {
+  width: 200px;
+}
+
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.app-topbar .topbar-stats-toolbar,
+.app-topbar .topbar-calls-toolbar {
+  margin-bottom: 0;
 }
 
 .app-main {

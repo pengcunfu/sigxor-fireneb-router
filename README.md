@@ -178,11 +178,12 @@ fireneb-router/
 | `default_provider` | 未命中任何时段时使用的 provider |
 | `auto_model` | 触发按时段自动路由的客户端模型名，默认 `auto` |
 | `default_model` | 全局默认模型。客户端没指定可识别的模型时直连它；留空表示按时段自动路由。可在 Web 面板里切换，改动会写回本文件 |
-| `models.<name>` | 客户端模型名到 provider 的直连映射；值可写 provider 字符串或 `{ "provider": "...", "model": "...", "pricing": "规则名", "context_length": 200000 }` |
+| `models.<name>` | 客户端模型名到 provider 的直连映射；值可写 provider 字符串或 `{ "provider": "...", "model": "...", "pricing": "规则名", "multiplier": 0.8, "context_length": 200000 }` |
 | `providers.<name>.api_key` | provider 默认 Key，各协议端点可单独覆盖 |
 | `providers.<name>.model` | provider 默认模型，各协议端点可单独覆盖 |
 | `providers.<name>.context_length` | 厂商默认上下文窗口（tokens，如 `128000`、`200000`、`1000000`）。Claude Code 接入时用来声明真实窗口；按时段路由时取相关厂商的最小值 |
 | `models.<name>.context_length` | 可选，客户端直连该模型时的上下文窗口（tokens）；留空继承厂商配置 |
+| `models.<name>.multiplier` | 可选，该模型的计费倍率，用于中转站折扣或加价（例如打 8 折填 `0.8`）；省略或填 `1` 表示原价，最终费用 = 按单价计算的费用 × 倍率 |
 | `providers.<name>.override_model` | 是否用配置的模型覆盖客户端传来的 model |
 | `providers.<name>.auth_header` | 可选 `bearer`（默认）/ `x-api-key` / `both` |
 | `protocols.<proto>.base_url` | 该协议的上游地址，必填 |
@@ -481,7 +482,7 @@ token 用量来自上游响应里的 `usage` 字段：流式响应按 SSE 的 `d
 - `windows` 是可选的多段生效时段（本地时间 `HH:MM`），调用时间落在任意一段内即命中；不写表示全天，`end` 早于 `start` 表示跨天。`days` 限定星期（`1`=周一 … `7`=周日），空表示每天。旧版单段 `start` / `end` 仍兼容，但不能与 `windows` 同时配置；
 - `holidays` 中的日期只匹配不限定时段的规则，因此工作日高峰规则会自动回落到后面的全天空闲规则；
 - `cache_write` 可以省略，省略时按 `output` 单价计费，适合没有单独缓存写价格的模型；显式写 `0` 表示缓存写免费；
-- `multiplier` 是整条规则的计费倍率，用于中转站折扣或加价（例如打 8 折填 `0.8`）；省略或填 `1` 表示原价，最终费用 = 按单价计算的费用 × 倍率；
+- 计费倍率按模型配置在 `models.<name>.multiplier`（在「上游厂商」页的模型映射里填写），在规则单价计算出的费用上整体相乘；省略或填 `1` 表示原价；
 - 规则**按顺序匹配，第一条命中为准**，空闲时段规则写在前面、全天规则写在后面兜底；
 - 未绑定规则或未命中任何规则的调用在面板里显示「未配置」，不会被当成免费；
 - 旧版写在 `config.json` 里按 `provider` + `model` 匹配的 `pricing` 仍兼容，但面板已不再编辑它，新配置请使用 `pricing.json`；

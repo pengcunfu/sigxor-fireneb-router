@@ -24,7 +24,6 @@ const PRICE_FIELDS = [
   { key: 'output', label: '输出', placeholder: '0' },
   { key: 'cache_read', label: '缓存读', placeholder: '0' },
   { key: 'cache_write', label: '缓存写', placeholder: '留空 = 输出价' },
-  { key: 'multiplier', label: '倍率', placeholder: '1 = 原价' },
 ]
 
 const draft = reactive({ rules: [] })
@@ -45,8 +44,6 @@ function normalizeRule(r) {
   rule.currency = String(r.currency || 'CNY').trim() || 'CNY'
   rule.unit = Number(r.unit) > 0 ? Number(r.unit) : 1000000
   rule.holidays = Array.isArray(r.holidays) ? r.holidays.filter(Boolean) : []
-  const mul = Number(r.multiplier)
-  rule.multiplier = r.multiplier !== undefined && r.multiplier !== null && r.multiplier !== '' && Number.isFinite(mul) && mul >= 0 ? mul : 1
   return rule
 }
 
@@ -85,9 +82,6 @@ function collect() {
     if (r.cache_write !== undefined && r.cache_write !== null && String(r.cache_write).trim() !== '') {
       rule.cache_write = num(r.cache_write)
     }
-    const mul = Number(r.multiplier)
-    const multiplier = Number.isFinite(mul) && mul >= 0 ? mul : 1
-    if (multiplier !== 1) rule.multiplier = multiplier
     const holidays = (Array.isArray(r.holidays) ? r.holidays : [])
       .map((d) => String(d || '').trim())
       .filter(Boolean)
@@ -151,7 +145,6 @@ function addRule() {
     input: 0,
     output: 0,
     cache_read: 0,
-    multiplier: 1,
   })
   const row = draft.rules[draft.rules.length - 1]
   openRules.value = { ...openRules.value, [ruleUid(row)]: true }
@@ -264,8 +257,6 @@ function rulePreview(row) {
     windowSummary(row),
   ]
   if (row.holidays?.length) parts.push(`节假日${row.holidays.length}天`)
-  const mul = Number(row.multiplier)
-  if (Number.isFinite(mul) && mul >= 0 && mul !== 1) parts.push(`倍率×${mul}`)
   return parts.join(' · ')
 }
 
@@ -285,15 +276,6 @@ function normalizePrice(row, key) {
     row[key] = undefined
     return
   }
-  if (key === 'multiplier') {
-    if (raw === '') {
-      row.multiplier = 1
-      return
-    }
-    const n = Number(raw)
-    row.multiplier = Number.isFinite(n) && n >= 0 ? n : 1
-    return
-  }
   const n = Number(raw)
   row[key] = Number.isFinite(n) && n > 0 ? n : 0
 }
@@ -303,34 +285,19 @@ onMounted(load)
 
 <template>
   <div v-loading="loading" class="settings-page">
-    <section :key="revision" class="settings-tabs">
-      <div class="settings-toolbar">
-        <div>
-          <h2 class="pricing-page-title">计费规则</h2>
-        </div>
-        <span class="spacer" />
-        <div class="settings-bar-actions">
-          <el-button size="small" text :loading="revealing" @click="revealPricing">打开计费规则位置</el-button>
-          <el-button size="small" :loading="loading" @click="load">重新加载</el-button>
-          <el-button type="primary" size="small" :loading="saving" @click="save">保存</el-button>
-        </div>
+    <Teleport defer to="#topbar-title-actions">
+      <div class="settings-bar-actions">
+        <el-button size="small" text :loading="revealing" @click="revealPricing">打开计费规则位置</el-button>
+        <el-button size="small" :loading="loading" @click="load">重新加载</el-button>
+        <el-button size="small" @click="addRule">添加规则</el-button>
+        <el-button type="primary" size="small" :loading="saving" @click="save">保存</el-button>
       </div>
+    </Teleport>
+    <section :key="revision" class="settings-tabs">
       <div class="settings-tab-panels">
         <section class="settings-section settings-section--flat">
-          <div class="settings-section-head">
-            <div>
-              <p class="desc">
-                计费规则独立保存在 pricing.json。模型在「上游厂商」页的模型映射里按名称选择计费规则即可。
-                同名规则可按不同时段配置多条，按顺序匹配、第一条命中为准；高峰与空闲分开定价时，
-                把空闲时段规则写在前面、全天规则写在后面兜底。倍率用于中转站折扣或加价，最终费用 =
-                按单价计算的费用 × 倍率，留空或填 1 表示原价。
-              </p>
-            </div>
-            <el-button type="primary" size="small" @click="addRule">添加规则</el-button>
-          </div>
-
           <div v-if="!ruleGroups.length" class="settings-empty pricing-empty">
-            还没有计费规则，点击右上角「添加规则」
+            还没有计费规则，点击顶部「添加规则」
           </div>
           <div v-else class="pricing-groups">
             <section v-for="group in ruleGroups" :key="group.key || '__unnamed'" class="pricing-group">

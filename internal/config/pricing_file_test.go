@@ -82,31 +82,45 @@ func TestLoadPricingFileAndModelBinding(t *testing.T) {
 	}
 }
 
-func TestPricingMultiplier(t *testing.T) {
+func TestModelMultiplier(t *testing.T) {
 	half := 0.5
-	p := &Pricing{Rules: []PriceRule{
-		{Name: "discount", Input: 2, Output: 8, CacheRead: 0.2, CacheWrite: f64(2.5), Multiplier: &half},
-		{Name: "plain", Input: 2, Output: 8},
-	}}
-	cost, _, ok := p.CostDetailForRuleAt(time.Now(), "p", "m", "discount", 1_000_000, 0, 0, 0)
-	if !ok || math.Abs(cost-1) > 1e-9 {
-		t.Fatalf("折扣后费用 = %v (ok=%v), want 1", cost, ok)
-	}
-	// 未配置倍率时按 1 计算。
-	cost, _, ok = p.CostDetailForRuleAt(time.Now(), "p", "m", "plain", 1_000_000, 0, 0, 0)
-	if !ok || math.Abs(cost-2) > 1e-9 {
-		t.Fatalf("默认倍率费用 = %v (ok=%v), want 2", cost, ok)
-	}
-	// 负数倍率校验失败。
-	neg := -1.0
 	cfg := &Config{
 		Providers: map[string]*Provider{
 			"p": {Protocols: map[string]*Endpoint{ProtocolChat: {BaseURL: "https://example.com"}}},
 		},
+		Models: map[string]*ModelRoute{
+			"discount": {Provider: "p", Model: "m", Multiplier: &half},
+			"plain":    {Provider: "p", Model: "m2"},
+		},
 		DefaultProvider: "p",
-		Pricing:         &Pricing{Rules: []PriceRule{{Name: "bad", Multiplier: &neg}}},
+		Pricing:         &Pricing{Rules: []PriceRule{{Name: "base", Input: 2, Output: 8}}},
 	}
-	if err := cfg.validate(); err == nil || !strings.Contains(err.Error(), "multiplier") {
+	if got := cfg.ModelMultiplier("p", "m"); math.Abs(got-0.5) > 1e-9 {
+		t.Fatalf("模型倍率 = %v, want 0.5", got)
+	}
+	// 未配置倍率时按 1 计算。
+	if got := cfg.ModelMultiplier("p", "m2"); got != 1 {
+		t.Fatalf("默认倍率 = %v, want 1", got)
+	}
+	// 未匹配到模型映射时按 1 计算。
+	if got := cfg.ModelMultiplier("p", "other"); got != 1 {
+		t.Fatalf("未匹配模型倍率 = %v, want 1", got)
+	}
+	// 单价本身不再包含倍率。
+	cost, _, ok := cfg.Pricing.CostDetailForRuleAt(time.Now(), "p", "m", "base", 1_000_000, 0, 0, 0)
+	if !ok || math.Abs(cost-2) > 1e-9 {
+		t.Fatalf("基础费用 = %v (ok=%v), want 2", cost, ok)
+	}
+	// 负数倍率校验失败。
+	neg := -1.0
+	bad := &Config{
+		Providers: map[string]*Provider{
+			"p": {Protocols: map[string]*Endpoint{ProtocolChat: {BaseURL: "https://example.com"}}},
+		},
+		Models:          map[string]*ModelRoute{"m": {Provider: "p", Multiplier: &neg}},
+		DefaultProvider: "p",
+	}
+	if err := bad.validate(); err == nil || !strings.Contains(err.Error(), "multiplier") {
 		t.Fatalf("err = %v, want multiplier 负数错误", err)
 	}
 }

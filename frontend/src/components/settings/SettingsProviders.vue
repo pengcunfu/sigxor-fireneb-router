@@ -40,6 +40,8 @@ function addProvider() {
   if (!openProviders.value.includes(name)) openProviders.value.push(name)
 }
 
+defineExpose({ addProvider })
+
 function removeProvider(name) {
   delete props.draft.providers[name]
   openProviders.value = openProviders.value.filter((n) => n !== name)
@@ -129,6 +131,7 @@ function modelsForProvider(provider) {
       model: props.draft.models[name]?.model || '',
       context_length: props.draft.models[name]?.context_length || null,
       pricing: props.draft.models[name]?.pricing || '',
+      multiplier: props.draft.models[name]?.multiplier ?? null,
       // 上游模型留空时实际继承厂商默认模型，占位符直接写出来，避免猜。
       inheritedModel: props.draft.providers[provider]?.model || '',
     }))
@@ -139,6 +142,18 @@ function setModelPricing(name, value) {
   if (!row) return
   if (value) row.pricing = value
   else delete row.pricing
+}
+
+// 倍率用于中转站折扣或加价；留空或 1 表示原价。
+function setModelMultiplier(name, value) {
+  const row = props.draft.models[name]
+  if (!row) return
+  const n = Number(value)
+  if (value !== null && value !== undefined && value !== '' && Number.isFinite(n) && n >= 0 && n !== 1) {
+    row.multiplier = n
+  } else {
+    delete row.multiplier
+  }
 }
 
 // 上下文长度单位是 tokens；留空表示继承厂商（映射行）或客户端默认（厂商行）。
@@ -245,8 +260,7 @@ function hasAdvancedFields(name, proto) {
 
 watch(
   providerNames,
-  (names) => {
-    if (!names.length) {
+  (names) => {    if (!names.length) {
       openProviders.value = []
       return
     }
@@ -263,17 +277,7 @@ watch(
 
 <template>
   <section class="settings-section settings-section--flat">
-    <div class="settings-section-head">
-      <div>
-        <h2>上游厂商</h2>
-        <p class="desc">
-          先填 API Key、默认模型与上下文长度，再按需勾选协议并配置客户端模型映射；端点留空会继承厂商默认值。
-        </p>
-      </div>
-      <el-button type="primary" size="small" @click="addProvider">添加厂商</el-button>
-    </div>
-
-    <div v-if="!providerNames.length" class="settings-empty">暂无厂商，点击右上角添加</div>
+    <div v-if="!providerNames.length" class="settings-empty">暂无厂商，点击顶部添加</div>
 
     <el-collapse v-else v-model="openProviders" class="provider-collapse">
       <el-collapse-item v-for="name in providerNames" :key="name" :name="name">
@@ -425,7 +429,8 @@ watch(
                 <h3>模型映射</h3>
                 <p class="desc">
                   客户端写死的模型名直连到本厂商；上游模型留空则用厂商默认；上下文长度留空继承厂商；
-                  计费规则在「计费规则」页维护，这里按名称选择。
+                  计费规则在「计费规则」页维护，这里按名称选择；倍率按模型配置，用于中转站折扣或加价，
+                  留空或填 1 表示原价。
                 </p>
               </div>
               <el-button type="primary" link size="small" @click="addModel(name)">添加映射</el-button>
@@ -485,6 +490,20 @@ watch(
                   >
                     <el-option v-for="r in pricingRules" :key="r" :label="r" :value="r" />
                   </el-select>
+                </template>
+              </el-table-column>
+              <el-table-column label="倍率" min-width="100">
+                <template #default="{ row }">
+                  <el-input-number
+                    size="small"
+                    :model-value="row.multiplier"
+                    :min="0"
+                    :step="0.1"
+                    :controls="false"
+                    placeholder="1 = 原价"
+                    style="width: 100%"
+                    @update:model-value="(v) => setModelMultiplier(row.name, v)"
+                  />
                 </template>
               </el-table-column>
               <el-table-column label="" width="64" align="right">

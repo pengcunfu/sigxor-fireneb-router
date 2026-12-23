@@ -5,6 +5,7 @@
 package pricing
 
 import (
+	"math"
 	"time"
 
 	"ccproxy/internal/config"
@@ -27,8 +28,16 @@ func Func(cfg *config.Config) stats.CostFunc {
 			at = time.Now()
 		}
 		ruleName := cfg.ModelPricingRule(rec.Provider, rec.Model)
-		return p.CostDetailForRuleAt(at, rec.Provider, rec.Model, ruleName,
+		cost, currency, ok := p.CostDetailForRuleAt(at, rec.Provider, rec.Model, ruleName,
 			rec.InputTokens, rec.OutputTokens, rec.CacheReadTokens, rec.CacheWriteTokens)
+		if !ok {
+			return cost, currency, ok
+		}
+		// 倍率按模型映射配置，在规则单价计算出的费用上整体相乘。
+		if mul := cfg.ModelMultiplier(rec.Provider, rec.Model); mul != 1 {
+			cost = math.Round(cost*mul*1e6) / 1e6
+		}
+		return cost, currency, ok
 	}
 }
 

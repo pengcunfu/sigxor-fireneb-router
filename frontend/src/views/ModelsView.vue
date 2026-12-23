@@ -14,13 +14,6 @@ const current = computed(() => props.state.current || '')
 const models = computed(() => props.state.models || [])
 const win = computed(() => props.state.window || {})
 
-const routeText = computed(() => {
-  if (current.value) {
-    return `当前路由：默认模型 ${current.value} —— auto 请求直连该模型，客户端显式写死的模型名不受影响。`
-  }
-  return `当前路由：按时段自动路由 → ${win.value.name || '空闲'}（${win.value.provider || '-'}）。auto 请求按当前时段选上游。`
-})
-
 const autoCard = computed(() => ({
   name: '按时段自动路由',
   desc: win.value.name
@@ -39,11 +32,8 @@ onMounted(() => emit('refresh'))
 
 <template>
   <div class="models-page">
-    <p class="route-info">{{ routeText }}</p>
-
     <div class="models-head">
       <div>
-        <h3>选择默认模型</h3>
         <p class="models-hint">
           点击卡片立即生效，会改写 config.json；客户端显式写死的模型名不受影响。
           计费规则在「上游厂商」页的模型映射里绑定。

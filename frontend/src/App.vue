@@ -25,7 +25,6 @@ const messageConfig = { placement: 'bottom', offset: 24 }
 const page = ref('stats')
 const modelState = ref({ current: '', models: [], pricing_rules: [], window: {}, auto_model: 'auto' })
 const modelLoading = ref(false)
-const updatedAt = ref('')
 const appVersion = ref('…')
 
 // Web 部署启用管理令牌时，未登录前不挂载面板，避免子组件请求全部 401。
@@ -45,15 +44,6 @@ const pageTitle = computed(() => {
   if (page.value === 'settings') return '设置'
   if (page.value === 'about') return '关于'
   return '统计面板'
-})
-
-const routeText = computed(() => {
-  const cur = modelState.value.current || ''
-  const win = modelState.value.window || {}
-  if (cur) {
-    return `当前路由：<b>默认模型 ${cur}</b> —— auto 请求直连该模型，客户端显式写死的模型名不受影响。`
-  }
-  return `当前路由：<b>按时段自动路由</b> → ${win.name || '空闲'}（${win.provider || '-'}）。可在「模型中心」选择模型，改写 config.json 后 auto 请求立即直连。`
 })
 
 async function loadModels() {
@@ -80,10 +70,6 @@ async function onModelChange(val) {
   }
 }
 
-function onUpdated(iso) {
-  updatedAt.value = iso
-}
-
 function onModelsUpdated(state) {
   if (state) modelState.value = state
   else loadModels()
@@ -101,10 +87,6 @@ function quitApp() {
 
 function openAbout() {
   onPageSelect('about')
-}
-
-function quitFromMenu() {
-  quitApp()
 }
 
 const mainEl = ref(null)
@@ -244,10 +226,6 @@ onBeforeUnmount(() => {
             <el-icon><Connection /></el-icon>
             <span>接入工具</span>
           </el-menu-item>
-          <el-menu-item index="settings">
-            <el-icon><Setting /></el-icon>
-            <span>设置</span>
-          </el-menu-item>
         </el-menu>
         <div class="aside-footer">
           <div class="aside-actions">
@@ -261,12 +239,13 @@ onBeforeUnmount(() => {
               {{ appVersion }}
             </button>
             <button
-              v-if="isDesktop"
               type="button"
-              class="aside-action-btn danger"
-              @click="quitFromMenu"
+              class="aside-action-btn aside-settings-btn"
+              :class="{ active: page === 'settings' }"
+              @click="onPageSelect('settings')"
             >
-              退出
+              <el-icon><Setting /></el-icon>
+              <span>设置</span>
             </button>
           </div>
         </div>
@@ -275,17 +254,37 @@ onBeforeUnmount(() => {
       <div class="app-body">
         <header v-if="page !== 'settings'" class="app-topbar">
           <h2>{{ pageTitle }}</h2>
+          <div
+            v-if="page === 'calls' || page === 'pricing' || page === 'providers'"
+            id="topbar-title-actions"
+            class="topbar-actions"
+          />
+          <el-select
+            v-if="page === 'stats'"
+            class="topbar-model-select"
+            :model-value="modelState.current || ''"
+            size="small"
+            :loading="modelLoading"
+            @change="onModelChange"
+          >
+            <el-option label="按时段自动路由" value="" />
+            <el-option
+              v-for="m in modelState.models || []"
+              :key="m.name"
+              :label="m.name"
+              :value="m.name"
+            />
+          </el-select>
           <span class="spacer" />
-          <span v-if="updatedAt" class="muted">{{ updatedAt }}</span>
+          <div id="topbar-actions" class="topbar-actions"></div>
         </header>
 
         <main ref="mainEl" class="app-main">
           <div v-if="page === 'stats'" key="page-stats" class="page-root">
-            <p class="route-info" v-html="routeText" />
-            <StatsView :active="true" @updated="onUpdated" />
+            <StatsView :active="true" />
           </div>
           <div v-else-if="page === 'calls'" key="page-calls" class="page-root">
-            <CallsView :active="true" @updated="onUpdated" />
+            <CallsView :active="true" />
           </div>
           <div v-else-if="page === 'models'" key="page-models" class="page-root">
             <ModelsView
@@ -312,7 +311,7 @@ onBeforeUnmount(() => {
             <AgentConfigsView />
           </div>
           <div v-else-if="page === 'settings'" key="page-settings" class="page-root page-root--scroll-pane">
-            <SettingsView @models-updated="onModelsUpdated" />
+            <SettingsView @models-updated="onModelsUpdated" @quit="quitApp" />
           </div>
           <div v-else-if="page === 'about'" key="page-about" class="page-root">
             <AboutView :version="appVersion" />

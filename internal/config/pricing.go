@@ -58,8 +58,6 @@ type PriceRule struct {
 	Output     float64  `json:"output,omitempty"`
 	CacheRead  float64  `json:"cache_read,omitempty"`
 	CacheWrite *float64 `json:"cache_write,omitempty"`
-	// Multiplier 是整条规则的计费倍率，用于中转站折扣或加价；省略时为 1（原价）。
-	Multiplier *float64 `json:"multiplier,omitempty"`
 
 	// 下面两项在校验时预先解析，避免聚合时对每条记录重复解析时间。
 	periods     []parsedPeriod
@@ -91,14 +89,6 @@ func (r *PriceRule) CacheWritePrice() float64 {
 		return *r.CacheWrite
 	}
 	return r.Output
-}
-
-// MultiplierValue 返回计费倍率；未配置时为 1。
-func (r *PriceRule) MultiplierValue() float64 {
-	if r.Multiplier == nil {
-		return 1
-	}
-	return *r.Multiplier
 }
 
 // Pricing 是调用费用估算使用的价格表。
@@ -388,19 +378,16 @@ func (p *Pricing) CostDetailForRuleAt(at time.Time, provider, model, ruleName st
 		float64(output)*rule.Output +
 		float64(cacheRead)*rule.CacheRead +
 		float64(cacheWrite)*rule.CacheWritePrice()
-	cost := total / float64(rule.effectiveUnit(p)) * rule.MultiplierValue()
+	cost := total / float64(rule.effectiveUnit(p))
 	// 保留 6 位小数：避免浮点误差把 0.1 累加成 0.30000000000000004。
 	return math.Round(cost*1e6) / 1e6, rule.effectiveCurrency(p), true
 }
 
-// ModelPricingRule 返回调用记录应使用的计费规则名称。
-//
-// 遍历 models，找到与该调用（provider + 上游模型）对应的模型映射，
-// 返回其 pricing 字段。未绑定计费规则的模型返回空字符串，
-// 由规则自身的 provider / model 匹配决定（兼容旧配置）。
-func (c *Config) ModelPricingRule(provider, model string) string {
+// ModelRouteForCall 返回调用记录对应的模型映射（按 provider + 上游模型匹配）。
+// 未匹配到返回 nil。
+func (c *Config) ModelRouteForCall(provider, model string) *ModelRoute {
 	if c == nil || len(c.Models) == 0 {
-		return ""
+		return nil
 	}
 	provider = strings.TrimSpace(provider)
 	model = strings.TrimSpace(model)
@@ -409,21 +396,43 @@ func (c *Config) ModelPricingRule(provider, model string) string {
 		if route == nil {
 			continue
 		}
-		ruleName := strings.TrimSpace(route.Pricing)
-		if ruleName == "" {
-			continue
-		}
 		if !strings.EqualFold(strings.TrimSpace(route.Provider), provider) {
 			continue
 		}
 		if c.routeMatchesModel(route, name, model) {
-			if canonical, ok := c.pricingRuleName(ruleName); ok {
-				return canonical
-			}
-			return ruleName
+			return route
 		}
 	}
-	return ""
+	return nil
+}
+
+// ModelMultiplier 返回模型映射配置的计费倍率；未配置时为 1。
+func (c *Config) ModelMultiplier(provider, model string) float64 {
+	route := c.ModelRouteForCall(provider, model)
+	if route == nil {
+		return 1
+	}
+	return route.MultiplierValue()
+}
+
+// ModelPricingRule 返回调用记录应使用的计费规则名称。
+//
+// 遍历 models，找到与该调用（provider + 上游模型）对应的模型映射，
+// 返回其 pricing 字段。未绑定计费规则的模型返回空字符串，
+// 由规则自身的 provider / model 匹配决定（兼容旧配置）。
+func (c *Config) ModelPricingRule(provider, model string) string {
+	route := c.ModelRouteForCall(provider, model)
+	if route == nil {
+		return ""
+	}
+	ruleName := strings.TrimSpace(route.Pricing)
+	if ruleName == "" {
+		return ""
+	}
+	if canonical, ok := c.pricingRuleName(ruleName); ok {
+		return canonical
+	}
+	return ruleName
 }
 
 // pricingRuleName 返回计费规则名称在价格表里的原始写法。
@@ -527,9 +536,6 @@ func (c *Config) validatePricing() error {
 		}
 		if r.CacheWrite != nil {
 			prices["cache_write"] = *r.CacheWrite
-		}
-		if r.Multiplier != nil {
-			prices["multiplier"] = *r.Multiplier
 		}
 		for name, v := range prices {
 			if v < 0 || math.IsNaN(v) || math.IsInf(v, 0) {

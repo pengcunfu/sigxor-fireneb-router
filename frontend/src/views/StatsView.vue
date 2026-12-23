@@ -5,12 +5,10 @@ import StatsKpi from '../components/stats/StatsKpi.vue'
 import StatsCharts from '../components/stats/StatsCharts.vue'
 import InlineSelect from '../components/InlineSelect.vue'
 import { fetchStats, watchStats } from '../api'
-import { fmtTime } from '../utils/format'
 
 const props = defineProps({
   active: { type: Boolean, default: true },
 })
-const emit = defineEmits(['updated'])
 
 const loading = ref(false)
 const stats = ref(null)
@@ -42,7 +40,6 @@ async function load() {
   loading.value = stats.value == null
   try {
     stats.value = await fetchStats(params())
-    emit('updated', '更新于 ' + fmtTime(new Date().toISOString()))
   } catch (e) {
     ElMessage.error('加载统计失败：' + e.message)
   } finally {
@@ -83,29 +80,34 @@ onUnmounted(() => {
 
 <template>
   <div v-loading="loading" class="stats-page">
-    <div class="stats-toolbar">
-      <InlineSelect
-        v-model="range"
-        style="width: 140px"
-        :options="[
-          { label: '全部', value: '' },
-          { label: '今天', value: 'today' },
-          { label: '昨天', value: 'yesterday' },
-          { label: '近 24 小时', value: '24h' },
-          { label: '近 7 天', value: '7d' },
-          { label: '近 30 天', value: '30d' },
-          { label: '按日期…', value: 'custom' },
-        ]"
-      />
-      <el-date-picker
-        v-if="range === 'custom'"
-        v-model="customDay"
-        type="date"
-        value-format="YYYY-MM-DD"
-        placeholder="选择日期"
-      />
-      <el-button @click="load">刷新</el-button>
-    </div>
+    <Teleport defer to="#topbar-actions">
+      <div class="stats-toolbar topbar-stats-toolbar">
+        <InlineSelect
+          v-model="range"
+          size="small"
+          style="width: 140px"
+          :options="[
+            { label: '全部', value: '' },
+            { label: '今天', value: 'today' },
+            { label: '昨天', value: 'yesterday' },
+            { label: '近 24 小时', value: '24h' },
+            { label: '近 7 天', value: '7d' },
+            { label: '近 30 天', value: '30d' },
+            { label: '按日期…', value: 'custom' },
+          ]"
+        />
+        <el-date-picker
+          v-if="range === 'custom'"
+          v-model="customDay"
+          type="date"
+          value-format="YYYY-MM-DD"
+          placeholder="选择日期"
+          size="small"
+          style="width: 140px"
+        />
+        <el-button size="small" @click="load">刷新</el-button>
+      </div>
+    </Teleport>
 
     <StatsKpi :stats="stats" />
     <StatsCharts :stats="stats" />

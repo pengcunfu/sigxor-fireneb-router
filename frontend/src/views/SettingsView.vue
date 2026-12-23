@@ -6,7 +6,9 @@ import SettingsWindows from '../components/settings/SettingsWindows.vue'
 import { fetchConfig, revealConfigFile, saveConfig } from '../api'
 import { openDevTools } from '../utils/devtools'
 
-const emit = defineEmits(['models-updated'])
+const emit = defineEmits(['models-updated', 'quit'])
+
+const isDesktop = typeof window !== 'undefined' && !!(window.runtime && window.runtime.Quit)
 
 const loading = ref(false)
 const saving = ref(false)
@@ -156,6 +158,7 @@ function collect() {
     if (!m || typeof m !== 'object') return
     if (m.context_length == null || m.context_length === 0) delete m.context_length
     if (!m.pricing) delete m.pricing
+    if (m.multiplier == null || m.multiplier === '' || Number(m.multiplier) === 1) delete m.multiplier
   })
   if (!body.default_model) delete body.default_model
   // 丢掉尚未填写客户端模型名的临时映射行。
@@ -243,6 +246,7 @@ onBeforeUnmount(() => {
           <el-button size="small" text @click="openDevTools">开发者工具</el-button>
           <el-button size="small" :loading="loading" @click="load">重新加载</el-button>
           <el-button type="primary" size="small" :loading="saving" @click="save">保存</el-button>
+          <el-button v-if="isDesktop" type="danger" size="small" text @click="emit('quit')">退出</el-button>
         </div>
       </div>
       <div ref="panelsEl" class="settings-tab-panels">

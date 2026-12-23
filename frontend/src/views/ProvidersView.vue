@@ -11,6 +11,7 @@ const saving = ref(false)
 const revealing = ref(false)
 const revision = ref(0)
 const pricingRules = ref([])
+const providersRef = ref(null)
 
 const draft = reactive({
   default_provider: '',
@@ -117,6 +118,7 @@ function collect() {
     if (!m || typeof m !== 'object') return
     if (m.context_length == null || m.context_length === 0) delete m.context_length
     if (!m.pricing) delete m.pricing
+    if (m.multiplier == null || m.multiplier === '' || Number(m.multiplier) === 1) delete m.multiplier
   })
   if (!body.default_model) delete body.default_model
   Object.keys(body.models || {}).forEach((k) => {
@@ -161,17 +163,17 @@ onMounted(load)
 
 <template>
   <div v-loading="loading" class="settings-page">
-    <section :key="revision" class="settings-tabs">
-      <div class="settings-toolbar">
-        <span class="spacer" />
-        <div class="settings-bar-actions">
-          <el-button size="small" text :loading="revealing" @click="revealConfig">打开配置文件位置</el-button>
-          <el-button size="small" :loading="loading" @click="load">重新加载</el-button>
-          <el-button type="primary" size="small" :loading="saving" @click="save">保存</el-button>
-        </div>
+    <Teleport defer to="#topbar-title-actions">
+      <div class="settings-bar-actions">
+        <el-button size="small" text :loading="revealing" @click="revealConfig">打开配置文件位置</el-button>
+        <el-button size="small" :loading="loading" @click="load">重新加载</el-button>
+        <el-button size="small" @click="providersRef?.addProvider()">添加厂商</el-button>
+        <el-button type="primary" size="small" :loading="saving" @click="save">保存</el-button>
       </div>
+    </Teleport>
+    <section :key="revision" class="settings-tabs">
       <div class="settings-tab-panels">
-        <SettingsProviders :draft="draft" :pricing-rules="pricingRules" />
+        <SettingsProviders ref="providersRef" :draft="draft" :pricing-rules="pricingRules" />
       </div>
     </section>
   </div>

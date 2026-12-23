@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -93,6 +94,16 @@ type ModelRoute struct {
 	// ContextLength 是客户端直连该模型时的上下文窗口（tokens）。
 	// 留空（0）继承 provider 的 context_length。
 	ContextLength int `json:"context_length,omitempty"`
+	// Multiplier 是该模型的计费倍率，用于中转站折扣或加价；省略时为 1（原价）。
+	Multiplier *float64 `json:"multiplier,omitempty"`
+}
+
+// MultiplierValue 返回模型映射配置的计费倍率；未配置时为 1。
+func (m *ModelRoute) MultiplierValue() float64 {
+	if m == nil || m.Multiplier == nil {
+		return 1
+	}
+	return *m.Multiplier
 }
 
 // UnmarshalJSON 允许 models 的值写成 provider 字符串或对象。
@@ -378,6 +389,12 @@ func (c *Config) validate() error {
 		}
 		if err := validateContextLength("models."+key, r.ContextLength); err != nil {
 			return err
+		}
+		if r.Multiplier != nil {
+			v := *r.Multiplier
+			if v < 0 || math.IsNaN(v) || math.IsInf(v, 0) {
+				return fmt.Errorf("配置错误: models.%s.multiplier 不能为负数: %v", key, v)
+			}
 		}
 		lower := strings.ToLower(key)
 		if prev, ok := seenModels[lower]; ok {

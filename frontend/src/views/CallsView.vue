@@ -495,32 +495,34 @@ onUnmounted(() => {
 
 <template>
   <div v-loading="loading" class="calls-page">
-    <div class="calls-toolbar">
-      <InlineSelect
-        v-model="range"
-        size="small"
-        style="width: 108px"
-        :options="[
-          { label: '全部', value: '' },
-          { label: '今天', value: 'today' },
-          { label: '昨天', value: 'yesterday' },
-          { label: '24 小时', value: '24h' },
-          { label: '7 天', value: '7d' },
-          { label: '按日', value: 'custom' },
-        ]"
-      />
-      <el-date-picker
-        v-if="range === 'custom'"
-        v-model="customDay"
-        type="date"
-        size="small"
-        value-format="YYYY-MM-DD"
-        placeholder="日期"
-        style="width: 128px"
-      />
-      <el-switch v-model="autoRefresh" size="small" inline-prompt active-text="实时" inactive-text="手动" />
-      <el-button size="small" @click="load">刷新</el-button>
-    </div>
+    <Teleport defer to="#topbar-title-actions">
+      <div class="calls-toolbar topbar-calls-toolbar">
+        <InlineSelect
+          v-model="range"
+          size="small"
+          style="width: 108px"
+          :options="[
+            { label: '全部', value: '' },
+            { label: '今天', value: 'today' },
+            { label: '昨天', value: 'yesterday' },
+            { label: '24 小时', value: '24h' },
+            { label: '7 天', value: '7d' },
+            { label: '按日', value: 'custom' },
+          ]"
+        />
+        <el-date-picker
+          v-if="range === 'custom'"
+          v-model="customDay"
+          type="date"
+          size="small"
+          value-format="YYYY-MM-DD"
+          placeholder="日期"
+          style="width: 128px"
+        />
+        <el-switch v-model="autoRefresh" size="small" inline-prompt active-text="实时" inactive-text="手动" />
+        <el-button size="small" @click="load">刷新</el-button>
+      </div>
+    </Teleport>
 
     <div class="calls-filters">
       <InlineSelect
