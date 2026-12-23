@@ -143,7 +143,7 @@ foreach ($f in @('CONFIGURATION.md', 'NOTICE')) {
     } catch {}
   }
 }
-# 旧版声明文件名为 NOTICE.txt，升级后移除避免残留两份。
+# Legacy notice file was NOTICE.txt; remove it after syncing NOTICE to avoid duplicates.
 $legacyNotice = Join-Path $toDir 'NOTICE.txt'
 if ((Test-Path -LiteralPath (Join-Path $toDir 'NOTICE') -PathType Leaf) -and (Test-Path -LiteralPath $legacyNotice -PathType Leaf)) {
   try {
