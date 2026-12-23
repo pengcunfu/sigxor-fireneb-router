@@ -1,10 +1,11 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { Cpu, DataAnalysis, Document, Key, List, Setting } from '@element-plus/icons-vue'
+import { Connection, DataAnalysis, Grid, Key, List, Setting } from '@element-plus/icons-vue'
 import StatsView from './views/StatsView.vue'
 import CallsView from './views/CallsView.vue'
+import ModelsView from './views/ModelsView.vue'
 import KeysView from './views/KeysView.vue'
-import AgentConfigView from './views/AgentConfigView.vue'
+import AgentConfigsView from './views/AgentConfigsView.vue'
 import SettingsView from './views/SettingsView.vue'
 import AboutView from './views/AboutView.vue'
 import {
@@ -22,7 +23,6 @@ const messageConfig = { placement: 'bottom', offset: 24 }
 const page = ref('stats')
 const modelState = ref({ current: '', models: [], window: {}, auto_model: 'auto' })
 const modelLoading = ref(false)
-const modelOpen = ref(false)
 const updatedAt = ref('')
 const appVersion = ref('…')
 
@@ -35,29 +35,12 @@ const tokenLoading = ref(false)
 
 const pageTitle = computed(() => {
   if (page.value === 'calls') return '最近调用'
+  if (page.value === 'models') return '模型'
   if (page.value === 'keys') return '访问凭证'
-  if (page.value === 'claude') return 'Claude Code 配置'
-  if (page.value === 'codex') return 'Codex 配置'
+  if (page.value === 'agents') return '接入工具'
   if (page.value === 'settings') return '设置'
   if (page.value === 'about') return '关于'
   return '调用统计'
-})
-
-const modelOptions = computed(() => [
-  { label: '按时段自动路由', value: '' },
-  ...(modelState.value.models || []).map((m) => ({
-    value: m.name,
-    label: m.upstream_model
-      ? `${m.name} → ${m.upstream_model}（${m.provider}）`
-      : `${m.name}（${m.provider}）`,
-  })),
-])
-
-const currentModelLabel = computed(() => {
-  const cur = modelState.value.current || ''
-  if (!cur) return '按时段自动路由'
-  const hit = modelOptions.value.find((o) => o.value === cur)
-  return hit ? hit.label : cur
 })
 
 const routeText = computed(() => {
@@ -66,7 +49,7 @@ const routeText = computed(() => {
   if (cur) {
     return `当前路由：<b>默认模型 ${cur}</b> —— auto 请求直连该模型，客户端显式写死的模型名不受影响。`
   }
-  return `当前路由：<b>按时段自动路由</b> → ${win.name || '空闲'}（${win.provider || '-'}）。可在上方选择模型，改写 config.json 后 auto 请求立即直连。`
+  return `当前路由：<b>按时段自动路由</b> → ${win.name || '空闲'}（${win.provider || '-'}）。可在「模型」页选择模型，改写 config.json 后 auto 请求立即直连。`
 })
 
 async function loadModels() {
@@ -78,12 +61,6 @@ async function loadModels() {
   } finally {
     modelLoading.value = false
   }
-}
-
-async function chooseModel(val) {
-  modelOpen.value = false
-  if ((modelState.value.current || '') === (val || '')) return
-  await onModelChange(val)
 }
 
 async function onModelChange(val) {
@@ -145,7 +122,7 @@ async function loadAppVersion() {
 }
 
 watch(page, (p) => {
-  if (p === 'stats') loadModels()
+  if (p === 'stats' || p === 'models') loadModels()
 })
 
 /** 探测是否需要管理令牌；旧后端没有 /session 时按无需登录处理。 */
@@ -243,17 +220,17 @@ onBeforeUnmount(() => {
             <el-icon><List /></el-icon>
             <span>最近调用</span>
           </el-menu-item>
+          <el-menu-item index="models">
+            <el-icon><Grid /></el-icon>
+            <span>模型</span>
+          </el-menu-item>
           <el-menu-item index="keys">
             <el-icon><Key /></el-icon>
             <span>访问凭证</span>
           </el-menu-item>
-          <el-menu-item index="claude">
-            <el-icon><Cpu /></el-icon>
-            <span>Claude Code</span>
-          </el-menu-item>
-          <el-menu-item index="codex">
-            <el-icon><Document /></el-icon>
-            <span>Codex</span>
+          <el-menu-item index="agents">
+            <el-icon><Connection /></el-icon>
+            <span>接入工具</span>
           </el-menu-item>
           <el-menu-item index="settings">
             <el-icon><Setting /></el-icon>
@@ -286,31 +263,6 @@ onBeforeUnmount(() => {
       <div class="app-body">
         <header v-if="page !== 'settings'" class="app-topbar">
           <h2>{{ pageTitle }}</h2>
-          <template v-if="page === 'stats'">
-            <div class="model-picker">
-              <button
-                type="button"
-                class="model-picker-btn"
-                :disabled="modelLoading"
-                :title="currentModelLabel"
-                @click="modelOpen = !modelOpen"
-              >
-                <span class="model-picker-label">{{ currentModelLabel }}</span>
-                <span class="model-picker-arrow">▾</span>
-              </button>
-              <div v-if="modelOpen" class="model-picker-mask" @click="modelOpen = false" />
-              <ul v-if="modelOpen" class="model-picker-list">
-                <li
-                  v-for="opt in modelOptions"
-                  :key="opt.value || '__auto__'"
-                  :class="{ active: (modelState.current || '') === opt.value }"
-                  @click="chooseModel(opt.value)"
-                >
-                  {{ opt.label }}
-                </li>
-              </ul>
-            </div>
-          </template>
           <span class="spacer" />
           <span v-if="updatedAt" class="muted">{{ updatedAt }}</span>
         </header>
@@ -323,22 +275,23 @@ onBeforeUnmount(() => {
           <div v-else-if="page === 'calls'" key="page-calls" class="page-root">
             <CallsView :active="true" @updated="onUpdated" />
           </div>
+          <div v-else-if="page === 'models'" key="page-models" class="page-root">
+            <ModelsView
+              :state="modelState"
+              :loading="modelLoading"
+              @change="onModelChange"
+              @refresh="loadModels"
+            />
+          </div>
           <div v-else-if="page === 'keys'" key="page-keys" class="page-root">
             <KeysView />
           </div>
           <div
-            v-else-if="page === 'claude'"
-            key="page-claude"
+            v-else-if="page === 'agents'"
+            key="page-agents"
             class="page-root page-root--scroll-pane"
           >
-            <AgentConfigView target="claude" />
-          </div>
-          <div
-            v-else-if="page === 'codex'"
-            key="page-codex"
-            class="page-root page-root--scroll-pane"
-          >
-            <AgentConfigView target="codex" />
+            <AgentConfigsView />
           </div>
           <div v-else-if="page === 'settings'" key="page-settings" class="page-root page-root--scroll-pane">
             <SettingsView @models-updated="onModelsUpdated" />

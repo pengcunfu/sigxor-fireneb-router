@@ -90,13 +90,11 @@ const snippets = computed(() => {
   const openai = c.openai_base_url || base.replace(/\/$/, '') + '/v1'
   const token = selectedKey.value?.token || '<请先创建凭证>'
   const model = requestModel.value
-  const modelList = models.value.map((m) => JSON.stringify(m)).join(', ')
   return {
     json: `{
   "base_url": ${JSON.stringify(base)},
   "api_key": ${JSON.stringify(token)},
-  "model": ${JSON.stringify(model)},
-  "models": [${modelList}]
+  "model": ${JSON.stringify(model)}
 }`,
     claude: `{
   "env": {
