@@ -457,3 +457,276 @@ func TestSetupWritesProvidedToken(t *testing.T) {
 		t.Fatalf("config.toml 未写入真实 token:\n%s", data)
 	}
 }
+
+func TestOpenCodeSetupApplyAndRestore(t *testing.T) {
+	home := t.TempDir()
+	path := filepath.Join(home, ".config", "opencode", "opencode.json")
+	original := `{
+  "theme": "dark",
+  "provider": {
+    "other": {
+      "npm": "@ai-sdk/openai-compatible",
+      "options": { "baseURL": "https://other.example/v1" }
+    }
+  }
+}
+`
+	writeTestFile(t, path, original)
+	opts := setupOptions(home)
+	opts.Token = "fbr_test_token"
+	opts.ContextLength = 128000
+
+	st, err := GetSetupStatus(OpenCodeTarget, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Integrated {
+		t.Fatalf("初始状态不应为已接入: %+v", st)
+	}
+
+	res, err := ApplySetup(OpenCodeTarget, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.Snapshot || len(res.Changed) == 0 {
+		t.Fatalf("接入结果 = %+v", res)
+	}
+	st, err = GetSetupStatus(OpenCodeTarget, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !st.Integrated || !st.CanRestore || st.Model != "auto" {
+		t.Fatalf("接入后状态 = %+v", st)
+	}
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var root map[string]any
+	if err := json.Unmarshal(data, &root); err != nil {
+		t.Fatal(err)
+	}
+	if root["model"] != "fireneb-router/auto" || root["theme"] != "dark" {
+		t.Fatalf("顶层字段 = %+v", root)
+	}
+	providers, _ := root["provider"].(map[string]any)
+	if _, ok := providers["other"]; !ok {
+		t.Fatal("接入不应删除其他 provider")
+	}
+	ours, _ := providers["fireneb-router"].(map[string]any)
+	options, _ := ours["options"].(map[string]any)
+	if options["baseURL"] != "http://127.0.0.1:4169/v1" || options["apiKey"] != "fbr_test_token" {
+		t.Fatalf("provider options = %+v", options)
+	}
+	models, _ := ours["models"].(map[string]any)
+	auto, _ := models["auto"].(map[string]any)
+	limit, _ := auto["limit"].(map[string]any)
+	if limit["context"] != float64(128000) {
+		t.Fatalf("auto limit = %+v", auto)
+	}
+
+	// 重复接入不新建快照，内容一致时不再写盘。
+	res, err = ApplySetup(OpenCodeTarget, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Snapshot || len(res.Changed) != 0 {
+		t.Fatalf("重复接入结果 = %+v", res)
+	}
+
+	if _, err := RestoreSetup(OpenCodeTarget, opts); err != nil {
+		t.Fatal(err)
+	}
+	restored, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(restored) != original {
+		t.Fatalf("还原内容 = %q", restored)
+	}
+}
+
+func TestPiSetupApplyAndRestore(t *testing.T) {
+	home := t.TempDir()
+	modelsPath := filepath.Join(home, ".pi", "agent", "models.json")
+	settingsPath := filepath.Join(home, ".pi", "agent", "settings.json")
+	originalModels := `{
+  "providers": {
+    "other": { "baseUrl": "https://other.example/v1", "api": "openai-completions", "models": [] }
+  }
+}
+`
+	originalSettings := `{
+  "theme": "dark",
+  "defaultProvider": "other",
+  "defaultModel": "other-model"
+}
+`
+	writeTestFile(t, modelsPath, originalModels)
+	writeTestFile(t, settingsPath, originalSettings)
+	opts := setupOptions(home)
+	opts.Token = "fbr_test_token"
+	opts.ContextLength = 200000
+
+	st, err := GetSetupStatus(PiTarget, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Integrated || !strings.Contains(st.Current, "other") {
+		t.Fatalf("初始状态 = %+v", st)
+	}
+
+	res, err := ApplySetup(PiTarget, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.Snapshot || !containsString(res.Changed, "models.json") || !containsString(res.Changed, "settings.json") {
+		t.Fatalf("接入结果 = %+v", res)
+	}
+	st, err = GetSetupStatus(PiTarget, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !st.Integrated || !st.CanRestore || st.Model != "auto" {
+		t.Fatalf("接入后状态 = %+v", st)
+	}
+
+	var modelsRoot map[string]any
+	data, err := os.ReadFile(modelsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, &modelsRoot); err != nil {
+		t.Fatal(err)
+	}
+	providers, _ := modelsRoot["providers"].(map[string]any)
+	if _, ok := providers["other"]; !ok {
+		t.Fatal("接入不应删除其他 provider")
+	}
+	ours, _ := providers["fireneb-router"].(map[string]any)
+	if ours["baseUrl"] != "http://127.0.0.1:4169/v1" || ours["api"] != "openai-completions" || ours["apiKey"] != "fbr_test_token" {
+		t.Fatalf("pi provider = %+v", ours)
+	}
+	models, _ := ours["models"].([]any)
+	if len(models) != 1 {
+		t.Fatalf("pi models = %+v", models)
+	}
+	first, _ := models[0].(map[string]any)
+	if first["id"] != "auto" || first["contextWindow"] != float64(200000) {
+		t.Fatalf("pi model 条目 = %+v", first)
+	}
+
+	var settingsRoot map[string]any
+	data, err = os.ReadFile(settingsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, &settingsRoot); err != nil {
+		t.Fatal(err)
+	}
+	if settingsRoot["defaultProvider"] != "fireneb-router" || settingsRoot["defaultModel"] != "auto" || settingsRoot["theme"] != "dark" {
+		t.Fatalf("settings = %+v", settingsRoot)
+	}
+
+	if _, err := RestoreSetup(PiTarget, opts); err != nil {
+		t.Fatal(err)
+	}
+	restoredModels, _ := os.ReadFile(modelsPath)
+	restoredSettings, _ := os.ReadFile(settingsPath)
+	if string(restoredModels) != originalModels || string(restoredSettings) != originalSettings {
+		t.Fatalf("还原内容 = %q / %q", restoredModels, restoredSettings)
+	}
+}
+
+func TestDSHSetupApplyAndRestore(t *testing.T) {
+	home := t.TempDir()
+	patchPath := filepath.Join(home, ".dsh", "cordis.patch.yml")
+	credPath := filepath.Join(home, ".dsh", ".credentials.yaml")
+	originalPatch := `- id: llm-pi-ai
+  config:
+    providers:
+      other:
+        apiKeyEnv: OTHER_KEY
+        api: openai-completions
+        baseURL: https://other.example/v1
+        models:
+          - id: other-model
+`
+	originalCred := "OTHER_KEY: sk-other\n"
+	writeTestFile(t, patchPath, originalPatch)
+	writeTestFile(t, credPath, originalCred)
+	opts := setupOptions(home)
+	opts.Token = "fbr_test_token"
+
+	st, err := GetSetupStatus(DSHTarget, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Integrated || !strings.Contains(st.Current, "other") {
+		t.Fatalf("初始状态 = %+v", st)
+	}
+
+	res, err := ApplySetup(DSHTarget, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.Snapshot || len(res.Changed) == 0 {
+		t.Fatalf("接入结果 = %+v", res)
+	}
+	st, err = GetSetupStatus(DSHTarget, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !st.Integrated || !st.CanRestore || st.Model != "auto" {
+		t.Fatalf("接入后状态 = %+v", st)
+	}
+
+	patchData, err := os.ReadFile(patchPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	patchText := string(patchData)
+	for _, want := range []string{
+		"other:",
+		"apiKeyEnv: OTHER_KEY",
+		"fireneb-router:",
+		"apiKeyEnv: FIRENEB_ROUTER_API_KEY",
+		"baseURL: http://127.0.0.1:4169/v1",
+		"api: openai-completions",
+		"maxTokensField: max_tokens",
+		"id: agent-default-model",
+		"provider: fireneb-router",
+		"model: auto",
+	} {
+		if !strings.Contains(patchText, want) {
+			t.Fatalf("cordis.patch.yml 缺少 %q：\n%s", want, patchText)
+		}
+	}
+	credData, err := os.ReadFile(credPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	credText := string(credData)
+	if !strings.Contains(credText, "OTHER_KEY: sk-other") || !strings.Contains(credText, "FIRENEB_ROUTER_API_KEY: fbr_test_token") {
+		t.Fatalf("凭据文件内容 = %q", credText)
+	}
+
+	// 重复接入不新建快照，内容一致时不再写盘。
+	res, err = ApplySetup(DSHTarget, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Snapshot || len(res.Changed) != 0 {
+		t.Fatalf("重复接入结果 = %+v", res)
+	}
+
+	if _, err := RestoreSetup(DSHTarget, opts); err != nil {
+		t.Fatal(err)
+	}
+	restoredPatch, _ := os.ReadFile(patchPath)
+	restoredCred, _ := os.ReadFile(credPath)
+	if string(restoredPatch) != originalPatch || string(restoredCred) != originalCred {
+		t.Fatalf("还原内容 = %q / %q", restoredPatch, restoredCred)
+	}
+}

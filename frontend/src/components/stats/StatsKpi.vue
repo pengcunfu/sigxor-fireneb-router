@@ -62,7 +62,7 @@ const tiles = computed(() => {
       </div>
       <div v-else-if="stats" class="kpi-token-cache muted">无缓存 token 上报</div>
       <div v-if="stats" class="kpi-cost">
-        <span class="kpi-cost-label">预估费用</span>
+        <span class="kpi-cost-label">费用</span>
         <span class="kpi-cost-value" :class="{ muted: !priced }">{{ priceLabel }}</span>
         <span v-if="mixedCurrency" class="kpi-cost-hint">
           {{ stats.currencies.join(' / ') }} 分别计价

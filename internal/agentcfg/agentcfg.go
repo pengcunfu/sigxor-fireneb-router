@@ -89,6 +89,52 @@ func TargetsFor(home string) []Target {
 				},
 			},
 		},
+		{
+			ID:   "opencode",
+			Name: "OpenCode",
+			Files: []File{{
+				ID:       "config",
+				Label:    "opencode.json",
+				Path:     filepath.Join(home, ".config", "opencode", "opencode.json"),
+				Language: "json",
+			}},
+		},
+		{
+			ID:   "pi",
+			Name: "Pi",
+			Files: []File{
+				{
+					ID:       "models",
+					Label:    "models.json",
+					Path:     filepath.Join(home, ".pi", "agent", "models.json"),
+					Language: "json",
+				},
+				{
+					ID:       "settings",
+					Label:    "settings.json",
+					Path:     filepath.Join(home, ".pi", "agent", "settings.json"),
+					Language: "json",
+				},
+			},
+		},
+		{
+			ID:   "dsh",
+			Name: "DeepSeek Harness",
+			Files: []File{
+				{
+					ID:       "patch",
+					Label:    "cordis.patch.yml",
+					Path:     filepath.Join(home, ".dsh", "cordis.patch.yml"),
+					Language: "yaml",
+				},
+				{
+					ID:       "credentials",
+					Label:    ".credentials.yaml",
+					Path:     filepath.Join(home, ".dsh", ".credentials.yaml"),
+					Language: "yaml",
+				},
+			},
+		},
 	}
 }
 

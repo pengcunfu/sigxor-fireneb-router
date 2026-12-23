@@ -46,6 +46,7 @@ onMounted(() => emit('refresh'))
         <h3>选择默认模型</h3>
         <p class="models-hint">
           点击卡片立即生效，会改写 config.json；客户端显式写死的模型名不受影响。
+          计费规则在「上游厂商」页的模型映射里绑定。
         </p>
       </div>
       <span class="muted">共 {{ models.length }} 个模型</span>
@@ -70,14 +71,17 @@ onMounted(() => emit('refresh'))
         </div>
       </button>
 
-      <button
+      <div
         v-for="m in models"
         :key="m.name"
-        type="button"
         class="model-card"
         :class="{ active: current === m.name }"
-        :disabled="loading"
+        role="button"
+        tabindex="0"
+        :aria-disabled="loading"
         @click="choose(m.name)"
+        @keydown.enter="choose(m.name)"
+        @keydown.space.prevent="choose(m.name)"
       >
         <div class="model-card-top">
           <span class="model-card-name" :title="m.name">{{ m.name }}</span>
@@ -90,7 +94,7 @@ onMounted(() => emit('refresh'))
           <span class="model-tag model-tag--provider">{{ m.provider || '-' }}</span>
           <span v-for="p in m.protocols || []" :key="p" class="model-tag">{{ p }}</span>
         </div>
-      </button>
+      </div>
 
       <p v-if="!loading && !models.length" class="models-empty">
         暂无模型，请先在「设置」里添加厂商与模型。
@@ -149,14 +153,20 @@ onMounted(() => emit('refresh'))
   transition: border-color 0.15s, box-shadow 0.15s, background 0.15s;
 }
 
-.model-card:hover:not(:disabled) {
+.model-card:hover:not(:disabled):not([aria-disabled='true']) {
   border-color: var(--fn-s1);
   box-shadow: 0 2px 8px rgba(51, 112, 255, 0.12);
 }
 
-.model-card:disabled {
+.model-card:disabled,
+.model-card[aria-disabled='true'] {
   cursor: default;
   opacity: 0.7;
+}
+
+.model-card:focus-visible {
+  outline: 2px solid var(--fn-s1);
+  outline-offset: 2px;
 }
 
 .model-card.active {

@@ -17,6 +17,7 @@ const PROTOS = [
 
 const props = defineProps({
   draft: { type: Object, required: true },
+  pricingRules: { type: Array, default: () => [] },
 })
 
 const providerNames = computed(() => Object.keys(props.draft.providers || {}))
@@ -50,13 +51,6 @@ function removeProvider(name) {
   ;(props.draft.windows || []).forEach((w) => {
     if (w && w.provider === name) w.provider = props.draft.default_provider
   })
-  // 价格规则依赖厂商名，厂商删掉后这些规则无法再命中，一并移除。
-  const rules = props.draft.pricing?.rules
-  if (Array.isArray(rules)) {
-    for (let i = rules.length - 1; i >= 0; i--) {
-      if (rules[i]?.provider === name) rules.splice(i, 1)
-    }
-  }
 }
 
 function renameProvider(oldName, newName) {
@@ -76,9 +70,6 @@ function renameProvider(oldName, newName) {
   })
   ;(props.draft.windows || []).forEach((w) => {
     if (w && w.provider === oldName) w.provider = newName
-  })
-  ;(props.draft.pricing?.rules || []).forEach((r) => {
-    if (r && r.provider === oldName) r.provider = newName
   })
 }
 
@@ -137,9 +128,17 @@ function modelsForProvider(provider) {
       name,
       model: props.draft.models[name]?.model || '',
       context_length: props.draft.models[name]?.context_length || null,
+      pricing: props.draft.models[name]?.pricing || '',
       // 上游模型留空时实际继承厂商默认模型，占位符直接写出来，避免猜。
       inheritedModel: props.draft.providers[provider]?.model || '',
     }))
+}
+
+function setModelPricing(name, value) {
+  const row = props.draft.models[name]
+  if (!row) return
+  if (value) row.pricing = value
+  else delete row.pricing
 }
 
 // 上下文长度单位是 tokens；留空表示继承厂商（映射行）或客户端默认（厂商行）。
@@ -425,7 +424,8 @@ watch(
               <div>
                 <h3>模型映射</h3>
                 <p class="desc">
-                  客户端写死的模型名直连到本厂商；上游模型留空则用厂商默认；上下文长度留空继承厂商。
+                  客户端写死的模型名直连到本厂商；上游模型留空则用厂商默认；上下文长度留空继承厂商；
+                  计费规则在「计费规则」页维护，这里按名称选择。
                 </p>
               </div>
               <el-button type="primary" link size="small" @click="addModel(name)">添加映射</el-button>
@@ -470,6 +470,21 @@ watch(
                     style="width: 100%"
                     @update:model-value="(v) => setModelContextLength(row.name, v)"
                   />
+                </template>
+              </el-table-column>
+              <el-table-column label="计费规则" min-width="140">
+                <template #default="{ row }">
+                  <el-select
+                    :model-value="row.pricing"
+                    size="small"
+                    clearable
+                    filterable
+                    placeholder="未设置"
+                    style="width: 100%"
+                    @update:model-value="(v) => setModelPricing(row.name, v)"
+                  >
+                    <el-option v-for="r in pricingRules" :key="r" :label="r" :value="r" />
+                  </el-select>
                 </template>
               </el-table-column>
               <el-table-column label="" width="64" align="right">

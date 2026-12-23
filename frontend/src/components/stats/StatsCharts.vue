@@ -18,7 +18,7 @@ function bucketCost(b) {
 }
 
 function costTip(b) {
-  return b.priced_calls > 0 ? tipRow('预估费用', fmtMoney(b.cost, currency.value)) : ''
+  return b.priced_calls > 0 ? tipRow('费用', fmtMoney(b.cost, currency.value)) : ''
 }
 
 function bucketRows(buckets, total) {
@@ -42,7 +42,7 @@ const bucketCols = [
   { prop: 'failed', label: '失败', align: 'right' },
   { prop: 'latency', label: '平均耗时', align: 'right', minWidth: 100 },
   { prop: 'tokens', label: 'token', align: 'right' },
-  { prop: 'cost', label: '预估费用', align: 'right', minWidth: 100 },
+  { prop: 'cost', label: '费用', align: 'right', minWidth: 100 },
 ]
 
 const hourOpt = computed(() => hourOption(props.stats?.by_hour || []))
@@ -192,7 +192,7 @@ const tokenTable = computed(() => {
         { prop: 'name', label: '模型' },
         { prop: 'tokens', label: 'token', align: 'right' },
         { prop: 'count', label: '调用次数', align: 'right' },
-        { prop: 'cost', label: '预估费用', align: 'right' },
+        { prop: 'cost', label: '费用', align: 'right' },
       ]"
       :table-data="(stats?.by_model || []).map((b) => ({
         name: b.name,

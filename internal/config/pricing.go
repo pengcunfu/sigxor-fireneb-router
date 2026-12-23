@@ -40,7 +40,11 @@ type PricePeriod struct {
 // CacheWrite 省略时按 Output 单价计费，用于没有单独缓存写价格的模型；
 // 显式写 0 表示缓存写免费。
 type PriceRule struct {
-	Provider string        `json:"provider"`
+	// Name 是计费规则名称。模型通过 models.<name>.pricing 引用该名称，
+	// 同名规则可以按不同时段配置多条，按顺序匹配。
+	// 未填写名称的旧规则仍按 Provider / Model 匹配。
+	Name     string        `json:"name,omitempty"`
+	Provider string        `json:"provider,omitempty"`
 	Model    string        `json:"model,omitempty"`
 	Start    string        `json:"start,omitempty"`
 	End      string        `json:"end,omitempty"`
@@ -54,6 +58,8 @@ type PriceRule struct {
 	Output     float64  `json:"output,omitempty"`
 	CacheRead  float64  `json:"cache_read,omitempty"`
 	CacheWrite *float64 `json:"cache_write,omitempty"`
+	// Multiplier 是整条规则的计费倍率，用于中转站折扣或加价；省略时为 1（原价）。
+	Multiplier *float64 `json:"multiplier,omitempty"`
 
 	// 下面两项在校验时预先解析，避免聚合时对每条记录重复解析时间。
 	periods     []parsedPeriod
@@ -85,6 +91,14 @@ func (r *PriceRule) CacheWritePrice() float64 {
 		return *r.CacheWrite
 	}
 	return r.Output
+}
+
+// MultiplierValue 返回计费倍率；未配置时为 1。
+func (r *PriceRule) MultiplierValue() float64 {
+	if r.Multiplier == nil {
+		return 1
+	}
+	return *r.Multiplier
 }
 
 // Pricing 是调用费用估算使用的价格表。
@@ -143,23 +157,97 @@ func (p *Pricing) MatchAt(provider, model string, at time.Time) (PriceRule, bool
 	day := local.Format("2006-01-02")
 	for i := range p.Rules {
 		r := &p.Rules[i]
+		// 具名规则只能通过模型绑定的规则名称命中，不参与旧版厂商 + 模型匹配。
+		if strings.TrimSpace(r.Name) != "" {
+			continue
+		}
 		if !matchPriceName(r.Provider, provider) {
 			continue
 		}
 		if !matchPriceName(r.Model, model) {
 			continue
 		}
-		if r.isHoliday(p, day) {
-			if _, constrained := r.effectivePeriods(); constrained {
-				continue
-			}
+		if r.matchesAt(p, day, minutes, weekday) {
+			return *r, true
 		}
-		if !r.matchesTime(minutes, weekday) {
-			continue
-		}
-		return *r, true
 	}
 	return PriceRule{}, false
+}
+
+// RuleNames 返回所有具名计费规则的名称（去重、排序）。
+func (p *Pricing) RuleNames() []string {
+	if p == nil {
+		return nil
+	}
+	seen := make(map[string]string, len(p.Rules))
+	for i := range p.Rules {
+		name := strings.TrimSpace(p.Rules[i].Name)
+		if name == "" {
+			continue
+		}
+		key := strings.ToLower(name)
+		if _, ok := seen[key]; !ok {
+			seen[key] = name
+		}
+	}
+	names := make([]string, 0, len(seen))
+	for _, name := range seen {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
+}
+
+// HasRule 判断是否存在指定名称的计费规则（名称不区分大小写）。
+func (p *Pricing) HasRule(name string) bool {
+	_, ok := p.canonicalRuleName(name)
+	return ok
+}
+
+// canonicalRuleName 返回规则名称在配置里的原始写法。
+func (p *Pricing) canonicalRuleName(name string) (string, bool) {
+	name = strings.TrimSpace(name)
+	if p == nil || name == "" {
+		return "", false
+	}
+	for i := range p.Rules {
+		if strings.EqualFold(strings.TrimSpace(p.Rules[i].Name), name) {
+			return strings.TrimSpace(p.Rules[i].Name), true
+		}
+	}
+	return "", false
+}
+
+// MatchNamedAt 按规则名称与时间查找第一条命中的价格。
+func (p *Pricing) MatchNamedAt(name string, at time.Time) (PriceRule, bool) {
+	name = strings.TrimSpace(name)
+	if p == nil || name == "" {
+		return PriceRule{}, false
+	}
+	local := at.In(time.Local)
+	minutes := local.Hour()*60 + local.Minute()
+	weekday := isoWeekday(local)
+	day := local.Format("2006-01-02")
+	for i := range p.Rules {
+		r := &p.Rules[i]
+		if !strings.EqualFold(strings.TrimSpace(r.Name), name) {
+			continue
+		}
+		if r.matchesAt(p, day, minutes, weekday) {
+			return *r, true
+		}
+	}
+	return PriceRule{}, false
+}
+
+// matchesAt 判断规则在指定日期与时间是否生效。
+func (r *PriceRule) matchesAt(p *Pricing, day string, minutes, weekday int) bool {
+	if r.isHoliday(p, day) {
+		if _, constrained := r.effectivePeriods(); constrained {
+			return false
+		}
+	}
+	return r.matchesTime(minutes, weekday)
 }
 
 // effectiveCurrency 返回规则使用的币种：规则级优先，其次顶层默认。
@@ -276,7 +364,23 @@ func (p *Pricing) CostAt(at time.Time, provider, model string, input, output, ca
 
 // CostDetailAt 在费用之外一并返回命中规则的币种，供面板按规则展示。
 func (p *Pricing) CostDetailAt(at time.Time, provider, model string, input, output, cacheRead, cacheWrite int64) (float64, string, bool) {
-	rule, ok := p.MatchAt(provider, model, at)
+	return p.CostDetailForRuleAt(at, provider, model, "", input, output, cacheRead, cacheWrite)
+}
+
+// CostDetailForRuleAt 按模型绑定的计费规则名称计算费用。
+//
+// ruleName 为空时退回旧版按 provider + model 匹配；指定名称时只在该名称的
+// 规则中按时间匹配，匹配不到视为未定价，不会误用其它规则。
+func (p *Pricing) CostDetailForRuleAt(at time.Time, provider, model, ruleName string, input, output, cacheRead, cacheWrite int64) (float64, string, bool) {
+	var (
+		rule PriceRule
+		ok   bool
+	)
+	if strings.TrimSpace(ruleName) != "" {
+		rule, ok = p.MatchNamedAt(ruleName, at)
+	} else {
+		rule, ok = p.MatchAt(provider, model, at)
+	}
 	if !ok {
 		return 0, "", false
 	}
@@ -284,9 +388,80 @@ func (p *Pricing) CostDetailAt(at time.Time, provider, model string, input, outp
 		float64(output)*rule.Output +
 		float64(cacheRead)*rule.CacheRead +
 		float64(cacheWrite)*rule.CacheWritePrice()
-	cost := total / float64(rule.effectiveUnit(p))
+	cost := total / float64(rule.effectiveUnit(p)) * rule.MultiplierValue()
 	// 保留 6 位小数：避免浮点误差把 0.1 累加成 0.30000000000000004。
 	return math.Round(cost*1e6) / 1e6, rule.effectiveCurrency(p), true
+}
+
+// ModelPricingRule 返回调用记录应使用的计费规则名称。
+//
+// 遍历 models，找到与该调用（provider + 上游模型）对应的模型映射，
+// 返回其 pricing 字段。未绑定计费规则的模型返回空字符串，
+// 由规则自身的 provider / model 匹配决定（兼容旧配置）。
+func (c *Config) ModelPricingRule(provider, model string) string {
+	if c == nil || len(c.Models) == 0 {
+		return ""
+	}
+	provider = strings.TrimSpace(provider)
+	model = strings.TrimSpace(model)
+	for _, name := range c.ModelNames() {
+		route := c.Models[name]
+		if route == nil {
+			continue
+		}
+		ruleName := strings.TrimSpace(route.Pricing)
+		if ruleName == "" {
+			continue
+		}
+		if !strings.EqualFold(strings.TrimSpace(route.Provider), provider) {
+			continue
+		}
+		if c.routeMatchesModel(route, name, model) {
+			if canonical, ok := c.pricingRuleName(ruleName); ok {
+				return canonical
+			}
+			return ruleName
+		}
+	}
+	return ""
+}
+
+// pricingRuleName 返回计费规则名称在价格表里的原始写法。
+func (c *Config) pricingRuleName(name string) (string, bool) {
+	if c == nil || c.Pricing == nil {
+		return "", false
+	}
+	return c.Pricing.canonicalRuleName(name)
+}
+
+// routeMatchesModel 判断一条模型映射是否对应调用记录里的上游模型。
+func (c *Config) routeMatchesModel(route *ModelRoute, clientName, model string) bool {
+	routeModel := strings.TrimSpace(route.Model)
+	if routeModel != "" {
+		return strings.EqualFold(routeModel, model)
+	}
+	if strings.EqualFold(clientName, model) {
+		return true
+	}
+	p := c.Providers[route.Provider]
+	if p == nil {
+		return false
+	}
+	if strings.TrimSpace(p.Model) != "" && strings.EqualFold(strings.TrimSpace(p.Model), model) {
+		return true
+	}
+	hasEndpointModel := false
+	for _, ep := range p.Protocols {
+		if ep == nil || strings.TrimSpace(ep.Model) == "" {
+			continue
+		}
+		hasEndpointModel = true
+		if strings.EqualFold(strings.TrimSpace(ep.Model), model) {
+			return true
+		}
+	}
+	// 厂商与端点都没写模型时，上游收到的就是客户端模型名，按通配处理。
+	return strings.TrimSpace(p.Model) == "" && !hasEndpointModel
 }
 
 // matchPriceName 判断一条规则名是否命中实际值。空值与 "*" 表示通配。
@@ -325,16 +500,21 @@ func (c *Config) validatePricing() error {
 	seen := make(map[string]int, len(p.Rules))
 	for i := range p.Rules {
 		r := &p.Rules[i]
+		r.Name = strings.TrimSpace(r.Name)
 		r.Provider = strings.TrimSpace(r.Provider)
 		r.Model = strings.TrimSpace(r.Model)
 		r.Start = strings.TrimSpace(r.Start)
 		r.End = strings.TrimSpace(r.End)
 		label := fmt.Sprintf("pricing.rules[%d]", i)
+		if r.Name != "" {
+			label += "（" + r.Name + "）"
+		}
 
 		if r.Provider == "" {
-			return fmt.Errorf("配置错误: %s.provider 不能为空（匹配任意厂商请写 *）", label)
-		}
-		if r.Provider != "*" {
+			if r.Name == "" {
+				return fmt.Errorf("配置错误: %s.provider 不能为空（具名规则可留空，匹配任意厂商请写 *）", label)
+			}
+		} else if r.Provider != "*" {
 			if _, ok := c.Providers[r.Provider]; !ok {
 				return fmt.Errorf("配置错误: %s.provider 引用了不存在的厂商 %q", label, r.Provider)
 			}
@@ -347,6 +527,9 @@ func (c *Config) validatePricing() error {
 		}
 		if r.CacheWrite != nil {
 			prices["cache_write"] = *r.CacheWrite
+		}
+		if r.Multiplier != nil {
+			prices["multiplier"] = *r.Multiplier
 		}
 		for name, v := range prices {
 			if v < 0 || math.IsNaN(v) || math.IsInf(v, 0) {
@@ -421,11 +604,21 @@ func (c *Config) validatePricing() error {
 		r.periods = periods
 		r.windowReady = true
 
-		// 同一厂商与模型可以按不同时段配置多条规则，因此键里带上时段集合。
-		key := strings.ToLower(r.Provider) + "|" + strings.ToLower(r.Model) + "|" + pricePeriodsKey(periods)
-		if prev, ok := seen[key]; ok {
-			return fmt.Errorf("配置错误: pricing.rules[%d] 与 pricing.rules[%d] 的厂商、模型与时段完全相同（%s / %s / %s）",
-				prev, i, r.Provider, priceModelLabel(r.Model), priceWindowsLabel(raw))
+		// 同一规则名（或同一厂商与模型）可以按不同时段配置多条规则，
+		// 因此键里带上时段集合。
+		var key string
+		if r.Name != "" {
+			key = "name:" + strings.ToLower(r.Name) + "|" + pricePeriodsKey(periods)
+			if prev, ok := seen[key]; ok {
+				return fmt.Errorf("配置错误: pricing.rules[%d] 与 pricing.rules[%d] 的计费规则名称与时段完全相同（%s / %s）",
+					prev, i, r.Name, priceWindowsLabel(raw))
+			}
+		} else {
+			key = "pm:" + strings.ToLower(r.Provider) + "|" + strings.ToLower(r.Model) + "|" + pricePeriodsKey(periods)
+			if prev, ok := seen[key]; ok {
+				return fmt.Errorf("配置错误: pricing.rules[%d] 与 pricing.rules[%d] 的厂商、模型与时段完全相同（%s / %s / %s）",
+					prev, i, r.Provider, priceModelLabel(r.Model), priceWindowsLabel(raw))
+			}
 		}
 		seen[key] = i
 	}

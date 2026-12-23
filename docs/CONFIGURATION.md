@@ -85,15 +85,11 @@ dist\FirenebRouter.exe gen-config
   "windows": [
     { "name": "早高峰", "start": "09:00", "end": "12:00", "provider": "minimax" },
     { "name": "晚高峰", "start": "14:00", "end": "18:00", "provider": "minimax" }
-  ],
-  "pricing": {
-    "currency": "CNY",
-    "rules": [
-      { "provider": "deepseek", "model": "*", "input": 2, "output": 8, "cache_read": 0.2, "cache_write": 2 }
-    ]
-  }
+  ]
 }
 ```
+
+> 计费规则独立保存在同目录的 `pricing.json`，见 8.3。
 
 不需要 Codex 走 DeepSeek、也没有火山 Ark Key 时，直接删掉 `deepseek.protocols.responses`。此时 Codex 在空闲时段会收到明确的 502，而不会静默走错上游。
 
@@ -116,7 +112,7 @@ dist\FirenebRouter.exe gen-config
 | `models` | object | 否 | 空 | 客户端模型名到 provider 的直连映射 |
 | `providers` | object | **是** | 无 | 至少一个 provider |
 | `windows` | array | 否 | 空 | 时段路由规则 |
-| `pricing` | object | 否 | 空 | 费用估算价格表，见 8.3；不配置时面板与 `stats` 不显示费用 |
+| `pricing.json` | object | 否 | 空 | 与 `config.json` 同目录的独立计费规则文件，见 8.3；不配置时面板与 `stats` 不显示费用 |
 
 校验在启动和每次配置重载时执行。任何一条不满足都会拒绝配置并给出中文错误，例如：
 
@@ -126,7 +122,7 @@ dist\FirenebRouter.exe gen-config
 - `default_model` 不在 `models` 中
 - 时段引用了不存在的 provider，或时间不是 `HH:MM`
 - `context_length` 超出 `1024` ~ `10000000`（0 表示未配置）
-- `pricing.rules[*].provider` 不存在、单价为负、`unit` 为负、时段未成对配置或格式无效、`windows` 与旧版 `start` / `end` 混用、`days` 不在 1-7、`holidays` 日期格式无效，或厂商、模型与时段组合重复
+- `pricing.json` 中单价为负、`unit` 为负、时段未成对配置或格式无效、`windows` 与旧版 `start` / `end` 混用、`days` 不在 1-7、`holidays` 日期格式无效，或规则名称与时段组合重复（旧版规则按厂商、模型与时段判重）
 
 ---
 
@@ -531,16 +527,15 @@ token 用量来自上游响应：流式响应逐条解析 SSE `data`，非流式
 - **流式响应**以 `message_delta` / `response.completed` 的终值为准，`message_start` 的估算值会被覆盖，防止缓存被算两遍；
 - 面板的「消耗 Token」= 输入 + 输出 + 缓存读 + 缓存写，与上表字段相加一致。
 
-### 8.3 费用估算（`pricing`）
+### 8.3 费用估算（`pricing.json`）
 
-`pricing` 是一张按「厂商 + 上游模型」匹配的价格表，单价单位由 `unit` 指定（默认每 100 万 token）：
+计费规则独立保存在与 `config.json` 同目录的 `pricing.json`，模型只需要在 `models.<name>.pricing` 填写规则名称：
 
 ```json
-"pricing": {
+{
   "rules": [
     {
-      "provider": "deepseek",
-      "model": "deepseek-chat",
+      "name": "deepseek-chat",
       "currency": "CNY",
       "unit": 1000000,
       "holidays": ["2026-10-01", "2026-10-02"],
@@ -553,8 +548,7 @@ token 用量来自上游响应：流式响应逐条解析 SSE `data`，非流式
       "cache_read": 0.04
     },
     {
-      "provider": "deepseek",
-      "model": "deepseek-chat",
+      "name": "deepseek-chat",
       "currency": "CNY",
       "unit": 1000000,
       "input": 1,
@@ -565,10 +559,15 @@ token 用量来自上游响应：流式响应逐条解析 SSE `data`，非流式
 }
 ```
 
+```json
+"models": {
+  "deepseek-flash": { "provider": "deepseek", "pricing": "deepseek-chat" }
+}
+```
+
 | 字段 | 说明 |
 | --- | --- |
-| `rules[].provider` | 必须是 `providers` 的键，或 `*` 表示任意厂商 |
-| `rules[].model` | 对应调用记录里的上游模型名；`*` 或留空表示任意模型 |
+| `rules[].name` | 规则名称，模型通过 `models.<name>.pricing` 引用；名称不区分大小写 |
 | `rules[].currency` | 该规则的币种，默认 `CNY`；不同规则可以使用不同币种 |
 | `rules[].unit` | 该规则的计价单位：单价对应的 token 数量，默认 `1000000`（每百万 token）；填 `1000` 即按每千 token 计价 |
 | `rules[].holidays` | 该规则的节假日日期数组（`YYYY-MM-DD`）。这些日期只匹配不限定时段的规则，工作日高峰规则会自动回落到后面的全天规则；写 `[]` 表示该规则没有节假日 |
@@ -578,20 +577,20 @@ token 用量来自上游响应：流式响应逐条解析 SSE `data`，非流式
 | `rules[].output` | 输出 token 单价 |
 | `rules[].cache_read` | 缓存命中读取的 token 单价 |
 | `rules[].cache_write` | 缓存写入的 token 单价；省略时按 `output` 单价计费，显式写 `0` 表示免费 |
-
-旧版把 `currency` / `unit` / `holidays` 写在 `pricing` 顶层的配置仍然兼容：规则没有单独填写时会继承顶层值，面板保存后会把它们落到每条规则里。
+| `rules[].multiplier` | 整条规则的计费倍率，用于中转站折扣或加价（如 `0.8` 表示 8 折）；省略时为 `1`（原价），最终费用 = 按单价计算的费用 × 倍率 |
 
 匹配规则：
 
-1. **按数组顺序**逐条匹配，第一条同时满足厂商、模型与生效时段的规则生效，因此精确规则和空闲时段规则要写在前面；
-2. 厂商与模型名不区分大小写；时段使用调用记录时间换算到本地时区后判断，左闭右开；多段时段任意一段命中即可，配置了 `days` 时还要匹配星期；
-3. 规则配置的 `holidays` 中的日期跳过所有限定时间段的规则，只匹配全天规则，用于让工作日高峰自动回落到空闲价格；
-4. 同一厂商与模型可以按不同时段配置多条规则，例如先写高峰时段，再写不填时段的空闲规则兜底；
-5. 未命中任何规则的调用不计费，面板中标为「未配置」，不会被当成免费调用。
+1. 调用先按 `provider` + 上游模型找到 `models` 中对应的模型映射，取其 `pricing` 字段作为规则名称；同名规则**按数组顺序**逐条匹配，第一条满足生效时段的规则生效，因此空闲时段规则要写在前面；
+2. 未绑定规则（`models.<name>.pricing` 留空）时兼容旧版：按规则里的 `provider` / `model` 通配匹配（旧版规则也可以写在 `config.json` 的 `pricing` 里，`pricing.json` 存在时以 `pricing.json` 为准）；
+3. 规则名称、厂商与模型名不区分大小写；时段使用调用记录时间换算到本地时区后判断，左闭右开；多段时段任意一段命中即可，配置了 `days` 时还要匹配星期；
+4. 规则配置的 `holidays` 中的日期跳过所有限定时间段的规则，只匹配全天规则，用于让工作日高峰自动回落到空闲价格；
+5. 同一规则名称可以按不同时段配置多条规则，例如先写高峰时段，再写不填时段的空闲规则兜底；
+6. 未绑定规则或未命中任何规则的调用不计费，面板中标为「未配置」，不会被当成免费调用。
 
 费用 = 四类 token 数分别乘以对应单价后求和，再除以该规则的 `unit`（默认 100 万）。缓存写单价未配置时沿用输出价。计价时间取**调用记录自身的时间戳**，所以历史记录会按当时的空闲 / 高峰时段计算；价格表使用当前配置，调整单价后历史费用会随之下次刷新一起变化。不同规则可以使用不同币种，出现多种币种时面板显示「多币种」，不再直接相加。这是预估值，不处理阶梯价、最低消费、批量折扣与汇率换算。
 
-面板「设置 → 价格」按厂商分 Tab 维护同一份配置，每条规则可单独设置币种、计价单位、节假日和多个生效时段，缓存写留空即按输出价计费。`stats` 命令配置价格后会在报告与各维度中附带费用。
+面板「计费规则」页独立维护 `pricing.json`，每条规则可单独设置币种、计价单位、节假日和多个生效时段，缓存写留空即按输出价计费；模型在「上游厂商」页的模型映射里按名称选择计费规则。`stats` 命令配置价格后会在报告与各维度中附带费用。
 
 ---
 
@@ -599,7 +598,7 @@ token 用量来自上游响应：流式响应逐条解析 SSE `data`，非流式
 
 ### 9.1 Claude Code
 
-面板侧边栏「Claude Code 配置」→「一键接入」，会修改全局 `~/.claude/settings.json`，保留其他配置，只补齐：
+面板侧边栏「接入工具」→ Claude Code Tab →「一键接入」，会修改全局 `~/.claude/settings.json`，保留其他配置，只补齐：
 
 ```json
 {
@@ -623,7 +622,7 @@ token 用量来自上游响应：流式响应逐条解析 SSE `data`，非流式
 
 ### 9.2 Codex
 
-面板「Codex 配置」→「一键接入」，会修改 `~/.codex/config.toml`：
+面板「接入工具」→ Codex Tab →「一键接入」，会修改 `~/.codex/config.toml`：
 
 ```toml
 model = "auto"

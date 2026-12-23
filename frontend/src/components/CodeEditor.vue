@@ -7,6 +7,7 @@ import { indentWithTab } from '@codemirror/commands'
 import { StreamLanguage } from '@codemirror/language'
 import { json } from '@codemirror/lang-json'
 import { toml } from '@codemirror/legacy-modes/mode/toml'
+import { yaml } from '@codemirror/legacy-modes/mode/yaml'
 
 const props = defineProps({
   modelValue: { type: String, default: '' },
@@ -58,6 +59,7 @@ const editorTheme = EditorView.theme(
 function languageExtension(lang) {
   if (lang === 'json') return json()
   if (lang === 'toml') return StreamLanguage.define(toml)
+  if (lang === 'yaml') return StreamLanguage.define(yaml)
   return []
 }
 

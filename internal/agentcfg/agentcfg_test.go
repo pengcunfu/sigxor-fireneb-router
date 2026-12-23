@@ -10,8 +10,8 @@ import (
 func TestTargetsFor(t *testing.T) {
 	home := filepath.Join("C:", "Users", "tester")
 	targets := TargetsFor(home)
-	if len(targets) != 2 {
-		t.Fatalf("目标数量 = %d，期望 2", len(targets))
+	if len(targets) != 5 {
+		t.Fatalf("目标数量 = %d，期望 5", len(targets))
 	}
 
 	claude := targets[0]
@@ -30,9 +30,35 @@ func TestTargetsFor(t *testing.T) {
 		filepath.Join(home, ".codex", "config.toml"),
 		filepath.Join(home, ".codex", "models.json"),
 	}
-	for i, want := range wantPaths {
-		if got := codex.Files[i].Path; got != want {
-			t.Fatalf("Codex 文件 %d 路径 = %q，期望 %q", i, got, want)
+		for i, want := range wantPaths {
+			if got := codex.Files[i].Path; got != want {
+				t.Fatalf("Codex 文件 %d 路径 = %q，期望 %q", i, got, want)
+			}
+		}
+
+	extra := map[string][]string{
+		"opencode": {filepath.Join(home, ".config", "opencode", "opencode.json")},
+		"pi": {
+			filepath.Join(home, ".pi", "agent", "models.json"),
+			filepath.Join(home, ".pi", "agent", "settings.json"),
+		},
+		"dsh": {
+			filepath.Join(home, ".dsh", "cordis.patch.yml"),
+			filepath.Join(home, ".dsh", ".credentials.yaml"),
+		},
+	}
+	for _, tgt := range targets[2:] {
+		want, ok := extra[tgt.ID]
+		if !ok {
+			t.Fatalf("未预期的目标 %q", tgt.ID)
+		}
+		if len(tgt.Files) != len(want) {
+			t.Fatalf("%s 文件数量 = %d，期望 %d", tgt.ID, len(tgt.Files), len(want))
+		}
+		for i, p := range want {
+			if got := tgt.Files[i].Path; got != p {
+				t.Fatalf("%s 文件 %d 路径 = %q，期望 %q", tgt.ID, i, got, p)
+			}
 		}
 	}
 }

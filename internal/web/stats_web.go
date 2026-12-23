@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -282,6 +283,98 @@ func NewHandler(statsPath string, opts ...dashOption) (http.Handler, error) {
 		})
 	})
 
+	// 计费规则独立存放在与 config.json 同目录的 pricing.json。
+	mux.HandleFunc("GET /dashboard/api/pricing", func(w http.ResponseWriter, r *http.Request) {
+		if o.holder == nil {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "配置未加载"})
+			return
+		}
+		raw, err := o.holder.PricingJSON()
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "读取计费规则失败: " + err.Error()})
+			return
+		}
+		var v any
+		if err := json.Unmarshal(raw, &v); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "解析计费规则失败: " + err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, v)
+	})
+
+	mux.HandleFunc("PUT /dashboard/api/pricing", func(w http.ResponseWriter, r *http.Request) {
+		if !isLoopbackRequest(r) {
+			writeJSON(w, http.StatusForbidden, map[string]any{"error": "只允许本机修改计费规则"})
+			return
+		}
+		if o.holder == nil {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "配置未加载"})
+			return
+		}
+		body, err := io.ReadAll(io.LimitReader(r.Body, 4<<20))
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "读取请求体失败: " + err.Error()})
+			return
+		}
+		if err := o.holder.ReplacePricing(body); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":     true,
+			"models": buildModelState(o.holder.Get()),
+		})
+	})
+
+	mux.HandleFunc("POST /dashboard/api/pricing/reveal", func(w http.ResponseWriter, r *http.Request) {
+		if !isLoopbackRequest(r) {
+			writeJSON(w, http.StatusForbidden, map[string]any{"error": "只允许本机打开计费规则位置"})
+			return
+		}
+		if o.holder == nil {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "配置未加载"})
+			return
+		}
+		path := o.holder.PricingPath()
+		if _, err := os.Stat(path); os.IsNotExist(err) {
+			_ = os.WriteFile(path, []byte("{\n  \"rules\": []\n}\n"), 0o644)
+		}
+		fn := o.reveal
+		if fn == nil {
+			fn = reveal.InFolder
+		}
+		if err := fn(path); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error(), "path": path})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "path": path})
+	})
+
+	mux.HandleFunc("PUT /dashboard/api/model-pricing", func(w http.ResponseWriter, r *http.Request) {
+		// 会改写 config.json，只允许本机操作。
+		if !isLoopbackRequest(r) {
+			writeJSON(w, http.StatusForbidden, map[string]any{"error": "只允许本机修改模型计费规则"})
+			return
+		}
+		if o.holder == nil {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "配置未加载"})
+			return
+		}
+		var body struct {
+			Model   string `json:"model"`
+			Pricing string `json:"pricing"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "请求体不是合法 JSON: " + err.Error()})
+			return
+		}
+		if err := o.holder.SetModelPricing(body.Model, body.Pricing); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, buildModelState(o.holder.Get()))
+	})
+
 	mux.HandleFunc("POST /dashboard/api/config/reveal", func(w http.ResponseWriter, r *http.Request) {
 		// 会在本机拉起文件管理器，只允许本机操作。
 		if !isLoopbackRequest(r) {
@@ -537,7 +630,7 @@ func (o *dashOptions) buildStats(r *http.Request) stats.Stats {
 	return st
 }
 
-// pricingKey 生成价格表指纹，价格调整后让聚合缓存立即失效。
+// pricingKey 生成价格表与模型绑定关系的指纹，价格调整或模型改绑规则后让聚合缓存立即失效。
 func pricingKey(cfg *config.Config) string {
 	if cfg == nil || cfg.Pricing == nil {
 		return ""
@@ -546,7 +639,17 @@ func pricingKey(cfg *config.Config) string {
 	if err != nil {
 		return fmt.Sprintf("%p", cfg.Pricing)
 	}
-	return string(b)
+	bindings := make(map[string]string, len(cfg.Models))
+	for name, route := range cfg.Models {
+		if route != nil && strings.TrimSpace(route.Pricing) != "" {
+			bindings[name] = strings.TrimSpace(route.Pricing)
+		}
+	}
+	bb, err := json.Marshal(bindings)
+	if err != nil {
+		return string(b)
+	}
+	return string(b) + "|" + string(bb)
 }
 
 // annotateCosts 给调用列表补上费用。RecentCalls 返回的是副本，可安全修改。
@@ -652,6 +755,7 @@ type modelInfo struct {
 	Provider      string   `json:"provider"`
 	UpstreamModel string   `json:"upstream_model,omitempty"`
 	Protocols     []string `json:"protocols"`
+	Pricing       string   `json:"pricing,omitempty"`
 }
 
 // windowInfo 是当前命中的时段。
@@ -668,6 +772,7 @@ type modelState struct {
 	Current         string      `json:"current"`
 	AutoModel       string      `json:"auto_model"`
 	Models          []modelInfo `json:"models"`
+	PricingRules    []string    `json:"pricing_rules"`
 	Window          windowInfo  `json:"window"`
 	DefaultProvider string      `json:"default_provider"`
 }
@@ -678,13 +783,14 @@ func buildModelState(cfg *config.Config) modelState {
 		AutoModel:       cfg.AutoModel,
 		DefaultProvider: cfg.DefaultProvider,
 		Current:         cfg.DefaultModel,
+		PricingRules:    cfg.Pricing.RuleNames(),
 	}
 	for _, name := range cfg.ModelNames() {
 		route := cfg.Models[name]
 		if route == nil {
 			continue
 		}
-		info := modelInfo{Name: name, Provider: route.Provider}
+		info := modelInfo{Name: name, Provider: route.Provider, Pricing: route.Pricing}
 		if p, ok := cfg.Providers[route.Provider]; ok {
 			info.Protocols = p.EndpointNames()
 			info.UpstreamModel = route.Model

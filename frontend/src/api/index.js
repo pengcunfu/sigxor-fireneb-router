@@ -253,6 +253,32 @@ export function saveConfig(body) {
   })
 }
 
+/** 读取独立的计费规则文件 pricing.json。 */
+export function fetchPricing() {
+  return request('/pricing')
+}
+
+/** 保存计费规则到 pricing.json，立即生效。 */
+export function savePricing(body) {
+  return request('/pricing', {
+    method: 'PUT',
+    body: JSON.stringify(body),
+  })
+}
+
+/** 在系统文件管理器中定位 pricing.json。 */
+export function revealPricingFile() {
+  return request('/pricing/reveal', { method: 'POST' })
+}
+
+/** 为某个模型绑定计费规则名称（空字符串表示解除绑定）。 */
+export function setModelPricing(model, pricing) {
+  return request('/model-pricing', {
+    method: 'PUT',
+    body: JSON.stringify({ model, pricing: pricing || '' }),
+  })
+}
+
 /**
  * 在系统文件管理器中定位 config.json。
  *

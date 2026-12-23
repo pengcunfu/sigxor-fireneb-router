@@ -22,11 +22,18 @@ type ConfigHolder struct {
 	cfg  *Config
 	// mod 是最后一次成功读盘时配置文件的修改时间，用来判断文件有没有被改过。
 	mod time.Time
+	// pricingMod 是计费规则文件 pricing.json 的修改时间。
+	pricingMod time.Time
 }
 
 // NewConfigHolder 创建一个配置持有者。cfg 可以为 nil，表示配置还没读到。
 func NewConfigHolder(path string, cfg *Config) *ConfigHolder {
-	return &ConfigHolder{path: path, cfg: cfg, mod: configModTime(path)}
+	return &ConfigHolder{
+		path:       path,
+		cfg:        cfg,
+		mod:        configModTime(path),
+		pricingMod: configModTime(PricingPathForConfig(path)),
+	}
 }
 
 // Path 返回配置文件的路径。
@@ -50,33 +57,33 @@ func (h *ConfigHolder) Get() *Config {
 	return h.cfg
 }
 
-// reloadIfChanged 在配置文件被改过时重新读盘。读坏了继续用旧配置。
+// reloadIfChanged 在配置文件或计费规则文件被改过时重新读盘。读坏了继续用旧配置。
 func (h *ConfigHolder) reloadIfChanged() {
-	st, err := os.Stat(h.path)
-	if err != nil {
-		return
-	}
+	cfgMod := configModTime(h.path)
+	pricingMod := configModTime(PricingPathForConfig(h.path))
 	h.mu.RLock()
-	mod := h.mod
+	mod, pmod := h.mod, h.pricingMod
 	h.mu.RUnlock()
-	if !st.ModTime().After(mod) {
+	if cfgMod.Equal(mod) && pricingMod.Equal(pmod) {
 		return
 	}
 
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if !st.ModTime().After(h.mod) {
+	if cfgMod.Equal(h.mod) && pricingMod.Equal(h.pricingMod) {
 		return
 	}
 	cfg, err := LoadConfig(h.path)
 	if err != nil {
 		// 配置写坏了就用旧的，并记下这次修改时间，
 		// 免得每个请求都去重试一次坏配置。
-		h.mod = st.ModTime()
+		h.mod = cfgMod
+		h.pricingMod = pricingMod
 		return
 	}
 	h.cfg = cfg
-	h.mod = st.ModTime()
+	h.mod = cfgMod
+	h.pricingMod = pricingMod
 }
 
 // Reload 从磁盘重新读取配置。失败时保留原配置并返回错误。
@@ -88,6 +95,7 @@ func (h *ConfigHolder) Reload() error {
 	h.mu.Lock()
 	h.cfg = cfg
 	h.mod = configModTime(h.path)
+	h.pricingMod = configModTime(PricingPathForConfig(h.path))
 	h.mu.Unlock()
 	return nil
 }
@@ -146,6 +154,7 @@ func (h *ConfigHolder) Replace(data []byte) (restart []string, err error) {
 	restart = restartRequired(oldCfg, newCfg)
 	h.cfg = newCfg
 	h.mod = configModTime(h.path)
+	h.pricingMod = configModTime(PricingPathForConfig(h.path))
 	return restart, nil
 }
 
@@ -228,6 +237,7 @@ func (h *ConfigHolder) SetDefaultModel(name string) error {
 	}
 	h.cfg = newCfg
 	h.mod = configModTime(h.path)
+	h.pricingMod = configModTime(PricingPathForConfig(h.path))
 	return nil
 }
 
@@ -271,5 +281,170 @@ func (h *ConfigHolder) SetRequireKey(enabled bool) error {
 	}
 	h.cfg = newCfg
 	h.mod = configModTime(h.path)
+	h.pricingMod = configModTime(PricingPathForConfig(h.path))
+	return nil
+}
+
+// PricingPath 返回计费规则文件的路径（与配置文件同目录的 pricing.json）。
+func (h *ConfigHolder) PricingPath() string {
+	return PricingPathForConfig(h.path)
+}
+
+// PricingJSON 返回计费规则文件的磁盘原文；文件不存在时返回空规则表。
+func (h *ConfigHolder) PricingJSON() ([]byte, error) {
+	data, err := os.ReadFile(h.PricingPath())
+	if err != nil {
+		if os.IsNotExist(err) {
+			return []byte("{\n  \"rules\": []\n}\n"), nil
+		}
+		return nil, err
+	}
+	return data, nil
+}
+
+// ReplacePricing 用一整份 JSON 覆盖计费规则文件并立即生效。
+//
+// 写入前先备份，写入后连同 config.json 一起校验；校验失败则还原旧文件。
+func (h *ConfigHolder) ReplacePricing(data []byte) error {
+	if !json.Valid(data) {
+		return fmt.Errorf("请求体不是合法 JSON")
+	}
+
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	path := h.PricingPath()
+	oldRaw, oldErr := os.ReadFile(path)
+	existed := oldErr == nil
+	if oldErr != nil && !os.IsNotExist(oldErr) {
+		return fmt.Errorf("读取计费规则失败: %w", oldErr)
+	}
+
+	var pretty bytes.Buffer
+	if err := json.Indent(&pretty, data, "", "  "); err != nil {
+		return fmt.Errorf("格式化计费规则失败: %w", err)
+	}
+	out := append(pretty.Bytes(), '\n')
+
+	if existed {
+		_ = os.WriteFile(path+".bak", oldRaw, 0o644)
+	}
+	if err := confedit.WriteFileAtomic(path, out); err != nil {
+		return fmt.Errorf("写入计费规则失败: %w", err)
+	}
+
+	newCfg, err := LoadConfig(h.path)
+	if err != nil {
+		if existed {
+			_ = confedit.WriteFileAtomic(path, oldRaw)
+		} else {
+			_ = os.Remove(path)
+		}
+		return fmt.Errorf("计费规则校验失败，已还原: %w", err)
+	}
+	h.cfg = newCfg
+	h.mod = configModTime(h.path)
+	h.pricingMod = configModTime(path)
+	return nil
+}
+
+// SetModelPricing 设置某个模型绑定的计费规则名称：写进 config.json 并立即生效。
+//
+// 规则名留空表示解除绑定。只改 models.<name>.pricing 一个键，其余字段原样保留。
+func (h *ConfigHolder) SetModelPricing(model, ruleName string) error {
+	model = strings.TrimSpace(model)
+	ruleName = strings.TrimSpace(ruleName)
+
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	if h.cfg == nil {
+		return fmt.Errorf("配置未加载，无法设置计费规则")
+	}
+	key, ok := h.cfg.lookupModelKey(model)
+	if !ok {
+		return fmt.Errorf("模型 %q 不在 models 中", model)
+	}
+	if ruleName != "" {
+		canonical, ok := h.cfg.pricingRuleName(ruleName)
+		if !ok {
+			return fmt.Errorf("计费规则 %q 不存在", ruleName)
+		}
+		ruleName = canonical
+	}
+
+	raw, err := os.ReadFile(h.path)
+	if err != nil {
+		return fmt.Errorf("读取配置文件失败: %w", err)
+	}
+	obj, err := confedit.ParseJSONObj(raw)
+	if err != nil {
+		return fmt.Errorf("解析配置文件失败: %w", err)
+	}
+	modelsRaw, ok := obj.Get([]string{"models"})
+	if !ok {
+		return fmt.Errorf("配置文件缺少 models")
+	}
+	modelsObj, err := confedit.ParseJSONObj(modelsRaw)
+	if err != nil {
+		return fmt.Errorf("解析 models 失败: %w", err)
+	}
+	entryRaw, ok := modelsObj.Get([]string{key})
+	if !ok {
+		return fmt.Errorf("models.%s 不存在", key)
+	}
+	entryObj, err := confedit.ParseJSONObj(entryRaw)
+	if err != nil {
+		// 兼容简写形式："model": "provider"。
+		var provider string
+		if err := json.Unmarshal(entryRaw, &provider); err != nil {
+			return fmt.Errorf("models.%s 格式无效", key)
+		}
+		entryObj, _ = confedit.ParseJSONObj([]byte("{}"))
+		pb, _ := json.Marshal(provider)
+		if err := entryObj.SetPath([]string{"provider"}, pb); err != nil {
+			return err
+		}
+	}
+	if ruleName == "" {
+		entryObj.RemovePath([]string{"pricing"})
+	} else {
+		rb, _ := json.Marshal(ruleName)
+		if err := entryObj.SetPath([]string{"pricing"}, rb); err != nil {
+			return err
+		}
+	}
+	entryOut, err := entryObj.Marshal()
+	if err != nil {
+		return err
+	}
+	if err := modelsObj.SetPath([]string{key}, entryOut); err != nil {
+		return err
+	}
+	modelsOut, err := modelsObj.Marshal()
+	if err != nil {
+		return err
+	}
+	if err := obj.SetPath([]string{"models"}, modelsOut); err != nil {
+		return err
+	}
+	out, err := obj.Marshal()
+	if err != nil {
+		return err
+	}
+	out = append(out, '\n')
+
+	_ = os.WriteFile(h.path+".bak", raw, 0o644)
+	if err := confedit.WriteFileAtomic(h.path, out); err != nil {
+		return fmt.Errorf("写入配置文件失败: %w", err)
+	}
+	newCfg, err := LoadConfig(h.path)
+	if err != nil {
+		_ = confedit.WriteFileAtomic(h.path, raw)
+		return fmt.Errorf("配置校验失败，已还原: %w", err)
+	}
+	h.cfg = newCfg
+	h.mod = configModTime(h.path)
+	h.pricingMod = configModTime(PricingPathForConfig(h.path))
 	return nil
 }

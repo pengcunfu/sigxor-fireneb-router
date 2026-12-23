@@ -38,6 +38,9 @@ const (
 	DefaultLogRetentionDays = 7
 	// KeepForever 表示日志与调用记录不自动清理。
 	KeepForever = -1
+
+	// DefaultPricingFileName 是计费规则文件的默认名，与配置文件同目录。
+	DefaultPricingFileName = "pricing.json"
 )
 
 // Endpoint 是某个 Provider 在一种客户端协议下的上游端点。
@@ -84,6 +87,9 @@ type Provider struct {
 type ModelRoute struct {
 	Provider string `json:"provider"`
 	Model    string `json:"model,omitempty"`
+	// Pricing 是模型使用的计费规则名称，对应 pricing.json 里 rules[].name。
+	// 留空表示不绑定规则（兼容旧版按 provider + model 匹配）。
+	Pricing string `json:"pricing,omitempty"`
 	// ContextLength 是客户端直连该模型时的上下文窗口（tokens）。
 	// 留空（0）继承 provider 的 context_length。
 	ContextLength int `json:"context_length,omitempty"`
@@ -136,6 +142,8 @@ type Config struct {
 	Providers map[string]*Provider   `json:"providers"`
 	Windows   []Window               `json:"windows"`
 	// Pricing 是调用费用估算的价格表；未配置时面板不显示费用。
+	// 运行时优先读取与配置文件同目录的 pricing.json，不存在时回退到
+	// config.json 里旧版内嵌的 pricing 字段。
 	Pricing *Pricing `json:"pricing,omitempty"`
 	// LogRetentionDays 是运行日志文件的保留天数。
 	// 省略或为 0 时使用默认值 7；-1 表示永久保留。
@@ -242,14 +250,35 @@ const Template = `{
   "windows": [
     { "name": "早高峰", "start": "09:00", "end": "12:00", "provider": "minimax" },
     { "name": "晚高峰", "start": "14:00", "end": "18:00", "provider": "minimax" }
-  ],
-  "pricing": {
-    "currency": "CNY",
-    "unit": 1000000,
-    "rules": []
-  }
+  ]
 }
 `
+
+// PricingPathForConfig 返回与配置文件同目录的计费规则文件路径。
+func PricingPathForConfig(cfgPath string) string {
+	return filepath.Join(filepath.Dir(cfgPath), DefaultPricingFileName)
+}
+
+// loadPricingFile 读取与配置文件同目录的 pricing.json。
+//
+// 文件不存在时保留 config.json 里旧版内嵌的 pricing 字段；
+// 文件存在时以 pricing.json 为准（即使规则为空）。
+func loadPricingFile(cfgPath string, cfg *Config) error {
+	path := PricingPathForConfig(cfgPath)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return fmt.Errorf("读取计费规则失败: %w", err)
+	}
+	var p Pricing
+	if err := json.Unmarshal(data, &p); err != nil {
+		return fmt.Errorf("解析计费规则失败 %s: %w", path, err)
+	}
+	cfg.Pricing = &p
+	return nil
+}
 
 // LoadConfig 读取并校验配置。相对 log_file 按配置文件所在目录解析。
 func LoadConfig(path string) (*Config, error) {
@@ -284,6 +313,9 @@ func LoadConfig(path string) (*Config, error) {
 	}
 	if !filepath.IsAbs(cfg.StatsFile) {
 		cfg.StatsFile = filepath.Join(filepath.Dir(path), cfg.StatsFile)
+	}
+	if err := loadPricingFile(path, &cfg); err != nil {
+		return nil, err
 	}
 	if err := cfg.validate(); err != nil {
 		return nil, err
@@ -337,6 +369,7 @@ func (c *Config) validate() error {
 		}
 		r.Provider = strings.TrimSpace(r.Provider)
 		r.Model = strings.TrimSpace(r.Model)
+		r.Pricing = strings.TrimSpace(r.Pricing)
 		if r.Provider == "" {
 			return fmt.Errorf("配置错误: models.%s 未指定 provider", key)
 		}

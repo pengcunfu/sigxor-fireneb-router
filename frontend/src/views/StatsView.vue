@@ -16,8 +16,7 @@ const loading = ref(false)
 const stats = ref(null)
 const range = ref('today')
 const customDay = ref('')
-// 自动更新：有数据变更时由服务端推送触发；手动刷新始终可用。
-const autoRefresh = ref(true)
+// 始终实时更新：有数据变更时由服务端推送触发；手动刷新始终可用。
 let stopWatch = null
 let reloading = false
 let queued = false
@@ -59,12 +58,12 @@ async function load() {
 function startWatch() {
   stopWatch?.()
   stopWatch = null
-  if (!props.active || !autoRefresh.value) return
+  if (!props.active) return
   // watchStats 内部会在推送不可用时自动回退轮询。
   stopWatch = watchStats(load).close
 }
 
-watch([() => props.active, autoRefresh], startWatch)
+watch(() => props.active, startWatch)
 watch(range, (v) => {
   if (v !== 'custom') load()
 })
@@ -75,7 +74,6 @@ watch(customDay, () => {
 onMounted(() => {
   // startWatch 建立连接后会立即触发一次 load，这里不再重复请求。
   startWatch()
-  if (!autoRefresh.value) load()
 })
 onUnmounted(() => {
   stopWatch?.()
@@ -106,7 +104,6 @@ onUnmounted(() => {
         value-format="YYYY-MM-DD"
         placeholder="选择日期"
       />
-      <el-switch v-model="autoRefresh" active-text="实时更新" />
       <el-button @click="load">刷新</el-button>
     </div>
 

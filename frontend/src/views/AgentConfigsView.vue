@@ -1,5 +1,5 @@
 <script setup>
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { fetchAgentConfigs } from '../api'
 import AgentConfigView from './AgentConfigView.vue'
 
@@ -8,6 +8,11 @@ const targets = ref([])
 const target = ref('')
 const loading = ref(true)
 const loadError = ref('')
+
+const currentName = computed(() => {
+  const hit = targets.value.find((t) => t.id === target.value)
+  return hit?.name || hit?.id || ''
+})
 
 onMounted(async () => {
   try {
@@ -42,7 +47,7 @@ onMounted(async () => {
       </div>
     </div>
     <div v-if="loading" class="settings-empty">正在加载…</div>
-    <AgentConfigView v-else-if="target" :key="target" :target="target" />
+    <AgentConfigView v-else-if="target" :key="target" :target="target" :label="currentName" />
     <div v-else-if="loadError" class="settings-empty">{{ loadError }}</div>
   </div>
 </template>

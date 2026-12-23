@@ -1,9 +1,11 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { Connection, DataAnalysis, Grid, Key, List, Setting } from '@element-plus/icons-vue'
+import { Coin, Connection, DataAnalysis, Grid, Key, List, OfficeBuilding, Setting } from '@element-plus/icons-vue'
 import StatsView from './views/StatsView.vue'
 import CallsView from './views/CallsView.vue'
 import ModelsView from './views/ModelsView.vue'
+import PricingView from './views/PricingView.vue'
+import ProvidersView from './views/ProvidersView.vue'
 import KeysView from './views/KeysView.vue'
 import AgentConfigsView from './views/AgentConfigsView.vue'
 import SettingsView from './views/SettingsView.vue'
@@ -21,7 +23,7 @@ import { ElMessage } from 'element-plus'
 
 const messageConfig = { placement: 'bottom', offset: 24 }
 const page = ref('stats')
-const modelState = ref({ current: '', models: [], window: {}, auto_model: 'auto' })
+const modelState = ref({ current: '', models: [], pricing_rules: [], window: {}, auto_model: 'auto' })
 const modelLoading = ref(false)
 const updatedAt = ref('')
 const appVersion = ref('…')
@@ -35,12 +37,14 @@ const tokenLoading = ref(false)
 
 const pageTitle = computed(() => {
   if (page.value === 'calls') return '最近调用'
-  if (page.value === 'models') return '模型'
+  if (page.value === 'models') return '模型中心'
+  if (page.value === 'pricing') return '计费规则'
+  if (page.value === 'providers') return '上游厂商'
   if (page.value === 'keys') return '访问凭证'
   if (page.value === 'agents') return '接入工具'
   if (page.value === 'settings') return '设置'
   if (page.value === 'about') return '关于'
-  return '调用统计'
+  return '统计面板'
 })
 
 const routeText = computed(() => {
@@ -49,7 +53,7 @@ const routeText = computed(() => {
   if (cur) {
     return `当前路由：<b>默认模型 ${cur}</b> —— auto 请求直连该模型，客户端显式写死的模型名不受影响。`
   }
-  return `当前路由：<b>按时段自动路由</b> → ${win.name || '空闲'}（${win.provider || '-'}）。可在「模型」页选择模型，改写 config.json 后 auto 请求立即直连。`
+  return `当前路由：<b>按时段自动路由</b> → ${win.name || '空闲'}（${win.provider || '-'}）。可在「模型中心」选择模型，改写 config.json 后 auto 请求立即直连。`
 })
 
 async function loadModels() {
@@ -122,7 +126,7 @@ async function loadAppVersion() {
 }
 
 watch(page, (p) => {
-  if (p === 'stats' || p === 'models') loadModels()
+  if (p === 'stats' || p === 'models' || p === 'pricing' || p === 'providers') loadModels()
 })
 
 /** 探测是否需要管理令牌；旧后端没有 /session 时按无需登录处理。 */
@@ -214,7 +218,7 @@ onBeforeUnmount(() => {
         <el-menu class="aside-menu-main" :default-active="page" @select="onPageSelect">
           <el-menu-item index="stats">
             <el-icon><DataAnalysis /></el-icon>
-            <span>统计</span>
+            <span>统计面板</span>
           </el-menu-item>
           <el-menu-item index="calls">
             <el-icon><List /></el-icon>
@@ -222,7 +226,15 @@ onBeforeUnmount(() => {
           </el-menu-item>
           <el-menu-item index="models">
             <el-icon><Grid /></el-icon>
-            <span>模型</span>
+            <span>模型中心</span>
+          </el-menu-item>
+          <el-menu-item index="pricing">
+            <el-icon><Coin /></el-icon>
+            <span>计费规则</span>
+          </el-menu-item>
+          <el-menu-item index="providers">
+            <el-icon><OfficeBuilding /></el-icon>
+            <span>上游厂商</span>
           </el-menu-item>
           <el-menu-item index="keys">
             <el-icon><Key /></el-icon>
@@ -282,6 +294,12 @@ onBeforeUnmount(() => {
               @change="onModelChange"
               @refresh="loadModels"
             />
+          </div>
+          <div v-else-if="page === 'pricing'" key="page-pricing" class="page-root page-root--scroll-pane">
+            <PricingView />
+          </div>
+          <div v-else-if="page === 'providers'" key="page-providers" class="page-root page-root--scroll-pane">
+            <ProvidersView @models-updated="onModelsUpdated" />
           </div>
           <div v-else-if="page === 'keys'" key="page-keys" class="page-root">
             <KeysView />

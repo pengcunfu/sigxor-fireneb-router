@@ -46,7 +46,7 @@ func TestAgentConfigAPI(t *testing.T) {
 		if err := json.NewDecoder(res.Body).Decode(&body); err != nil {
 			t.Fatal(err)
 		}
-		if len(body.Targets) != 2 {
+		if len(body.Targets) != 5 {
 			t.Fatalf("目标数量 = %d", len(body.Targets))
 		}
 	})

@@ -17,12 +17,21 @@ import (
 )
 
 const (
-	// ClaudeTarget / CodexTarget 是支持一键接入的目标 ID。
-	ClaudeTarget = "claude"
-	CodexTarget  = "codex"
+	// ClaudeTarget / CodexTarget / OpenCodeTarget / PiTarget / DSHTarget 是支持一键接入的目标 ID。
+	ClaudeTarget   = "claude"
+	CodexTarget    = "codex"
+	OpenCodeTarget = "opencode"
+	PiTarget       = "pi"
+	DSHTarget      = "dsh"
 
 	// CodexProviderKey 是 Codex 配置里指向本代理的 provider 名，与启动脚本一致。
 	CodexProviderKey = "fireneb-router"
+	// OpenCodeProviderKey / PiProviderKey / DSHProviderKey 是其余客户端配置里指向本代理的 provider 名。
+	OpenCodeProviderKey = "fireneb-router"
+	PiProviderKey       = "fireneb-router"
+	DSHProviderKey      = "fireneb-router"
+	// DSHCredentialRef 是 DeepSeek Harness 凭据文件里引用本代理 Token 的键名。
+	DSHCredentialRef = "FIRENEB_ROUTER_API_KEY"
 )
 
 // SetupOptions 描述一键接入需要的运行参数。
@@ -117,6 +126,42 @@ func GetSetupStatus(targetID string, opts SetupOptions) (SetupStatus, error) {
 		st.Model = model
 		st.Current = describeCurrent(provider, base, model)
 		st.Integrated = provider == CodexProviderKey && endpointMatches(base, st.Endpoint)
+	case OpenCodeTarget:
+		f := requireFile(target, "config")
+		data, err := readMaybe(f.Path)
+		if err != nil {
+			return SetupStatus{}, err
+		}
+		base, model := opencodeInfo(data)
+		st.Model = model
+		st.Current = describeCurrent(base, model)
+		st.Integrated = endpointMatches(base, st.Endpoint)
+	case PiTarget:
+		modelsF := requireFile(target, "models")
+		settingsF := requireFile(target, "settings")
+		modelsData, err := readMaybe(modelsF.Path)
+		if err != nil {
+			return SetupStatus{}, err
+		}
+		settingsData, err := readMaybe(settingsF.Path)
+		if err != nil {
+			return SetupStatus{}, err
+		}
+		base, _ := piProviderInfo(modelsData)
+		provider, model := piDefaults(settingsData)
+		st.Model = model
+		st.Current = describeCurrent(provider, base, model)
+		st.Integrated = provider == PiProviderKey && endpointMatches(base, st.Endpoint)
+	case DSHTarget:
+		f := requireFile(target, "patch")
+		data, err := readMaybe(f.Path)
+		if err != nil {
+			return SetupStatus{}, err
+		}
+		provider, base, model := dshInfo(data)
+		st.Model = model
+		st.Current = describeCurrent(provider, base, model)
+		st.Integrated = provider == DSHProviderKey && endpointMatches(base, st.Endpoint)
 	default:
 		return SetupStatus{}, fmt.Errorf("未知配置目标: %s", targetID)
 	}
@@ -203,6 +248,91 @@ func ApplySetup(targetID string, opts SetupOptions) (SetupResult, error) {
 		if err := writeChanged(f, content, &res); err != nil {
 			return res, err
 		}
+	case OpenCodeTarget:
+		f := requireFile(target, "config")
+		old, existed, err := readForSetup(f.Path)
+		if err != nil {
+			return res, err
+		}
+		content, err := buildOpenCodeConfig(old, endpoint, opts)
+		if err != nil {
+			return res, err
+		}
+		if err := snapshotIfNeeded(opts, targetID, f, old, existed, st.Integrated, &res); err != nil {
+			return res, err
+		}
+		if err := writeChanged(f, content, &res); err != nil {
+			return res, err
+		}
+	case PiTarget:
+		modelsF := requireFile(target, "models")
+		settingsF := requireFile(target, "settings")
+		modelsOld, modelsExisted, err := readForSetup(modelsF.Path)
+		if err != nil {
+			return res, err
+		}
+		settingsOld, settingsExisted, err := readForSetup(settingsF.Path)
+		if err != nil {
+			return res, err
+		}
+		modelsContent, err := buildPiModelsConfig(modelsOld, endpoint, opts)
+		if err != nil {
+			return res, err
+		}
+		settingsContent, err := buildPiSettingsConfig(settingsOld, opts)
+		if err != nil {
+			return res, err
+		}
+		for _, snap := range []struct {
+			f       File
+			old     string
+			existed bool
+		}{{modelsF, modelsOld, modelsExisted}, {settingsF, settingsOld, settingsExisted}} {
+			if err := snapshotIfNeeded(opts, targetID, snap.f, snap.old, snap.existed, st.Integrated, &res); err != nil {
+				return res, err
+			}
+		}
+		if err := writeChanged(modelsF, modelsContent, &res); err != nil {
+			return res, err
+		}
+		if err := writeChanged(settingsF, settingsContent, &res); err != nil {
+			return res, err
+		}
+	case DSHTarget:
+		patchF := requireFile(target, "patch")
+		credF := requireFile(target, "credentials")
+		patchOld, patchExisted, err := readForSetup(patchF.Path)
+		if err != nil {
+			return res, err
+		}
+		credOld, credExisted, err := readForSetup(credF.Path)
+		if err != nil {
+			return res, err
+		}
+		patchContent, err := buildDSHPatchConfig(patchOld, endpoint, opts)
+		if err != nil {
+			return res, err
+		}
+		credContent, err := buildDSHCredentialsConfig(credOld, opts.Token)
+		if err != nil {
+			return res, err
+		}
+		for _, snap := range []struct {
+			f       File
+			old     string
+			existed bool
+		}{{patchF, patchOld, patchExisted}, {credF, credOld, credExisted}} {
+			if err := snapshotIfNeeded(opts, targetID, snap.f, snap.old, snap.existed, st.Integrated, &res); err != nil {
+				return res, err
+			}
+		}
+		if err := writeChanged(patchF, patchContent, &res); err != nil {
+			return res, err
+		}
+		if err := writeChanged(credF, credContent, &res); err != nil {
+			return res, err
+		}
+		restrictCredentials(credF.Path)
 	default:
 		return res, fmt.Errorf("未知配置目标: %s", targetID)
 	}

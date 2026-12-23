@@ -74,7 +74,7 @@ scripts\build.cmd v0.1.0
 | `config.json` | 配置文件，本地已有则自动复制；没有时先运行 `dist\FirenebRouter.exe gen-config` 生成 |
 | `CONFIGURATION.md` | 完整配置文档，由 `docs\` 复制到可执行文件同目录 |
 
-Claude Code / Codex 的接入不再附带独立启动脚本，直接在面板侧边栏的「Claude Code 配置」「Codex 配置」里点「一键接入」即可（见下文）。
+各客户端的接入不再附带独立启动脚本，直接在面板侧边栏的「接入工具」里切换对应 Tab，点「一键接入」即可（见下文）。
 
 首次运行会在 `config.json` 同目录的 `logs\` 下生成 `fireneb-router.log`，并生成 `fireneb-router-calls.jsonl`、`fireneb-router-config.pid`，无需提前准备。
 
@@ -159,15 +159,11 @@ fireneb-router/
   "windows": [
     { "name": "早高峰", "start": "09:00", "end": "12:00", "provider": "minimax" },
     { "name": "晚高峰", "start": "14:00", "end": "18:00", "provider": "minimax" }
-  ],
-  "pricing": {
-    "currency": "CNY",
-    "rules": [
-      { "provider": "deepseek", "model": "*", "input": 2, "output": 8, "cache_read": 0.2, "cache_write": 2 }
-    ]
-  }
+  ]
 }
 ```
+
+> 计费规则独立保存在同目录的 `pricing.json`，在面板「计费规则」页维护，模型通过 `models.<name>.pricing` 引用规则名称，详见下文「费用估算」。
 
 ### 字段说明
 
@@ -182,7 +178,7 @@ fireneb-router/
 | `default_provider` | 未命中任何时段时使用的 provider |
 | `auto_model` | 触发按时段自动路由的客户端模型名，默认 `auto` |
 | `default_model` | 全局默认模型。客户端没指定可识别的模型时直连它；留空表示按时段自动路由。可在 Web 面板里切换，改动会写回本文件 |
-| `models.<name>` | 客户端模型名到 provider 的直连映射；值可写 provider 字符串或 `{ "provider": "...", "model": "...", "context_length": 200000 }` |
+| `models.<name>` | 客户端模型名到 provider 的直连映射；值可写 provider 字符串或 `{ "provider": "...", "model": "...", "pricing": "规则名", "context_length": 200000 }` |
 | `providers.<name>.api_key` | provider 默认 Key，各协议端点可单独覆盖 |
 | `providers.<name>.model` | provider 默认模型，各协议端点可单独覆盖 |
 | `providers.<name>.context_length` | 厂商默认上下文窗口（tokens，如 `128000`、`200000`、`1000000`）。Claude Code 接入时用来声明真实窗口；按时段路由时取相关厂商的最小值 |
@@ -191,7 +187,8 @@ fireneb-router/
 | `providers.<name>.auth_header` | 可选 `bearer`（默认）/ `x-api-key` / `both` |
 | `protocols.<proto>.base_url` | 该协议的上游地址，必填 |
 | `protocols.<proto>.api_key/model/override_model/auth_header` | 可选，覆盖 provider 级默认值 |
-| `pricing` | 可选的费用估算价格表，用于统计面板与 `stats` 命令；不配置时不显示费用。见下文「费用估算」 |
+| `models.<name>.pricing` | 可选，模型绑定的计费规则名称（对应 `pricing.json` 的 `rules[].name`）；留空则不绑定 |
+| `pricing.json` | 与 `config.json` 同目录的计费规则文件，在面板「计费规则」页维护；不配置时面板与 `stats` 不显示费用。见下文「费用估算」 |
 
 ### 模型选择与 `auto`
 
@@ -266,7 +263,7 @@ fireneb-router/
 
 ## 接入 Claude Code
 
-启动 Fireneb Router 并打开面板（双击 `dist\FirenebRouter.exe`），在侧边栏进入「Claude Code 配置」，点「一键接入」。
+启动 Fireneb Router 并打开面板（双击 `dist\FirenebRouter.exe`），在侧边栏进入「接入工具」，选择 Claude Code Tab，点「一键接入」。
 
 接入会直接修改全局 `~/.claude/settings.json`，保留其他配置，只补齐 `env`：
 
@@ -303,7 +300,7 @@ Claude Code 会对 `auto` 或自定义模型名打印一条 `[claude-code:unreco
 
 ## 接入 Codex
 
-在面板侧边栏进入「Codex 配置」，点「一键接入」。接入会修改 `~/.codex/config.toml`，等价于写入：
+在面板侧边栏进入「接入工具」，选择 Codex Tab，点「一键接入」。接入会修改 `~/.codex/config.toml`，等价于写入：
 
 ```toml
 model = "auto"
@@ -338,6 +335,14 @@ FirenebRouter config codex set model auto
 ```
 
 面板里同样可以编辑 `config.toml`、`models.json`；点「还原」会恢复首次接入前的快照。
+
+## 接入 OpenCode / Pi / DeepSeek Harness
+
+三者都在「接入工具」页对应 Tab 里点「一键接入」，会合并写入各自配置并保留已有内容，首次接入前自动保存快照，可随时「还原原配置」。
+
+- **OpenCode**：写入 `~/.config/opencode/opencode.json` 的 `provider.fireneb-router`（`@ai-sdk/openai-compatible`，`baseURL` 为 `http://127.0.0.1:4169/v1`）并把 `model` 设为 `fireneb-router/auto`。
+- **Pi**：写入 `~/.pi/agent/models.json` 的 `providers.fireneb-router`（`api` 为 `openai-completions`），并在 `~/.pi/agent/settings.json` 里设置 `defaultProvider` / `defaultModel`。
+- **DeepSeek Harness**：写入 `~/.dsh/cordis.patch.yml` 的 `llm-pi-ai` provider（`api` 为 `openai-completions`）与 `agent-default-model`，Token 以 `FIRENEB_ROUTER_API_KEY` 写入 `~/.dsh/.credentials.yaml`（Unix 下同时收紧为 0600/0700 权限）。
 
 ## 访问凭证
 
@@ -434,16 +439,15 @@ token 用量来自上游响应里的 `usage` 字段：流式响应按 SSE 的 `d
 
 统计口径统一为「输入 + 输出 + 缓存读 + 缓存写」互不重叠：Anthropic 的 `input_tokens` 不含缓存；OpenAI 的 `prompt_tokens` 含缓存，解析时会扣掉缓存再落库；流式响应以 `message_delta` / `response.completed` 的终值为准，`message_start` 的估算值会被覆盖。这样不同厂商、不同协议的总量可以直接相加比较。
 
-### 费用估算（`pricing`）
+### 费用估算（`pricing.json`）
 
-面板与 `stats` 命令可以按 token 用量估算调用费用，价格表写在配置的 `pricing` 里：
+面板与 `stats` 命令可以按 token 用量估算调用费用。计费规则独立写在 `config.json` 同目录的 `pricing.json` 里，模型只需要在 `models.<name>.pricing` 填写规则名称：
 
 ```json
-"pricing": {
+{
   "rules": [
     {
-      "provider": "deepseek",
-      "model": "deepseek-chat",
+      "name": "deepseek-chat",
       "currency": "CNY",
       "unit": 1000000,
       "holidays": ["2026-10-01", "2026-10-02"],
@@ -455,8 +459,7 @@ token 用量来自上游响应里的 `usage` 字段：流式响应按 SSE 的 `d
       "output": 8
     },
     {
-      "provider": "deepseek",
-      "model": "deepseek-chat",
+      "name": "deepseek-chat",
       "currency": "CNY",
       "unit": 1000000,
       "input": 1,
@@ -466,17 +469,25 @@ token 用量来自上游响应里的 `usage` 字段：流式响应按 SSE 的 `d
 }
 ```
 
-- `currency` / `unit` / `holidays` 都是**规则级**配置：`unit` 是单价对应的 token 数量（默认每百万，也可填每千），`holidays` 是该规则的节假日日期（`YYYY-MM-DD`）。旧版写在 `pricing` 顶层的同名字段仍会被继承，但新配置建议直接写在规则里；
+```json
+"models": {
+  "deepseek-flash": { "provider": "deepseek", "pricing": "deepseek-chat" }
+}
+```
+
+- `name` 是规则名称，模型通过 `models.<name>.pricing` 引用；同名规则可按不同时段配置多条，按顺序匹配；
+- `currency` / `unit` / `holidays` 都是**规则级**配置：`unit` 是单价对应的 token 数量（默认每百万，也可填每千），`holidays` 是该规则的节假日日期（`YYYY-MM-DD`）；
 - `input` / `output` / `cache_read` / `cache_write` 分别对应四类用量，按 `unit` 指定的 token 数量计价；
 - `windows` 是可选的多段生效时段（本地时间 `HH:MM`），调用时间落在任意一段内即命中；不写表示全天，`end` 早于 `start` 表示跨天。`days` 限定星期（`1`=周一 … `7`=周日），空表示每天。旧版单段 `start` / `end` 仍兼容，但不能与 `windows` 同时配置；
 - `holidays` 中的日期只匹配不限定时段的规则，因此工作日高峰规则会自动回落到后面的全天空闲规则；
 - `cache_write` 可以省略，省略时按 `output` 单价计费，适合没有单独缓存写价格的模型；显式写 `0` 表示缓存写免费；
-- `provider` 必须是 `providers` 的键，`model` 对应记录里的上游模型名；两者都支持 `*` 通配，留空同样视为通配；
-- 规则**按顺序匹配，第一条命中为准**，精确规则写在前面、通配规则写在后面；
-- 只有厂商、模型与调用时间都命中规则的调用才计入费用；未命中的调用在面板里显示「未配置」，不会被当成免费；
+- `multiplier` 是整条规则的计费倍率，用于中转站折扣或加价（例如打 8 折填 `0.8`）；省略或填 `1` 表示原价，最终费用 = 按单价计算的费用 × 倍率；
+- 规则**按顺序匹配，第一条命中为准**，空闲时段规则写在前面、全天规则写在后面兜底；
+- 未绑定规则或未命中任何规则的调用在面板里显示「未配置」，不会被当成免费；
+- 旧版写在 `config.json` 里按 `provider` + `model` 匹配的 `pricing` 仍兼容，但面板已不再编辑它，新配置请使用 `pricing.json`；
 - 计价时间取调用记录自身的时间戳，历史记录会按当时的空闲 / 高峰时段计算；价格表本身使用当前配置，调整单价后历史费用会随之变化。不同规则可以使用不同币种，面板在出现多种币种时显示「多币种」而不是直接相加。不处理阶梯价、最低消费与汇率换算。
 
-配置也可以在面板「设置 → 价格」里用卡片维护。
+配置也可以在面板「计费规则」页维护，模型在「上游厂商」页的模型映射里选择计费规则。
 
 调用记录与 Token 统计全部来自 SQLite 数据库，不解析运行日志。数据库默认永久保留；`stats_retention_days` 设为正整数时才会按天清理。运行日志文件单独由 `log_retention_days` 控制，默认保留 7 天。
 
@@ -497,13 +508,13 @@ token 用量来自上游响应里的 `usage` 字段：流式响应按 SSE 的 `d
 - **统计**：实时推送（有新的调用记录时自动刷新；「实时更新」关掉后只手动刷新）
   - 时间范围可选全部、今天、昨天、近 24 小时、近 7 天、近 30 天或指定日期；「今天 / 昨天」按本地自然日计算，「近 24 小时」为滚动窗口
   - 桌面窗口走 Wails 事件推送；浏览器走 `/dashboard/api/stream` 的 SSE，连不上时自动退回轮询
-  - **概览**：总调用、错误率、P50 / 平均 / P95 / 最长耗时、总 token、缓存 token、响应总量；配置 `pricing` 后还会显示预估费用
-  - **图表**：按小时分布、Token 构成、按 provider / 模型 / 协议 / 时段分布、状态码、平均耗时、失败排行等；每张图可切表格视图，按模型 / 厂商的表格包含预估费用列
+  - **概览**：总调用、错误率、P50 / 平均 / P95 / 最长耗时、总 token、缓存 token、响应总量；配置 `pricing` 后还会显示费用
+  - **图表**：按小时分布、Token 构成、按 provider / 模型 / 协议 / 时段分布、状态码、平均耗时、失败排行等；每张图可切表格视图，按模型 / 厂商的表格包含费用列
   - **最近调用**：明细表；顶部可切时间范围与默认模型
 - **最近调用**：完整调用明细，支持时间范围筛选。
 - **访问凭证**：创建、复制、吊销凭证，设置有效期，并一键复制 Claude Code / Codex / curl 的 URL、模型名与 Token。
 - **Claude Code / Codex**：编辑各自的全局配置、一键接入与还原。
-- **设置**：表单编辑 `config.json` 全部字段（基础、providers、models、windows、价格）。保存后路由相关立即生效；`listen` / `log_file` / `stats_file` 需重启。写配置接口只接受本机请求，改动前留 `config.json.bak`。
+- **上游厂商**：独立菜单管理 `providers` 与 `models` 映射（含计费规则选择）；**计费规则**：独立菜单维护 `pricing.json`；**设置**：编辑基础项与时段路由。保存后路由相关立即生效；`listen` / `log_file` / `stats_file` 需重启。写配置接口只接受本机请求，改动前留 `config.json.bak`。
 - **关于**：查看版本与发布日期，以及随二进制内嵌的更新日志；版本按时间倒序展示，最新版本默认展开。
 
 前端开发：
@@ -544,7 +555,7 @@ FirenebRouter stats --top 5            ;; 每个维度只显示前 5 项
 FirenebRouter stats --clear            ;; 清空调用记录
 ```
 
-`--since` 支持 `2006-01-02`（从该日起）、`24h` / `7d`（滚动窗口）以及 `today` / `yesterday`（自然日）。终端与面板用的是同一套聚合逻辑，数字一致。配置了 `pricing` 时，报告末尾与各维度会附带预估费用。
+`--since` 支持 `2006-01-02`（从该日起）、`24h` / `7d`（滚动窗口）以及 `today` / `yesterday`（自然日）。终端与面板用的是同一套聚合逻辑，数字一致。配置了 `pricing` 时，报告末尾与各维度会附带费用。
 
 ## 配置管理
 

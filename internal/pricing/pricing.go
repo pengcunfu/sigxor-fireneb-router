@@ -26,7 +26,8 @@ func Func(cfg *config.Config) stats.CostFunc {
 		if at.IsZero() {
 			at = time.Now()
 		}
-		return p.CostDetailAt(at, rec.Provider, rec.Model,
+		ruleName := cfg.ModelPricingRule(rec.Provider, rec.Model)
+		return p.CostDetailForRuleAt(at, rec.Provider, rec.Model, ruleName,
 			rec.InputTokens, rec.OutputTokens, rec.CacheReadTokens, rec.CacheWriteTokens)
 	}
 }

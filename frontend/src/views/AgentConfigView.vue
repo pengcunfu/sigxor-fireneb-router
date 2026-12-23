@@ -14,6 +14,7 @@ import CodeEditor from '../components/CodeEditor.vue'
 
 const props = defineProps({
   target: { type: String, required: true },
+  label: { type: String, default: '' },
 })
 
 // 切换菜单时组件会销毁，用模块级缓存记住未保存的草稿，回来时还在。
@@ -28,7 +29,9 @@ const setup = ref(null)
 const applying = ref(false)
 const restoring = ref(false)
 
-const targetLabel = computed(() => (props.target === 'claude' ? 'Claude Code' : 'Codex'))
+const targetLabel = computed(
+  () => props.label || (props.target === 'claude' ? 'Claude Code' : props.target === 'codex' ? 'Codex' : props.target),
+)
 
 function fmtContextLength(n) {
   if (!n) return ''
@@ -343,6 +346,7 @@ restoreOrLoad()
           {{ jsonCheck.empty ? '空文件' : jsonCheck.ok ? 'JSON 有效' : 'JSON 有误' }}
         </span>
         <span v-else-if="active.language === 'toml'" class="agent-badge">TOML</span>
+        <span v-else-if="active.language === 'yaml'" class="agent-badge">YAML</span>
         <span v-if="dirty" class="agent-badge warn">未保存</span>
         <span class="spacer" />
         <span class="muted">{{ lineCount }} 行</span>

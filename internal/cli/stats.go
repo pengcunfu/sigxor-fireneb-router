@@ -121,7 +121,7 @@ func printStatsText(path string, st stats.Stats) {
 		currency = strings.Join(st.Currencies, "/")
 	}
 	if st.PricedCalls > 0 || st.UnpricedCalls > 0 {
-		fmt.Printf("预估费用 %.4f %s", st.Cost, currency)
+		fmt.Printf("费用 %.4f %s", st.Cost, currency)
 		if st.UnpricedCalls > 0 {
 			fmt.Printf("（另有 %d 次调用未配置价格）", st.UnpricedCalls)
 		}

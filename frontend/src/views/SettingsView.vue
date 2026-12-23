@@ -2,8 +2,6 @@
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import SettingsBasic from '../components/settings/SettingsBasic.vue'
-import SettingsPricing from '../components/settings/SettingsPricing.vue'
-import SettingsProviders from '../components/settings/SettingsProviders.vue'
 import SettingsWindows from '../components/settings/SettingsWindows.vue'
 import { fetchConfig, revealConfigFile, saveConfig } from '../api'
 import { openDevTools } from '../utils/devtools'
@@ -17,9 +15,7 @@ const settingsTab = ref('basic')
 const configRevision = ref(0)
 const visitedTabs = reactive({
   basic: true,
-  providers: false,
   windows: false,
-  pricing: false,
 })
 
 const panelsEl = ref(null)
@@ -31,9 +27,7 @@ watch(settingsTab, (tab) => {
 
 const tabItems = computed(() => [
   { id: 'basic', label: '基础' },
-  { id: 'providers', label: '上游厂商', count: Object.keys(draft.providers || {}).length },
   { id: 'windows', label: '时段路由', count: (draft.windows || []).length },
-  { id: 'pricing', label: '价格', count: (draft.pricing?.rules || []).length },
 ])
 const draft = reactive({
   listen: '',
@@ -48,7 +42,6 @@ const draft = reactive({
   providers: {},
   models: {},
   windows: [],
-  pricing: { rules: [] },
 })
 
 // extraTop 保存设置页不编辑的顶层字段（例如凭证页的 require_key），
@@ -67,7 +60,6 @@ const EDITABLE_TOP_KEYS = new Set([
   'providers',
   'models',
   'windows',
-  'pricing',
 ])
 
 function normalizeConfig(data) {
@@ -115,33 +107,6 @@ function applyDraft(cfg) {
   syncRecord(draft.providers, n.providers || {})
   syncRecord(draft.models, n.models || {})
   draft.windows.splice(0, draft.windows.length, ...(n.windows || []))
-  const pricing = n.pricing && typeof n.pricing === 'object' ? n.pricing : {}
-  // 币种、计价单位与节假日已迁到规则级；顶层字段只作为旧配置的继承默认值。
-  const defaultCurrency = pricing.currency || 'CNY'
-  const defaultUnit = Number(pricing.unit) > 0 ? Number(pricing.unit) : 1000000
-  const defaultHolidays = Array.isArray(pricing.holidays) ? pricing.holidays.filter(Boolean) : []
-  draft.pricing.rules.splice(
-    0,
-    draft.pricing.rules.length,
-    ...(Array.isArray(pricing.rules)
-      ? pricing.rules.map((r) => {
-          // 旧版单时段 start/end 自动迁移为 windows 列表。
-          const rule = { ...r }
-          delete rule.start
-          delete rule.end
-          rule.windows = Array.isArray(r.windows)
-            ? r.windows.map((w) => ({ start: '', end: '', ...w }))
-            : []
-          if (!rule.windows.length && r.start && r.end) {
-            rule.windows = [{ start: r.start, end: r.end }]
-          }
-          rule.currency = String(r.currency || defaultCurrency).trim() || defaultCurrency
-          rule.unit = Number(r.unit) > 0 ? Number(r.unit) : defaultUnit
-          rule.holidays = Array.isArray(r.holidays) ? r.holidays.filter(Boolean) : [...defaultHolidays]
-          return rule
-        })
-      : []),
-  )
   extraTop.value = Object.fromEntries(
     Object.entries(n).filter(([key]) => !EDITABLE_TOP_KEYS.has(key)),
   )
@@ -188,65 +153,15 @@ function collect() {
     if (typeof p.override_model !== 'boolean') delete p.override_model
   })
   Object.values(body.models || {}).forEach((m) => {
-    if (m && (m.context_length == null || m.context_length === 0)) delete m.context_length
+    if (!m || typeof m !== 'object') return
+    if (m.context_length == null || m.context_length === 0) delete m.context_length
+    if (!m.pricing) delete m.pricing
   })
   if (!body.default_model) delete body.default_model
   // 丢掉尚未填写客户端模型名的临时映射行。
   Object.keys(body.models || {}).forEach((k) => {
     if (String(k).startsWith('__draft_')) delete body.models[k]
   })
-  // 价格表：清空字段统一按 0 处理，规则为空时不写入配置。
-  if (body.pricing && typeof body.pricing === 'object') {
-    const num = (v) => {
-      const n = Number(v)
-      return Number.isFinite(n) && n > 0 ? n : 0
-    }
-    const rules = (Array.isArray(body.pricing.rules) ? body.pricing.rules : []).map((r) => {
-      const rule = {
-        provider: String(r.provider || '*').trim() || '*',
-        model: String(r.model || '*').trim() || '*',
-        currency: String(r.currency || 'CNY').trim() || 'CNY',
-        unit: Number(r.unit) > 0 ? Number(r.unit) : 1000000,
-        input: num(r.input),
-        output: num(r.output),
-        cache_read: num(r.cache_read),
-      }
-      // 缓存写留空表示按输出价计费；显式填 0 才表示免费。
-      if (r.cache_write !== undefined && r.cache_write !== null && String(r.cache_write).trim() !== '') {
-        rule.cache_write = num(r.cache_write)
-      }
-      const holidays = (Array.isArray(r.holidays) ? r.holidays : [])
-        .map((d) => String(d || '').trim())
-        .filter(Boolean)
-      if (holidays.length) rule.holidays = holidays
-      const windows = (Array.isArray(r.windows) ? r.windows : [])
-        .map((w) => {
-          const win = {
-            start: String(w?.start || '').trim(),
-            end: String(w?.end || '').trim(),
-          }
-          // 星期限定（如「仅工作日」）必须一起回写，否则保存后规则会退化成每天生效。
-          const days = Array.isArray(w?.days)
-            ? [...new Set(w.days.map(Number))]
-                .filter((d) => Number.isInteger(d) && d >= 1 && d <= 7)
-                .sort((a, b) => a - b)
-            : []
-          if (days.length) win.days = days
-          return win
-        })
-        .filter((w) => w.start || w.end)
-      if (windows.length) rule.windows = windows
-      return rule
-    })
-    if (rules.length) {
-      // 币种、计价单位与节假日都写在规则里，顶层不再保留这三项。
-      body.pricing = { rules }
-    } else {
-      delete body.pricing
-    }
-  } else {
-    delete body.pricing
-  }
   return body
 }
 
@@ -332,9 +247,7 @@ onBeforeUnmount(() => {
       </div>
       <div ref="panelsEl" class="settings-tab-panels">
         <SettingsBasic v-if="visitedTabs.basic" v-show="settingsTab === 'basic'" :draft="draft" />
-        <SettingsProviders v-if="visitedTabs.providers" v-show="settingsTab === 'providers'" :draft="draft" />
         <SettingsWindows v-if="visitedTabs.windows" v-show="settingsTab === 'windows'" :draft="draft" />
-        <SettingsPricing v-if="visitedTabs.pricing" v-show="settingsTab === 'pricing'" :draft="draft" />
       </div>
     </section>
   </div>
