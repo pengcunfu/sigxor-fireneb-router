@@ -108,8 +108,8 @@ dist\FirenebRouter.exe gen-config
 | `default_model` | string | 否 | 空 | 全局默认模型：客户端没指定可识别模型时直连它，留空则按时段路由 |
 | `require_key` | bool | 否 | `true` | 是否强制校验访问凭证。省略视为开启；设为 `false` 后即使已创建凭证也直接放行，写入后立即生效 |
 | `log_retention_days` | int | 否 | `7` | **运行日志文件**的保留天数（含当天）；`-1` 表示永久保留。启动时与跨天自动清理 |
-| `stats_retention_days` | int | 否 | `0` | **调用记录（SQLite）**的保留天数；`0` 或 `-1` 表示永久保留。与运行日志分开配置 |
-| `payload_retention_days` | int | 否 | `7` | **请求 / 响应内容**的保留天数；`-1` 表示永久保留。只清理详情，不影响调用记录与 Token 统计 |
+| `stats_retention_days` | int | 否 | `0` | **调用记录明细（SQLite）**的保留天数；`0` 或 `-1` 表示永久保留（模板生成的新配置默认 `30`）。超过保留期的明细会先按小时汇总进 `stats_rollups` 表再删除，历史统计仍完整保留。与运行日志分开配置 |
+| `payload_retention_days` | int | 否 | `7` | **请求 / 响应内容**的保留天数；`-1` 表示永久保留。只清理详情，不影响调用统计与 Token 用量 |
 | `auto_model` | string | 否 | `auto` | 除内置 `auto` 外的自动路由别名 |
 | `models` | object | 否 | 空 | 客户端模型名到 provider 的直连映射 |
 | `providers` | object | **是** | 无 | 至少一个 provider |
@@ -425,10 +425,11 @@ FirenebRouter stats --since 24h
 FirenebRouter stats --since 2026-11-01 --top 5
 FirenebRouter stats --json
 FirenebRouter stats --clear
+FirenebRouter stats --compact
 FirenebRouter stats --file D:\tmp\other.db
 ```
 
-`--since` 支持 `YYYY-MM-DD`（从该日起）、`24h` / `7d`（滚动窗口）以及 `today` / `yesterday`（按本地自然日，后者只统计昨天 00:00 到 24:00）。`--clear` 只清空调用统计，不删运行日志。
+`--since` 支持 `YYYY-MM-DD`（从该日起）、`24h` / `7d`（滚动窗口）以及 `today` / `yesterday`（按本地自然日，后者只统计昨天 00:00 到 24:00）。`--clear` 清空调用统计与历史汇总，不删运行日志。`--compact` 需要先停止服务，等价于 `VACUUM`，用于回收已删除数据占用的磁盘空间。
 
 ### 7.2 客户端配置命令
 
@@ -495,9 +496,11 @@ logs/fireneb-router.log  →  logs/fireneb-router.2026-12-02.log
 
 `stats_file` 默认是 **SQLite** 数据库（`data\fireneb-router-stats.db`，WAL 模式）。相对路径落在配置文件同目录的 `data` 目录下；旧版放在配置文件同目录的统计库会在首次加载配置时自动迁移到 `data\`。配置若仍写成 `*.jsonl`，会自动改用同名 `.db`，并在首次打开时把旧 JSONL 一次性迁移进去（仅当新库为空时迁移）。
 
-调用记录默认**永久保留**，与运行日志分开配置：`stats_retention_days` 为 `0` 或 `-1` 时永久保留，正整数时只保留最近 N 天（启动时清理一次，之后每天首次写入时再清理）。统计与 Token 用量全部来自这个数据库，不解析运行日志。
+调用记录默认**永久保留**，与运行日志分开配置：`stats_retention_days` 为 `0` 或 `-1` 时永久保留，正整数时只保留最近 N 天明细（启动时清理一次，之后每天首次写入时再清理；模板生成的新配置默认 30）。清理前会先把过期明细按小时与厂商 / 模型 / 协议 / 状态 / 时段汇总进 `stats_rollups` 表（含每条耗时的压缩分布），再删除原始记录，因此面板与 CLI 的历史统计（含中位数 / P95 耗时与费用）不会丢失。统计与 Token 用量全部来自这个数据库，不解析运行日志，查询时按需流式读取，不把全表常驻内存。
 
-请求与响应内容压缩存放在 `call_payloads` 表，通过 `payload_retention_days` 单独控制（默认 7 天，`-1` 永久）。面板「最近调用」点开单条可查看完整内容；正常请求 / 响应不截断，只有超过 64 MB 的异常报文才会截断并标记。清理详情不会删除调用记录，也不影响 Token 统计。
+大量明细或详情被清理后，SQLite 文件不会立即缩小；可先停止服务再执行 `FirenebRouter stats --compact` 重建库文件回收磁盘。新库默认开启增量回收（`auto_vacuum=INCREMENTAL`）。
+
+请求与响应内容压缩存放在 `call_payloads` 表，通过 `payload_retention_days` 单独控制（默认 7 天，`-1` 永久）。面板「最近调用」点开单条可查看完整内容；正常请求 / 响应不截断，只有超过 64 MB 的异常报文才会截断并标记。清理详情不会删除调用记录，也不影响历史统计与 Token 统计。
 
 每条转发记录包含：
 

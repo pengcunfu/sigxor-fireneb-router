@@ -13,7 +13,7 @@
   "info": {
     "companyName": "Fireneb",
     "productName": "Fireneb Router",
-    "productVersion": "0.8.30",
+    "productVersion": "0.8.36",
     "copyright": "Copyright Fireneb",
     "comments": "按时段自动切换上游的本地多协议代理"
   }

@@ -6,7 +6,9 @@ import (
 	_ "embed"
 	"os/exec"
 	"runtime"
+	"sync/atomic"
 	"syscall"
+	"time"
 
 	"ccproxy/internal/brand"
 	"ccproxy/internal/daemon"
@@ -54,7 +56,13 @@ func onReady(opts Options) {
 	}
 	systray.SetTooltip(tip)
 
+	// 双击会先后触发单击与双击回调，短时间内合并为一次，避免同时拉起多个面板进程。
+	var lastOpen atomic.Int64
 	openPanel := func() {
+		now := time.Now().UnixNano()
+		if last := lastOpen.Swap(now); last != 0 && time.Duration(now-last) < 400*time.Millisecond {
+			return
+		}
 		if opts.OnOpenPanel != nil {
 			opts.OnOpenPanel()
 			return

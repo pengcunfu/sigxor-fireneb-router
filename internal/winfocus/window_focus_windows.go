@@ -24,11 +24,16 @@ var (
 	procAttachThreadInput        = user32.NewProc("AttachThreadInput")
 	procGetCurrentThreadId       = kernel32.NewProc("GetCurrentThreadId")
 	procSendInput                = user32.NewProc("SendInput")
+	procPostMessageW             = user32.NewProc("PostMessageW")
+	procMessageBoxW              = user32.NewProc("MessageBoxW")
 )
 
 const (
 	swRestore = 9
 	swShow    = 5
+
+	wmClose     = 0x0010
+	mbIconError = 0x00000010
 
 	inputKeyboard  = 1
 	keyeventfKeyUp = 0x0002
@@ -151,4 +156,26 @@ func OpenDevTools(title string) error {
 		return err
 	}
 	return nil
+}
+
+// CloseWindow 向主窗口发送关闭消息，让 Wails 面板进程正常退出。
+func CloseWindow(title string) {
+	hwnd := mainWindowHwnd(title)
+	if hwnd == 0 {
+		return
+	}
+	procPostMessageW.Call(hwnd, wmClose, 0, 0)
+}
+
+// ShowError 弹出原生错误提示框（桌面双击启动失败时没有控制台可看）。
+func ShowError(title, message string) {
+	t, err := syscall.UTF16PtrFromString(title)
+	if err != nil {
+		return
+	}
+	m, err := syscall.UTF16PtrFromString(message)
+	if err != nil {
+		return
+	}
+	procMessageBoxW.Call(0, uintptr(unsafe.Pointer(m)), uintptr(unsafe.Pointer(t)), mbIconError)
 }

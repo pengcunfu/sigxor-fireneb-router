@@ -181,7 +181,7 @@ func printUsage(version string) {
   install     开启开机自启（当前用户登录启动，无需管理员；托盘里也可开关）
   uninstall   关闭开机自启
   gen-config  生成配置模板 config.json（不覆盖已有文件）
-  stats       查看模型调用统计（--json 输出 JSON，--since 过滤，--clear 清空）
+  stats       查看模型调用统计（--json 输出 JSON，--since 过滤，--clear 清空，--compact 压缩库文件）
   config      查看/修改 Claude Code 与 Codex 的全局配置
   web         单独启动统计面板（默认 127.0.0.1:4168；浏览器访问）
   version     显示版本号

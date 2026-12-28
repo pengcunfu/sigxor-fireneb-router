@@ -49,6 +49,28 @@ CREATE TABLE IF NOT EXISTS call_payloads (
   response_truncated INTEGER NOT NULL DEFAULT 0,
   compressed INTEGER NOT NULL DEFAULT 1
 );
+CREATE TABLE IF NOT EXISTS stats_rollups (
+  bucket_ts TEXT NOT NULL,
+  provider TEXT NOT NULL DEFAULT '',
+  window_name TEXT NOT NULL DEFAULT '',
+  protocol TEXT NOT NULL DEFAULT '',
+  model TEXT NOT NULL DEFAULT '',
+  status INTEGER NOT NULL DEFAULT 0,
+  calls INTEGER NOT NULL DEFAULT 0,
+  ok INTEGER NOT NULL DEFAULT 0,
+  failed INTEGER NOT NULL DEFAULT 0,
+  latency_sum INTEGER NOT NULL DEFAULT 0,
+  latency_blob BLOB NOT NULL DEFAULT x'',
+  bytes INTEGER NOT NULL DEFAULT 0,
+  input_tokens INTEGER NOT NULL DEFAULT 0,
+  output_tokens INTEGER NOT NULL DEFAULT 0,
+  cache_read_tokens INTEGER NOT NULL DEFAULT 0,
+  cache_write_tokens INTEGER NOT NULL DEFAULT 0,
+  first_ts TEXT NOT NULL DEFAULT '',
+  last_ts TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY (bucket_ts, provider, window_name, protocol, model, status)
+);
+CREATE INDEX IF NOT EXISTS idx_stats_rollups_bucket ON stats_rollups(bucket_ts);
 `
 
 // extraColumns 是后加的字段。老库通过 ALTER TABLE 补齐，
@@ -86,6 +108,12 @@ func openSQLiteStore(path string) (*sqliteStore, error) {
 		return nil, fmt.Errorf("打开统计库失败: %w", err)
 	}
 	db.SetMaxOpenConns(1)
+	// 新库开启增量回收：清理过期记录 / 详情后可以用增量 VACUUM 把空闲页还给系统。
+	// 老库需要执行一次 VACUUM 才会切换，这里失败也不影响正常使用。
+	var pages int
+	if err := db.QueryRow(`PRAGMA page_count`).Scan(&pages); err == nil && pages == 0 {
+		_, _ = db.Exec(`PRAGMA auto_vacuum = INCREMENTAL`)
+	}
 	if _, err := db.Exec(sqliteSchema); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("初始化统计库失败: %w", err)
@@ -334,7 +362,7 @@ SELECT id, ts, provider, window_name, protocol, model, method, path, upstream,
        status, latency_ms, first_token_ms, bytes, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens,
        client_ip, key_id, key_name, user_agent, request_id
 FROM call_records WHERE ts >= ? ORDER BY ts ASC, id ASC`,
-			since.UTC().Format(time.RFC3339Nano))
+			formatTS(since))
 	}
 	if err != nil {
 		return nil, err
@@ -519,11 +547,17 @@ func (s *sqliteStore) Clear() error {
 	if _, err := s.db.Exec(`DELETE FROM call_payloads`); err != nil {
 		return err
 	}
+	if _, err := s.db.Exec(`DELETE FROM stats_rollups`); err != nil {
+		return err
+	}
 	_, err := s.db.Exec(`DELETE FROM call_records`)
 	return err
 }
 
 // Prune 删除早于 cutoff 的调用记录。
+//
+// 删除前先把这些记录按小时与统计维度汇总进 stats_rollups：
+// 明细可以清理，历史统计（调用数、token、费用、耗时分布）仍然保留。
 func (s *sqliteStore) Prune(cutoff time.Time) (int64, error) {
 	if cutoff.IsZero() {
 		return 0, nil
@@ -533,15 +567,52 @@ func (s *sqliteStore) Prune(cutoff time.Time) (int64, error) {
 	if s.db == nil {
 		return 0, nil
 	}
-	// 统一补足 9 位小数再比较：RFC3339Nano 会去掉末尾 0，
-	// 直接按字符串比较时同一秒内带小数的记录会被误判到无小数边界之前。
-	res, err := s.db.Exec(`DELETE FROM call_records WHERE ts < ?`,
-		cutoff.UTC().Format("2006-01-02T15:04:05.000000000Z"))
+	cut := formatTS(cutoff)
+
+	tx, err := s.db.Begin()
 	if err != nil {
 		return 0, err
 	}
+	rollback := func(e error) (int64, error) {
+		_ = tx.Rollback()
+		return 0, e
+	}
+
+	groups, err := collectRollupsTx(tx, cut)
+	if err != nil {
+		return rollback(err)
+	}
+	for key, g := range groups {
+		if err := upsertRollupTx(tx, key, g); err != nil {
+			return rollback(err)
+		}
+	}
+	if _, err := tx.Exec(`
+DELETE FROM call_payloads
+WHERE call_id IN (SELECT id FROM call_records WHERE ts < ?)`, cut); err != nil {
+		return rollback(err)
+	}
+	res, err := tx.Exec(`DELETE FROM call_records WHERE ts < ?`, cut)
+	if err != nil {
+		return rollback(err)
+	}
 	n, err := res.RowsAffected()
-	return n, err
+	if err != nil {
+		return rollback(err)
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	s.reclaimLocked()
+	return n, nil
+}
+
+// reclaimLocked 在删除大量数据后尝试回收文件尾部的空闲页（增量 VACUUM 模式）。
+func (s *sqliteStore) reclaimLocked() {
+	if s.db == nil {
+		return
+	}
+	_, _ = s.db.Exec(`PRAGMA incremental_vacuum`)
 }
 
 // PrunePayloads 删除早于 cutoff 的调用所对应的请求 / 响应详情。
@@ -554,7 +625,7 @@ func (s *sqliteStore) PrunePayloads(cutoff time.Time) (int64, error) {
 	if s.db == nil {
 		return 0, nil
 	}
-	cut := cutoff.UTC().Format("2006-01-02T15:04:05.000000000Z")
+	cut := cutoff.UTC().Format(fixedTSLayout)
 	res, err := s.db.Exec(`
 DELETE FROM call_payloads
 WHERE call_id NOT IN (SELECT id FROM call_records)
@@ -562,7 +633,11 @@ WHERE call_id NOT IN (SELECT id FROM call_records)
 	if err != nil {
 		return 0, err
 	}
-	return res.RowsAffected()
+	n, err := res.RowsAffected()
+	if err == nil {
+		s.reclaimLocked()
+	}
+	return n, err
 }
 
 func (s *sqliteStore) Close() error {

@@ -49,3 +49,8 @@ func OpenDashboardWhenReady(listen, prefix string) {
 		time.Sleep(50 * time.Millisecond)
 	}
 }
+
+// BaseURL 把 listen 地址转成本机可访问的基础地址（无路径），如 http://127.0.0.1:4169。
+func BaseURL(listen string) string {
+	return "http://" + localListenHost(listen)
+}

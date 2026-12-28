@@ -37,6 +37,10 @@ type AboutInfo struct {
 // Prefix 是统计面板在代理上的挂载前缀。
 const Prefix = "/dashboard/"
 
+// PanelQuitHeader 是桌面面板窗口请求关闭后台进程时携带的标记头。
+// 自定义请求头会触发跨域预检，避免网页用简单请求误触退出。
+const PanelQuitHeader = "X-Fireneb-Panel"
+
 // legacyPrefix 是旧面板前缀，访问时 301 到 Prefix。
 const legacyPrefix = "/_ccproxy"
 
@@ -100,12 +104,11 @@ type dashOptions struct {
 	changelog string
 	// notice 是随二进制内嵌的版权与第三方组件声明原文。
 	notice string
+	// quit 由桌面后台进程注入，供面板窗口的「退出」按钮请求整体退出。
+	quit func()
 
-	// cache 缓存调用记录快照与聚合结果。
-	// 面板一次刷新要读全表再聚合（3 万行约 120ms），而 SSE 每条记录都会触发刷新，
-	// 这里按 id 增量追加记录，聚合结果再按查询参数缓存，避免重复全表扫描。
-	cache recordCache
-
+	// aggMu 缓存最近的聚合结果：同一份数据反复刷新时直接命中，不必重扫统计库。
+	// 原始记录与历史汇总都由 stats.QueryStats 流式读取，不在进程里常驻全量记录。
 	aggMu    sync.Mutex
 	aggKey   string
 	aggStats stats.Stats
@@ -149,6 +152,12 @@ func WithKeys(ks *keys.Store) dashOption {
 	return func(o *dashOptions) { o.keys = ks }
 }
 
+// WithQuit 注入桌面版「退出」回调：面板窗口请求后台代理进程整体退出。
+// 未注入（serve / web 模式）时不注册退出口，避免远程误关服务。
+func WithQuit(fn func()) dashOption {
+	return func(o *dashOptions) { o.quit = fn }
+}
+
 // WithReveal 替换「在文件管理器中定位配置文件」的实现。
 // 未注入时用 internal/reveal；测试里注入桩函数，避免真的弹出资源管理器。
 func WithReveal(fn func(path string) error) dashOption {
@@ -181,6 +190,24 @@ func NewHandler(statsPath string, opts ...dashOption) (http.Handler, error) {
 
 	mux.HandleFunc("GET /dashboard/api/health", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	})
+
+	// 桌面面板窗口的「退出」按钮：仅允许本机并携带面板标记头的请求。
+	mux.HandleFunc("POST /dashboard/api/quit", func(w http.ResponseWriter, r *http.Request) {
+		if o.quit == nil {
+			writeJSON(w, http.StatusNotFound, map[string]any{"error": "接口不存在"})
+			return
+		}
+		if !isLoopbackRequest(r) || r.Header.Get(PanelQuitHeader) != "1" {
+			writeJSON(w, http.StatusForbidden, map[string]any{"error": "仅允许本机面板窗口调用"})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+		go func() {
+			// 稍等响应写完再关服务，避免面板收到连接重置。
+			time.Sleep(30 * time.Millisecond)
+			o.quit()
+		}()
 	})
 
 	// 会话：前端据此判断是否需要先输入管理令牌。
@@ -525,13 +552,15 @@ func NewHandler(statsPath string, opts ...dashOption) (http.Handler, error) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 			return
 		}
-		records := stats.FilterRange(o.records(), rng)
-		records = stats.FilterCalls(records, filter)
 		offset := queryInt(r, "offset", 0)
 		if offset < 0 {
 			offset = 0
 		}
-		calls, total := stats.PageCalls(records, offset, queryInt(r, "limit", 100))
+		calls, total, err := stats.PageCallRecords(o.statsPath(), rng, filter, offset, queryInt(r, "limit", 100))
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "读取调用记录失败: " + err.Error()})
+			return
+		}
 		o.annotateCosts(calls)
 		// with_total=1 时返回 {calls, total} 供分页组件使用；否则保持旧版数组响应。
 		if r.URL.Query().Get("with_total") == "1" {
@@ -548,8 +577,12 @@ func NewHandler(statsPath string, opts ...dashOption) (http.Handler, error) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 			return
 		}
-		records := stats.FilterRange(o.records(), rng)
-		writeJSON(w, http.StatusOK, stats.BuildCallFacets(records))
+		facets, err := stats.QueryCallFacets(o.statsPath(), rng)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "读取筛选条件失败: " + err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, facets)
 	})
 
 	// 单条调用的请求 / 响应详情。列表接口不带大字段，点开详情时才按 id 读取。
@@ -582,15 +615,6 @@ func NewHandler(statsPath string, opts ...dashOption) (http.Handler, error) {
 	return o.guardAPI(handler), nil
 }
 
-// records 返回当前统计库的记录快照。进程内有 recorder 时，写入版本不变即零 IO 命中。
-func (o *dashOptions) records() []stats.CallRecord {
-	path := o.statsPath()
-	if o.recorder != nil {
-		return o.cache.Records(path, o.recorder.Version(), true)
-	}
-	return o.cache.Records(path, 0, false)
-}
-
 // statsPath 返回当前生效的统计库路径：配置里写了 stats_file 就以它为准。
 func (o *dashOptions) statsPath() string {
 	if cfg := o.currentConfig(); cfg != nil && strings.TrimSpace(cfg.StatsFile) != "" {
@@ -601,8 +625,9 @@ func (o *dashOptions) statsPath() string {
 
 // buildStats 读取并聚合当前统计。since 参数由调用方校验后再调用。
 //
-// 记录快照由 recordCache 维护：SQLite 下按 id 增量追加，避免每条记录都全表扫描。
-// 聚合结果按「路径 + 查询参数 + 快照版本 + 价格表」再缓存一层，重复刷新几乎零成本。
+// 聚合数据由 stats.QueryStats 从 SQLite 流式读取（原始记录 + 历史汇总），
+// 结果按「路径 + 查询参数 + 写入版本 + 库签名 + 价格表 + 当天日期」缓存，
+// 数据没变时重复刷新不再查库。
 func (o *dashOptions) buildStats(r *http.Request) stats.Stats {
 	cfg := o.currentConfig()
 	path := o.statsPath()
@@ -610,12 +635,15 @@ func (o *dashOptions) buildStats(r *http.Request) stats.Stats {
 	top := queryInt(r, "top", 20)
 	recent := queryInt(r, "recent", 50)
 
-	records := stats.FilterRange(o.records(), rng)
-
+	var ver uint64
+	if o.recorder != nil {
+		ver = o.recorder.Version()
+	}
 	// 自然日范围（今天 / 昨天）的结果会随时间跨天变化，把当天日期并入缓存键，
 	// 避免跨过零点后仍命中昨天的聚合结果。
 	key := path + "|" + r.URL.Query().Get("since") + "|" + strconv.Itoa(top) + "|" + strconv.Itoa(recent) +
-		"|" + strconv.FormatUint(o.cache.Generation(), 10) + "|" + pricingKey(cfg) +
+		"|" + strconv.FormatUint(ver, 10) + "|" + stats.StoreSignature(path) +
+		"|" + pricingKey(cfg) +
 		"|" + time.Now().Local().Format("2006-01-02")
 	o.aggMu.Lock()
 	if o.aggValid && o.aggKey == key {
@@ -625,8 +653,17 @@ func (o *dashOptions) buildStats(r *http.Request) stats.Stats {
 	}
 	o.aggMu.Unlock()
 
-	st := stats.AggregateStats(records, recent, stats.WithCostFunc(pricing.Func(cfg)))
-	if top > 0 {
+	st, err := stats.QueryStats(path, rng, recent, stats.WithCostFunc(pricing.Func(cfg)))
+	if err != nil {
+		// 库暂时读不到时保留上次结果，避免面板闪成空。
+		o.aggMu.Lock()
+		if o.aggValid {
+			st = o.aggStats
+		} else {
+			st = stats.Stats{}
+		}
+		o.aggMu.Unlock()
+	} else if top > 0 {
 		st.ByProvider = stats.LimitBuckets(st.ByProvider, top)
 		st.ByModel = stats.LimitBuckets(st.ByModel, top)
 		st.ByProtocol = stats.LimitBuckets(st.ByProtocol, top)

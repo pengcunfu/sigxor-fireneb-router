@@ -10,8 +10,9 @@ import (
 	"ccproxy/internal/stats"
 )
 
-// TestRecordCacheIncremental 验证增量快照能拿到并发写入期间的全部记录。
-func TestRecordCacheIncremental(t *testing.T) {
+// TestBuildStatsSeesNewRecords 验证按库内容刷新的聚合结果能跟上新写入，
+// 且数据未变化时直接命中缓存。
+func TestBuildStatsSeesNewRecords(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "c.db")
 	rec, err := stats.NewStatsRecorder(path)
 	if err != nil {
@@ -19,24 +20,30 @@ func TestRecordCacheIncremental(t *testing.T) {
 	}
 	defer rec.Close()
 
-	var c recordCache
-	got := c.Records(path, rec.Version(), true)
-	if len(got) != 0 {
-		t.Fatalf("空库快照 = %d 条, want 0", len(got))
+	o := &dashOptions{statsPathFallback: path, recorder: rec}
+	url := "/dashboard/api/stats"
+
+	if st := o.buildStats(httptest.NewRequest("GET", url, nil)); st.Total != 0 {
+		t.Fatalf("空库统计 = %d 条, want 0", st.Total)
 	}
 
 	for i := 0; i < 10; i++ {
-		rec.Record(stats.CallRecord{Timestamp: time.Now(), Provider: "p", Status: 200})
+		rec.Record(stats.CallRecord{Timestamp: time.Now(), Provider: "p", Status: 200, InputTokens: 1})
 	}
-	got = c.Records(path, rec.Version(), true)
-	if len(got) != 10 {
-		t.Fatalf("增量后快照 = %d 条, want 10", len(got))
+	first := o.buildStats(httptest.NewRequest("GET", url, nil))
+	if first.Total != 10 || first.TotalTokens != 10 {
+		t.Fatalf("增量后统计 = %d 条 / %d token, want 10/10", first.Total, first.TotalTokens)
+	}
+	// 版本与库签名都没变时命中缓存，结果一致。
+	again := o.buildStats(httptest.NewRequest("GET", url, nil))
+	if again.Total != first.Total {
+		t.Fatalf("重复读取总数 = %d, want %d", again.Total, first.Total)
 	}
 
-	// 版本未变时不应重复读库（这里只验证结果一致）。
-	got = c.Records(path, rec.Version(), true)
-	if len(got) != 10 {
-		t.Fatalf("重复读取 = %d 条, want 10", len(got))
+	rec.Record(stats.CallRecord{Timestamp: time.Now(), Provider: "p", Status: 500})
+	third := o.buildStats(httptest.NewRequest("GET", url, nil))
+	if third.Total != 11 || third.Failed != 1 {
+		t.Fatalf("再次写入后统计 = %d 条 / 失败 %d, want 11/1", third.Total, third.Failed)
 	}
 }
 

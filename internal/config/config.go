@@ -216,7 +216,7 @@ const Template = `{
   "require_key": true,
   "auto_model": "auto",
   "log_retention_days": 7,
-  "stats_retention_days": 0,
+  "stats_retention_days": 30,
   "payload_retention_days": 7,
   "models": {
     "deepseek-flash": { "provider": "deepseek" },

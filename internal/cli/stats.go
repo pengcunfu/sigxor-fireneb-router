@@ -21,6 +21,7 @@ func cmdStats(cfgPath string, args []string) error {
 		flagSpec{name: "top", hasArg: true},
 		flagSpec{name: "json"},
 		flagSpec{name: "clear"},
+		flagSpec{name: "compact"},
 		flagSpec{name: "file", hasArg: true},
 	)
 	if err != nil {
@@ -35,6 +36,13 @@ func cmdStats(cfgPath string, args []string) error {
 	if flags["clear"] == "true" {
 		return clearStatsStore(statsPath)
 	}
+	if flags["compact"] == "true" {
+		if err := stats.CompactStore(statsPath); err != nil {
+			return err
+		}
+		fmt.Printf("已压缩统计库: %s\n", stats.StatsStorePath(statsPath))
+		return nil
+	}
 
 	rng, err := stats.ParseRange(flags["since"])
 	if err != nil {
@@ -48,14 +56,12 @@ func cmdStats(cfgPath string, args []string) error {
 		}
 	}
 
-	records, err := stats.ReadCallRecordsSince(statsPath, rng.Since)
+	// 价格表来自配置文件；配置读不到时只是不显示费用，不影响统计。
+	cfg, _ := config.LoadConfig(cfgPath)
+	st, err := stats.QueryStats(statsPath, rng, 50, stats.WithCostFunc(pricing.Func(cfg)))
 	if err != nil {
 		return fmt.Errorf("读取调用记录失败: %w", err)
 	}
-	records = stats.FilterRange(records, rng)
-	// 价格表来自配置文件；配置读不到时只是不显示费用，不影响统计。
-	cfg, _ := config.LoadConfig(cfgPath)
-	st := stats.AggregateStats(records, 50, stats.WithCostFunc(pricing.Func(cfg)))
 	if top > 0 {
 		st.ByProvider = stats.LimitBuckets(st.ByProvider, top)
 		st.ByModel = stats.LimitBuckets(st.ByModel, top)

@@ -175,7 +175,7 @@ fireneb-router/
 | `listen` | 监听地址，默认 `127.0.0.1:4169`。改端口只改这里 |
 | `log_file` | 日志文件；相对路径按配置文件所在目录解析 |
 | `log_retention_days` | 运行日志文件的保留天数（含当天），默认 `7`；`-1` 表示永久保留 |
-| `stats_retention_days` | 调用记录（SQLite）的保留天数，默认 `0`（永久保留）；正整数表示只保留最近 N 天 |
+| `stats_retention_days` | 调用记录明细（SQLite）的保留天数，默认 `0`（永久保留）、新生成配置为 `30`；正整数表示只保留最近 N 天明细。超过保留期的明细会先按小时汇总进历史统计表再删除，统计面板与 CLI 的历史统计不会丢失 |
 | `payload_retention_days` | 调用详情（请求 / 响应内容）保留天数，默认 `7`；`-1` 表示永久保留 |
 | `stats_file` | 调用记录文件（SQLite），默认 `fireneb-router-stats.db`；相对路径按配置文件同目录的 `data\` 目录解析 |
 | `default_provider` | 未命中任何时段时使用的 provider |
@@ -377,7 +377,7 @@ dist\FirenebRouter.exe web       :: 独立统计面板
 dist\FirenebRouter.exe version   :: 版本号
 ```
 
-Windows 下双击会启动 Wails 桌面窗口（统计/设置面板）并挂托盘（无控制台黑框）；关闭窗口只是隐藏到托盘，不会停代理。再次双击若已在运行则唤起已有窗口（单实例）。`start` / 开机自启默认隐藏窗口，托盘可随时打开。浏览器仍可访问 `http://127.0.0.1:4169/dashboard/`。图标源自 `frontend/public/favicon.svg`，改完后重新生成并构建：
+Windows 下双击会启动后台代理与托盘（不加载 WebView、无控制台黑框），并按需打开 Wails 桌面面板窗口；关闭面板窗口会退出该窗口进程（WebView 随之停止），后台代理与托盘继续运行，托盘左键或再次双击 exe 均可重新打开面板（单实例）。`start` / 开机自启只启动后台代理与托盘，不创建 WebView。面板中的「退出」会同时停止后台代理与托盘。浏览器仍可访问 `http://127.0.0.1:4169/dashboard/`。图标源自 `frontend/public/favicon.svg`，改完后重新生成并构建：
 
 ```bat
 go run scripts/gen_tray_icon.go
@@ -386,7 +386,7 @@ make build
 
 - **左键单击托盘**：打开桌面面板窗口
 - **右键菜单**：打开面板、开关开机自启、退出
-- **关闭窗口**：隐藏到托盘（代理继续跑）
+- **关闭窗口**：退出面板窗口（WebView 停止运行），后台代理与托盘继续跑
 - **设置 → 基础 → 开机自启**：桌面面板与浏览器里的设置页都能直接开关
 
 开机自启写入当前用户的注册表 `HKCU\...\Run`（登录后后台启动），不需要管理员；托盘菜单和设置页里都可以随时开关。若以前用过旧的 SYSTEM 计划任务，执行一次 `install` 会迁移并尽量删掉旧任务。
@@ -493,9 +493,11 @@ token 用量来自上游响应里的 `usage` 字段：流式响应按 SSE 的 `d
 
 配置也可以在面板「计费规则」页维护，模型在「上游厂商」页的模型映射里选择计费规则。
 
-调用记录与 Token 统计全部来自 SQLite 数据库，不解析运行日志。数据库默认永久保留；`stats_retention_days` 设为正整数时才会按天清理。运行日志文件单独由 `log_retention_days` 控制，默认保留 7 天。
+调用记录与 Token 统计全部来自 SQLite 数据库，不解析运行日志。数据库默认永久保留；`stats_retention_days` 设为正整数（模板默认 30）时按天清理明细：清理前先把明细按小时与厂商 / 模型 / 协议 / 状态 / 时段汇总进 `stats_rollups` 表（含耗时分布），再删除原始记录，面板与 CLI 的历史统计保持完整。统计查询按需流式读取原始记录与历史汇总，不会把整张记录表常驻内存。运行日志文件单独由 `log_retention_days` 控制，默认保留 7 天。
 
-请求与响应内容会压缩后完整写入 `call_payloads` 表，在「最近调用」里点任意一条即可查看详情。正常请求与响应不截断；仅超过 64 MB 的异常报文会截断并标记。详情默认保留 7 天，由 `payload_retention_days` 控制，调用记录与 Token 统计不受影响。
+大量删除后数据库文件不会立刻变小，可先停止服务再执行 `FirenebRouter stats --compact` 重建库文件回收磁盘空间（新库默认开启增量回收）。
+
+请求与响应内容会压缩后完整写入 `call_payloads` 表，在「最近调用」里点任意一条即可查看详情。正常请求与响应不截断；仅超过 64 MB 的异常报文会截断并标记。详情默认保留 7 天，由 `payload_retention_days` 控制，清理详情与明细不影响历史统计与 Token 用量。
 
 > Claude Code 启动时会发 `HEAD /api/hello` 做连接预热。代理在本地直接返回 200，不转发上游、不计入调用统计，避免出现指向上游 `/api/hello` 的 404 记录。
 
@@ -556,7 +558,8 @@ FirenebRouter stats                    :: 文本报告
 FirenebRouter stats --since 24h        ;; 只看近 24 小时
 FirenebRouter stats --json             ;; 输出 JSON，方便脚本处理
 FirenebRouter stats --top 5            ;; 每个维度只显示前 5 项
-FirenebRouter stats --clear            ;; 清空调用记录
+FirenebRouter stats --clear            ;; 清空调用记录与历史汇总
+FirenebRouter stats --compact          ;; 停服后重建库文件，回收已删除数据占用的磁盘
 ```
 
 `--since` 支持 `2006-01-02`（从该日起）、`24h` / `7d`（滚动窗口）以及 `today` / `yesterday`（自然日）。终端与面板用的是同一套聚合逻辑，数字一致。配置了 `pricing` 时，报告末尾与各维度会附带费用。
