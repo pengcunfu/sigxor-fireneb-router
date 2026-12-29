@@ -21,9 +21,11 @@ import (
 )
 
 const (
-	createNewProcessGroup = 0x00000200
-	createNoWindow        = 0x08000000
-	stillActive           = 259 // STILL_ACTIVE
+	createNewProcessGroup  = 0x00000200
+	createNoWindow         = 0x08000000
+	detachedProcess        = 0x00000008
+	createBreakawayFromJob = 0x01000000
+	stillActive            = 259 // STILL_ACTIVE
 )
 
 // hideConsoleAttr 避免 GUI 进程拉起 taskkill/schtasks 等控制台子进程时闪黑窗。
@@ -32,6 +34,43 @@ func hideConsoleAttr() *syscall.SysProcAttr {
 		HideWindow:    true,
 		CreationFlags: createNoWindow,
 	}
+}
+
+// backgroundCreationFlags 返回后台代理子进程的创建标志：
+//   - DETACHED_PROCESS 不继承父进程控制台，关闭命令行窗口时不会收到控制台关闭事件；
+//   - CREATE_NEW_PROCESS_GROUP 避免 Ctrl+C 等控制台信号传播到后台代理；
+//   - CREATE_BREAKAWAY_FROM_JOB 尝试脱离终端所在的作业对象，否则从
+//     Windows Terminal / ConPTY 执行 make upgrade 后关闭窗口，系统会随作业级联结束后台进程。
+//
+// 某些父作业不允许 breakaway（CreateProcess 返回拒绝访问），调用方会退回 withBreakaway=false 重试。
+func backgroundCreationFlags(withBreakaway bool) uint32 {
+	flags := uint32(createNewProcessGroup | detachedProcess)
+	if withBreakaway {
+		flags |= createBreakawayFromJob
+	}
+	return flags
+}
+
+// startBackground 启动后台代理子进程，并彻底脱离当前命令行窗口。
+func startBackground(exe, cfgPath string, stderrFile *os.File) (*exec.Cmd, error) {
+	// 第一次带 CREATE_BREAKAWAY_FROM_JOB；若父作业不允许 breakaway 则退回仅脱离控制台。
+	for _, withBreakaway := range []bool{true, false} {
+		cmd := exec.Command(exe, "run", "-c", cfgPath)
+		cmd.Dir = filepath.Dir(exe)
+		cmd.Stdout = stderrFile
+		cmd.Stderr = stderrFile
+		cmd.Env = append(os.Environ(), logx.DaemonEnvKey+"=1")
+		cmd.SysProcAttr = &syscall.SysProcAttr{
+			HideWindow:    true,
+			CreationFlags: backgroundCreationFlags(withBreakaway),
+		}
+		if err := cmd.Start(); err == nil {
+			return cmd, nil
+		} else if !withBreakaway {
+			return nil, err
+		}
+	}
+	return nil, errors.New("启动后台进程失败")
 }
 
 // ProcessAlive 用 OpenProcess 判断进程是否存活。
@@ -107,16 +146,8 @@ func Start(cfgPath string) error {
 	}
 	defer f.Close()
 
-	cmd := exec.Command(exe, "run", "-c", cfgPath)
-	cmd.Dir = filepath.Dir(exe)
-	cmd.Stdout = f
-	cmd.Stderr = f
-	cmd.Env = append(os.Environ(), logx.DaemonEnvKey+"=1")
-	cmd.SysProcAttr = &syscall.SysProcAttr{
-		HideWindow:    true,
-		CreationFlags: createNewProcessGroup | createNoWindow,
-	}
-	if err := cmd.Start(); err != nil {
+	cmd, err := startBackground(exe, cfgPath, f)
+	if err != nil {
 		return fmt.Errorf("启动后台进程失败: %w", err)
 	}
 	pid := cmd.Process.Pid
