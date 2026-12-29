@@ -3,9 +3,9 @@
 #
 # Usage:
 #   powershell -NoProfile -ExecutionPolicy Bypass -File scripts\upgrade-all.ps1 `
-#       -From dist\FirenebRouter.exe `
-#       -To D:\App\Tools\FirenebRouter\FirenebRouter.exe `
-#       -Config D:\App\Tools\FirenebRouter\config.json `
+#       -From dist\SigXorRouter.exe `
+#       -To D:\App\Tools\SigXorRouter\SigXorRouter.exe `
+#       -Config D:\App\Tools\SigXorRouter\config.json `
 #       [-Bump | -Version v0.9.0] [-Commit ...] [-ReleaseDate ...] [-DryRun]
 param(
   [string]$From = '',
@@ -25,7 +25,7 @@ if ($env:OS -ne 'Windows_NT') { Fail "make upgrade is Windows-only" }
 $root = Get-RepoRoot
 Set-Location -LiteralPath $root
 
-if (-not $From) { $From = Join-Path $root 'dist/FirenebRouter.exe' }
+if (-not $From) { $From = Join-Path $root 'dist/SigXorRouter.exe' }
 if (-not $To) { Fail "-To is required" }
 if (-not $Config) { Fail "-Config is required" }
 if (-not $Bump -and -not $Version) { $Bump = $true }

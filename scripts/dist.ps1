@@ -43,7 +43,7 @@ foreach ($p in $platforms) {
   $goarch = $parts[1]
   $ext = ''
   if ($goos -eq 'windows') { $ext = '.exe' }
-  $outName = "FirenebRouter-$goos-$goarch$ext"
+  $outName = "SigXorRouter-$goos-$goarch$ext"
   $ldflags = "-s -w -X main.version=$ver -X main.commit=$commit -X main.releaseDate=$release"
   if ($goos -eq 'windows') { $ldflags = "$ldflags -H windowsgui" }
   Write-Host "[build] dist/$outName"

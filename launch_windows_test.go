@@ -13,8 +13,8 @@ import (
 // STARTF_USESHOWWINDOW/SW_HIDE：否则 Wails 首次 ShowWindow 会被系统忽略，
 // 窗口不会在托盘首次点击时显示出来。
 func TestNewPanelCommandDoesNotHideFirstWindow(t *testing.T) {
-	exe := filepath.Join("D:", "App", "Tools", "FirenebRouter", "FirenebRouter.exe")
-	cfg := filepath.Join("D:", "App", "Tools", "FirenebRouter", "config.json")
+	exe := filepath.Join("D:", "App", "Tools", "SigXorRouter", "SigXorRouter.exe")
+	cfg := filepath.Join("D:", "App", "Tools", "SigXorRouter", "config.json")
 	cmd := newPanelCommand(exe, cfg, "http://127.0.0.1:4169")
 
 	if cmd.SysProcAttr == nil {

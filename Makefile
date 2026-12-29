@@ -1,4 +1,4 @@
-# Fireneb Router common commands. Run bare `make` for help.
+# SigXorRouter common commands. Run bare `make` for help.
 # Keep this file ASCII-only: GNU Make 4.4.1 on Windows misreads UTF-8 comments.
 # All recipes delegate to PowerShell scripts under scripts/ (no sh.exe needed).
 .DEFAULT_GOAL := help
@@ -9,15 +9,15 @@ endif
 
 PS := powershell -NoProfile -ExecutionPolicy Bypass -File
 
-BINARY    := FirenebRouter
+BINARY    := SigXorRouter
 DIST_DIR  := dist
 PLATFORMS := windows/amd64 linux/amd64 darwin/amd64 darwin/arm64
 
 # Production install replaced by `make upgrade` (Windows only).
 # Override on the command line, e.g.
-#   make upgrade UPGRADE_EXE=D:/Other/FirenebRouter.exe
-UPGRADE_EXE    ?= D:/App/Tools/FirenebRouter/FirenebRouter.exe
-UPGRADE_CONFIG ?= D:/App/Tools/FirenebRouter/config.json
+#   make upgrade UPGRADE_EXE=D:/Other/SigXorRouter.exe
+UPGRADE_EXE    ?= D:/App/Tools/SigXorRouter/SigXorRouter.exe
+UPGRADE_CONFIG ?= D:/App/Tools/SigXorRouter/config.json
 UPGRADE_FROM   ?= $(DIST_DIR)/$(BINARY).exe
 
 # Dev mode (wails dev) uses its own port so it can run beside the installed
@@ -56,7 +56,7 @@ endif
 .PHONY: help run build dist web clean sync-frontend upgrade
 
 help:
-	@echo Fireneb Router - available commands
+	@echo SigXorRouter - available commands
 	@echo.
 	@echo   make run             wails dev (dev build: config.json, listen $(DEV_LISTEN), multi-instance ok)
 	@echo   make build           build $(DIST_DIR)/$(BINARY).exe (Wails desktop) with config, CONFIGURATION.md and NOTICE

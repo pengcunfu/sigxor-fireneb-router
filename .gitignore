@@ -2,6 +2,10 @@
 # go build / wails build 产物
 /ccproxy.exe
 /ccproxy
+/SigXorRouter.exe
+/SigXorRouter
+/sigxor-router.exe
+/sigxor-router
 /FirenebRouter.exe
 /FirenebRouter
 /fireneb-router.exe
@@ -31,6 +35,7 @@
 *.tmp
 *~
 # 访问凭证（含明文 Token）
+sigxor-router-*-keys.json
 fireneb-router-*-keys.json
 
 # ===== 运行产物 =====
@@ -43,7 +48,7 @@ logs/
 *.pid
 # 调用记录：ccproxy-calls.jsonl 及其轮转备份
 *.jsonl
-# 调用统计 SQLite 库（运行时生成）：fireneb-router-stats.db 及 WAL/SHM 伴生文件
+# 调用统计 SQLite 库（运行时生成）：sigxor-router-stats.db 及 WAL/SHM 伴生文件
 *.db
 *.db-shm
 *.db-wal

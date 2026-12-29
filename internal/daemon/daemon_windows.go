@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -240,9 +241,10 @@ func Status(cfgPath string) error {
 	}
 
 	if AutostartEnabled() {
+		legacyRun := slices.ContainsFunc(legacyAutostartRunNames(), autostartRegistryHas)
 		if autostartRegistryHas(brand.AutostartKey) {
 			fmt.Printf("开机自启: 已开启（当前用户登录启动）\n")
-		} else if autostartRegistryHas(brand.LegacyAutostartRun) {
+		} else if legacyRun {
 			fmt.Printf("开机自启: 已开启（旧注册表项，建议重新 install 迁移到 %s）\n", brand.Name)
 		} else {
 			fmt.Printf("开机自启: 已开启（旧版计划任务 %s，建议重新 install 迁移）\n", brand.LegacyAutostartTask)

@@ -349,7 +349,7 @@ func TestAgentSetupAPI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(data), `model_provider = "fireneb-router"`) {
+	if !strings.Contains(string(data), `model_provider = "sigxor-router"`) {
 		t.Fatalf("接入后配置 = %s", data)
 	}
 

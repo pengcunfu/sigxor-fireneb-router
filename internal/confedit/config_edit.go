@@ -738,7 +738,7 @@ func BackupFile(path string) (string, error) {
 // WriteFileAtomic 先写临时文件再改名，避免写到一半损坏原文件。
 func WriteFileAtomic(path string, data []byte) error {
 	dir := filepath.Dir(path)
-	tmp, err := os.CreateTemp(dir, ".fireneb-router-tmp-*")
+	tmp, err := os.CreateTemp(dir, ".sigxor-router-tmp-*")
 	if err != nil {
 		return err
 	}

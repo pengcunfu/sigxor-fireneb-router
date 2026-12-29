@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -42,11 +43,16 @@ func autostartCommand(cfgPath string) (string, error) {
 // 开发构建（wails dev）不支持：避免把 build/bin 下的临时产物写进启动项、覆盖正式版的设置。
 func AutostartSupported() bool { return !devmode.Enabled }
 
+// legacyAutostartRunNames 返回历史版本用过的注册表 Run 值名。
+func legacyAutostartRunNames() []string {
+	return []string{brand.LegacyAutostartRun, brand.OlderAutostartRun}
+}
+
 // AutostartEnabled 判断当前用户是否已开启开机自启（新/旧注册表项或旧版计划任务）。
 func AutostartEnabled() bool {
 	return autostartRegistryHas(brand.AutostartKey) ||
-		autostartRegistryHas(brand.LegacyAutostartRun) ||
-		autostartTaskInstalled()
+		autostartTaskInstalled() ||
+		slices.ContainsFunc(legacyAutostartRunNames(), autostartRegistryHas)
 }
 
 func autostartRegistryHas(name string) bool {
@@ -60,7 +66,8 @@ func autostartRegistryHas(name string) bool {
 }
 
 func autostartRegistryEnabled() bool {
-	return autostartRegistryHas(brand.AutostartKey) || autostartRegistryHas(brand.LegacyAutostartRun)
+	return autostartRegistryHas(brand.AutostartKey) ||
+		slices.ContainsFunc(legacyAutostartRunNames(), autostartRegistryHas)
 }
 
 func autostartTaskInstalled() bool {
@@ -87,7 +94,9 @@ func Install(cfgPath string) error {
 		return fmt.Errorf("写入开机启动项失败: %w", err)
 	}
 	// 清掉旧名，避免登录时起两份。
-	_ = k.DeleteValue(brand.LegacyAutostartRun)
+	for _, name := range legacyAutostartRunNames() {
+		_ = k.DeleteValue(name)
+	}
 
 	if autostartTaskInstalled() {
 		if out, err := schtasks("/Delete", "/TN", brand.LegacyAutostartTask, "/F").CombinedOutput(); err != nil {
@@ -112,7 +121,8 @@ func Uninstall(_ string) error {
 
 	k, err := registry.OpenKey(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\Run`, registry.SET_VALUE)
 	if err == nil {
-		for _, name := range []string{brand.AutostartKey, brand.LegacyAutostartRun} {
+		names := append([]string{brand.AutostartKey}, legacyAutostartRunNames()...)
+		for _, name := range names {
 			if delErr := k.DeleteValue(name); delErr == nil {
 				removed = true
 			} else if delErr != registry.ErrNotExist {

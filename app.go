@@ -46,10 +46,10 @@ func NewApp(baseURL string) *App {
 	return &App{baseURL: strings.TrimRight(strings.TrimSpace(baseURL), "/")}
 }
 
-const eventShowPanel = "fireneb:show-panel"
+const eventShowPanel = "sigxor:show-panel"
 
 // eventStatsUpdated 在统计库有新记录时抛给前端，前端收到后重新拉取数据。
-const eventStatsUpdated = "fireneb:stats-updated"
+const eventStatsUpdated = "sigxor:stats-updated"
 
 // startup 在 Wails 启动时连接后台进程的事件流。
 func (a *App) startup(ctx context.Context) {

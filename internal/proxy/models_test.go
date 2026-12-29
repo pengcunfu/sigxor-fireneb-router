@@ -61,8 +61,8 @@ func TestModelListOpenAI(t *testing.T) {
 					t.Errorf("data[%d].object = %q, want model", i, got.Data[i].Object)
 				}
 			}
-			if got.Data[0].OwnedBy != "fireneb-router" {
-				t.Errorf("auto 的 owned_by = %q, want fireneb-router", got.Data[0].OwnedBy)
+			if got.Data[0].OwnedBy != "sigxor-router" {
+				t.Errorf("auto 的 owned_by = %q, want sigxor-router", got.Data[0].OwnedBy)
 			}
 			if got.Data[1].OwnedBy != "p" {
 				t.Errorf("deepseek-flash 的 owned_by = %q, want p", got.Data[1].OwnedBy)

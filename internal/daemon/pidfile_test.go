@@ -9,7 +9,7 @@ import (
 func TestPIDFilePathInDataDir(t *testing.T) {
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.json")
-	want := filepath.Join(dir, "data", "fireneb-router-config.pid")
+	want := filepath.Join(dir, "data", "sigxor-router-config.pid")
 	if got := PIDFilePath(cfgPath); got != want {
 		t.Errorf("PIDFilePath = %q, want %q", got, want)
 	}
@@ -35,9 +35,21 @@ func TestResolvePIDFileFallsBackToLegacyConfigDir(t *testing.T) {
 	}
 }
 
+func TestResolvePIDFilePrefersLegacyDataDir(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.json")
+	legacyData := filepath.Join(dir, "data", "fireneb-router-config.pid")
+	if err := WritePIDFile(legacyData, 123); err != nil {
+		t.Fatal(err)
+	}
+	if got := ResolvePIDFile(cfgPath); got != legacyData {
+		t.Errorf("ResolvePIDFile = %q, want %q", got, legacyData)
+	}
+}
+
 func TestWritePIDFileCreatesDataDir(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, "data", "fireneb-router-config.pid")
+	path := filepath.Join(dir, "data", "sigxor-router-config.pid")
 	if err := WritePIDFile(path, 789); err != nil {
 		t.Fatal(err)
 	}

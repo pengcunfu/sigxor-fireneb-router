@@ -110,7 +110,7 @@ func TestClaudeSetupApplyAndRestore(t *testing.T) {
 	env, _ := root["env"].(map[string]any)
 	checks := map[string]string{
 		"ANTHROPIC_BASE_URL":             "http://127.0.0.1:4169",
-		"ANTHROPIC_AUTH_TOKEN":           "fireneb-router-local",
+		"ANTHROPIC_AUTH_TOKEN":           "sigxor-router-local",
 		"ANTHROPIC_MODEL":                "auto",
 		"ANTHROPIC_DEFAULT_HAIKU_MODEL":  "auto",
 		"ANTHROPIC_DEFAULT_SONNET_MODEL": "auto",
@@ -259,11 +259,11 @@ sandbox = "unelevated"
 	text := string(data)
 	for _, want := range []string{
 		`model = "auto"`,
-		`model_provider = "fireneb-router"`,
+		`model_provider = "sigxor-router"`,
 		`base_url = "http://127.0.0.1:4169/v1"`,
 		`wire_api = "responses"`,
-		`name = "Fireneb Router"`,
-		`experimental_bearer_token = "fireneb-router-local"`,
+		`name = "SigXorRouter 燧岚路由"`,
+		`experimental_bearer_token = "sigxor-router-local"`,
 		`# 保留这段注释`,
 		`[model_providers.other]`,
 	} {
@@ -297,7 +297,7 @@ sandbox = "unelevated"
 	if cat.Models[0].DisplayName != "auto" {
 		t.Fatalf("display_name = %q，期望 auto", cat.Models[0].DisplayName)
 	}
-	if cat.Models[0].Description != "Fireneb Router · auto" {
+	if cat.Models[0].Description != "SigXorRouter 燧岚路由 · auto" {
 		t.Fatalf("description = %q，不能借用上游模型名", cat.Models[0].Description)
 	}
 	if cat.Models[0].ContextWindow != 1048576 {
@@ -426,7 +426,7 @@ func TestSetupStatusUnknownTarget(t *testing.T) {
 
 func TestSetupWritesProvidedToken(t *testing.T) {
 	home := t.TempDir()
-	token := "fbr_test_token_123"
+	token := "sxr_test_token_123"
 	opts := setupOptions(home)
 	opts.Token = token
 
@@ -473,7 +473,7 @@ func TestOpenCodeSetupApplyAndRestore(t *testing.T) {
 `
 	writeTestFile(t, path, original)
 	opts := setupOptions(home)
-	opts.Token = "fbr_test_token"
+	opts.Token = "sxr_test_token"
 	opts.ContextLength = 128000
 
 	st, err := GetSetupStatus(OpenCodeTarget, opts)
@@ -507,16 +507,16 @@ func TestOpenCodeSetupApplyAndRestore(t *testing.T) {
 	if err := json.Unmarshal(data, &root); err != nil {
 		t.Fatal(err)
 	}
-	if root["model"] != "fireneb-router/auto" || root["theme"] != "dark" {
+	if root["model"] != "sigxor-router/auto" || root["theme"] != "dark" {
 		t.Fatalf("顶层字段 = %+v", root)
 	}
 	providers, _ := root["provider"].(map[string]any)
 	if _, ok := providers["other"]; !ok {
 		t.Fatal("接入不应删除其他 provider")
 	}
-	ours, _ := providers["fireneb-router"].(map[string]any)
+	ours, _ := providers["sigxor-router"].(map[string]any)
 	options, _ := ours["options"].(map[string]any)
-	if options["baseURL"] != "http://127.0.0.1:4169/v1" || options["apiKey"] != "fbr_test_token" {
+	if options["baseURL"] != "http://127.0.0.1:4169/v1" || options["apiKey"] != "sxr_test_token" {
 		t.Fatalf("provider options = %+v", options)
 	}
 	models, _ := ours["models"].(map[string]any)
@@ -566,7 +566,7 @@ func TestPiSetupApplyAndRestore(t *testing.T) {
 	writeTestFile(t, modelsPath, originalModels)
 	writeTestFile(t, settingsPath, originalSettings)
 	opts := setupOptions(home)
-	opts.Token = "fbr_test_token"
+	opts.Token = "sxr_test_token"
 	opts.ContextLength = 200000
 
 	st, err := GetSetupStatus(PiTarget, opts)
@@ -604,8 +604,8 @@ func TestPiSetupApplyAndRestore(t *testing.T) {
 	if _, ok := providers["other"]; !ok {
 		t.Fatal("接入不应删除其他 provider")
 	}
-	ours, _ := providers["fireneb-router"].(map[string]any)
-	if ours["baseUrl"] != "http://127.0.0.1:4169/v1" || ours["api"] != "openai-completions" || ours["apiKey"] != "fbr_test_token" {
+	ours, _ := providers["sigxor-router"].(map[string]any)
+	if ours["baseUrl"] != "http://127.0.0.1:4169/v1" || ours["api"] != "openai-completions" || ours["apiKey"] != "sxr_test_token" {
 		t.Fatalf("pi provider = %+v", ours)
 	}
 	models, _ := ours["models"].([]any)
@@ -625,7 +625,7 @@ func TestPiSetupApplyAndRestore(t *testing.T) {
 	if err := json.Unmarshal(data, &settingsRoot); err != nil {
 		t.Fatal(err)
 	}
-	if settingsRoot["defaultProvider"] != "fireneb-router" || settingsRoot["defaultModel"] != "auto" || settingsRoot["theme"] != "dark" {
+	if settingsRoot["defaultProvider"] != "sigxor-router" || settingsRoot["defaultModel"] != "auto" || settingsRoot["theme"] != "dark" {
 		t.Fatalf("settings = %+v", settingsRoot)
 	}
 
@@ -657,7 +657,7 @@ func TestDSHSetupApplyAndRestore(t *testing.T) {
 	writeTestFile(t, patchPath, originalPatch)
 	writeTestFile(t, credPath, originalCred)
 	opts := setupOptions(home)
-	opts.Token = "fbr_test_token"
+	opts.Token = "sxr_test_token"
 
 	st, err := GetSetupStatus(DSHTarget, opts)
 	if err != nil {
@@ -690,13 +690,13 @@ func TestDSHSetupApplyAndRestore(t *testing.T) {
 	for _, want := range []string{
 		"other:",
 		"apiKeyEnv: OTHER_KEY",
-		"fireneb-router:",
-		"apiKeyEnv: FIRENEB_ROUTER_API_KEY",
+		"sigxor-router:",
+		"apiKeyEnv: SIGXOR_ROUTER_API_KEY",
 		"baseURL: http://127.0.0.1:4169/v1",
 		"api: openai-completions",
 		"maxTokensField: max_tokens",
 		"id: agent-default-model",
-		"provider: fireneb-router",
+		"provider: sigxor-router",
 		"model: auto",
 	} {
 		if !strings.Contains(patchText, want) {
@@ -708,7 +708,7 @@ func TestDSHSetupApplyAndRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 	credText := string(credData)
-	if !strings.Contains(credText, "OTHER_KEY: sk-other") || !strings.Contains(credText, "FIRENEB_ROUTER_API_KEY: fbr_test_token") {
+	if !strings.Contains(credText, "OTHER_KEY: sk-other") || !strings.Contains(credText, "SIGXOR_ROUTER_API_KEY: sxr_test_token") {
 		t.Fatalf("凭据文件内容 = %q", credText)
 	}
 
