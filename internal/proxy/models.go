@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"ccproxy/internal/config"
+	"github.com/fireneb/fireneb-router/internal/config"
 )
 
 // modelListCreated 是模型列表里 created 字段使用的固定时间戳（2025-01-01T00:00:00Z）。

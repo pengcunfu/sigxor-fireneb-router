@@ -1,4 +1,4 @@
-module ccproxy
+module github.com/fireneb/fireneb-router
 
 go 1.26.0
 

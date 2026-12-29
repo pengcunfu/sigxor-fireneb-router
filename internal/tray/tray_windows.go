@@ -10,8 +10,8 @@ import (
 	"syscall"
 	"time"
 
-	"ccproxy/internal/brand"
-	"ccproxy/internal/daemon"
+	"github.com/fireneb/fireneb-router/internal/brand"
+	"github.com/fireneb/fireneb-router/internal/daemon"
 
 	"github.com/energye/systray"
 )

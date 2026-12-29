@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"ccproxy/internal/stats"
+	"github.com/fireneb/fireneb-router/internal/stats"
 )
 
 func TestDashboardServesPageAndAPI(t *testing.T) {
@@ -76,25 +76,6 @@ func TestDashboardServesPageAndAPI(t *testing.T) {
 		}
 		if loc := res.Header.Get("Location"); loc != Prefix {
 			t.Errorf("Location = %q, want %q", loc, Prefix)
-		}
-	})
-
-	t.Run("旧前缀跳转", func(t *testing.T) {
-		client := &http.Client{
-			CheckRedirect: func(req *http.Request, via []*http.Request) error {
-				return http.ErrUseLastResponse
-			},
-		}
-		res, err := client.Get(srv.URL + "/_ccproxy/api/health")
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer res.Body.Close()
-		if res.StatusCode != http.StatusMovedPermanently {
-			t.Fatalf("状态码 = %d, want 301", res.StatusCode)
-		}
-		if loc := res.Header.Get("Location"); loc != "/dashboard/api/health" {
-			t.Errorf("Location = %q, want /dashboard/api/health", loc)
 		}
 	})
 

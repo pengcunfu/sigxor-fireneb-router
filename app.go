@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"net/http/httputil"
@@ -14,13 +13,14 @@ import (
 	"sync"
 	"time"
 
-	"ccproxy/internal/appinfo"
-	"ccproxy/internal/brand"
-	"ccproxy/internal/config"
-	"ccproxy/internal/devmode"
-	"ccproxy/internal/tray"
-	"ccproxy/internal/web"
-	"ccproxy/internal/winfocus"
+	"github.com/fireneb/fireneb-router/internal/appinfo"
+	"github.com/fireneb/fireneb-router/internal/brand"
+	"github.com/fireneb/fireneb-router/internal/config"
+	"github.com/fireneb/fireneb-router/internal/desktop"
+	"github.com/fireneb/fireneb-router/internal/devmode"
+	"github.com/fireneb/fireneb-router/internal/tray"
+	"github.com/fireneb/fireneb-router/internal/web"
+	"github.com/fireneb/fireneb-router/internal/winfocus"
 
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
@@ -289,7 +289,7 @@ func (a *App) assetMiddleware(next http.Handler) http.Handler {
 
 // runPanel 以 Wails 面板窗口进程运行（由后台进程按需拉起）。
 func runPanel(cfgPath string) error {
-	baseURL := strings.TrimSpace(os.Getenv(panelURLEnv))
+	baseURL := strings.TrimSpace(os.Getenv(desktop.PanelURLEnv))
 	if baseURL == "" {
 		if cfg, err := config.LoadConfig(cfgPath); err == nil {
 			baseURL = tray.BaseURL(cfg.Listen)
@@ -333,20 +333,4 @@ func runPanel(cfgPath string) error {
 			DisablePinchZoom:     true,
 		},
 	})
-}
-
-// retentionLabel 把保留天数转成日志里的可读文案。
-func retentionLabel(days int) string {
-	if days <= 0 {
-		return "永久"
-	}
-	return fmt.Sprintf("%d 天", days)
-}
-
-// statsRetentionLabel 把调用记录保留天数转成日志文案（0 表示永久）。
-func statsRetentionLabel(days int) string {
-	if days <= 0 {
-		return "永久"
-	}
-	return fmt.Sprintf("%d 天", days)
 }

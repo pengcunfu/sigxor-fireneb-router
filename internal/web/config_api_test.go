@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"ccproxy/internal/config"
+	"github.com/fireneb/fireneb-router/internal/config"
 )
 
 func TestDashboardConfigAPI(t *testing.T) {
@@ -19,8 +19,8 @@ func TestDashboardConfigAPI(t *testing.T) {
 	cfgPath := filepath.Join(dir, "config.json")
 	raw := `{
   "listen": "127.0.0.1:4169",
-  "log_file": "ccproxy.log",
-  "stats_file": "ccproxy-calls.jsonl",
+  "log_file": "fireneb-router.log",
+  "stats_file": "fireneb-router-calls.jsonl",
   "default_provider": "deepseek",
   "auto_model": "auto",
   "models": {
@@ -85,7 +85,7 @@ func TestDashboardConfigAPI(t *testing.T) {
 			t.Errorf("default_provider = %v", got["default_provider"])
 		}
 		// 相对路径原样返回，不能变成绝对路径。
-		if got["log_file"] != "ccproxy.log" {
+		if got["log_file"] != "fireneb-router.log" {
 			t.Errorf("log_file = %v, want 相对路径", got["log_file"])
 		}
 	})

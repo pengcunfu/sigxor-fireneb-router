@@ -1,8 +1,8 @@
 package appinfo
 
 import (
-	"ccproxy/internal/brand"
-	"ccproxy/internal/web"
+	"github.com/fireneb/fireneb-router/internal/brand"
+	"github.com/fireneb/fireneb-router/internal/web"
 )
 
 // About 返回面板「关于」需要的产品与构建信息。

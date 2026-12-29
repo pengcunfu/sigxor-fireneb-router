@@ -13,15 +13,15 @@ import (
 	"syscall"
 	"time"
 
-	"ccproxy/internal/brand"
-	"ccproxy/internal/config"
-	"ccproxy/internal/daemon"
-	"ccproxy/internal/devmode"
-	"ccproxy/internal/keys"
-	"ccproxy/internal/logx"
-	"ccproxy/internal/proxy"
-	"ccproxy/internal/stats"
-	"ccproxy/internal/web"
+	"github.com/fireneb/fireneb-router/internal/brand"
+	"github.com/fireneb/fireneb-router/internal/config"
+	"github.com/fireneb/fireneb-router/internal/daemon"
+	"github.com/fireneb/fireneb-router/internal/devmode"
+	"github.com/fireneb/fireneb-router/internal/keys"
+	"github.com/fireneb/fireneb-router/internal/logx"
+	"github.com/fireneb/fireneb-router/internal/proxy"
+	"github.com/fireneb/fireneb-router/internal/stats"
+	"github.com/fireneb/fireneb-router/internal/web"
 )
 
 // cmdServe 以纯 HTTP 服务运行代理与 Web 面板，供远程服务器部署使用。

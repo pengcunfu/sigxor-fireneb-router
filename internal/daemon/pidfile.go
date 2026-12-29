@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"ccproxy/internal/brand"
+	"github.com/fireneb/fireneb-router/internal/brand"
 )
 
 // PIDInfo 记录后台进程的 PID 与可执行文件路径，避免 PID 被系统复用后误判/误杀。
@@ -27,14 +27,9 @@ func legacyFirenebPIDFilePath(cfgPath string) string {
 	return pidPathIn(filepath.Dir(cfgPath), cfgPath, brand.PIDPrefix)
 }
 
-// legacyPIDFilePath 返回更早版本 ccproxy-*.pid 路径，便于 stop/status 兼容升级。
-func legacyPIDFilePath(cfgPath string) string {
-	return pidPathIn(filepath.Dir(cfgPath), cfgPath, brand.LegacyPIDPrefix)
-}
-
-// LegacyPIDFilePaths 返回旧版（配置文件同目录）的 pid 文件路径，升级时用于清理。
+// LegacyPIDFilePaths 返回旧版放在配置文件同目录的 pid 文件路径，升级时用于清理。
 func LegacyPIDFilePaths(cfgPath string) []string {
-	return []string{legacyFirenebPIDFilePath(cfgPath), legacyPIDFilePath(cfgPath)}
+	return []string{legacyFirenebPIDFilePath(cfgPath)}
 }
 
 // RemoveLegacyPIDFiles 删除旧版 pid 文件。

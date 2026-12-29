@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"ccproxy/internal/brand"
-	"ccproxy/internal/confedit"
+	"github.com/fireneb/fireneb-router/internal/brand"
+	"github.com/fireneb/fireneb-router/internal/confedit"
 )
 
 const (
@@ -911,7 +911,7 @@ func listSnapshots(opts SetupOptions, targetID string) ([]fileSnapshot, error) {
 }
 
 // snapshotDir 是某个目标的快照目录。
-// 旧版放在用户主目录（.fireneb-router / .fireneb-router）下的快照会在首次访问时
+// 旧版放在用户主目录 `.fireneb-router` 下的快照会在首次访问时
 // 自动迁移到文档目录。
 func snapshotDir(opts SetupOptions, targetID string) string {
 	dir := filepath.Join(backupRoot(opts), targetID)

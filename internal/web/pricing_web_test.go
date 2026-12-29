@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"ccproxy/internal/config"
-	"ccproxy/internal/stats"
+	"github.com/fireneb/fireneb-router/internal/config"
+	"github.com/fireneb/fireneb-router/internal/stats"
 )
 
 func TestStatsAndCallsIncludeCost(t *testing.T) {

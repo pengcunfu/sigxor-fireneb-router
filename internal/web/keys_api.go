@@ -11,9 +11,9 @@ import (
 	"strings"
 	"time"
 
-	"ccproxy/internal/agentcfg"
-	"ccproxy/internal/config"
-	"ccproxy/internal/keys"
+	"github.com/fireneb/fireneb-router/internal/agentcfg"
+	"github.com/fireneb/fireneb-router/internal/config"
+	"github.com/fireneb/fireneb-router/internal/keys"
 )
 
 // maxKeyBodyBytes 是凭证接口的请求体上限。

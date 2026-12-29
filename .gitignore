@@ -1,7 +1,5 @@
 # ===== 构建产物 =====
 # go build / wails build 产物
-/ccproxy.exe
-/ccproxy
 /FirenebRouter.exe
 /FirenebRouter
 /fireneb-router.exe
@@ -20,7 +18,7 @@
 *.dylib
 
 # ===== 本地配置（含真实 API Key，禁止提交）=====
-# ccproxy gen-config 生成的配置，providers 里是真实 Key
+# FirenebRouter gen-config 生成的配置，providers 里是真实 Key
 /config.json
 /config.*.json
 /config.local.json
@@ -36,12 +34,12 @@ fireneb-router-*-keys.json
 # ===== 运行产物 =====
 # 运行数据目录：统计数据库、pid 文件等（默认位于配置文件/可执行文件同目录）
 /data/
-# 日志：ccproxy.log / ccproxy.stderr.log
+# 日志：fireneb-router.log / FirenebRouter.stderr.log
 *.log
 logs/
-# pid 文件：按配置文件名区分，如 ccproxy-config.pid
+# pid 文件：按配置文件名区分，如 fireneb-router-config.pid
 *.pid
-# 调用记录：ccproxy-calls.jsonl 及其轮转备份
+# 调用记录：fireneb-router-calls.jsonl 及其轮转备份
 *.jsonl
 # 调用统计 SQLite 库（运行时生成）：fireneb-router-stats.db 及 WAL/SHM 伴生文件
 *.db
@@ -66,7 +64,8 @@ coverage.*
 *.swp
 *.swo
 
-# ===== 图标预览（由 scripts/gen_tray_icon.go 生成，入库的是 icon.ico / *.syso）=====
+# ===== 图标预览（由 tools/gen-tray-icon 生成，入库的是 icon.ico / *.syso）=====
+/tools/gen-tray-icon/tray-icon-*.png
 /scripts/tray-icon-*.png
 /scripts/exe-icon-preview.png
 

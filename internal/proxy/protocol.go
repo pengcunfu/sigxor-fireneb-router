@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"strings"
 
-	"ccproxy/internal/config"
+	"github.com/fireneb/fireneb-router/internal/config"
 )
 
 // detectProtocol 根据请求路径与 Anthropic 专有头判断客户端使用的协议。

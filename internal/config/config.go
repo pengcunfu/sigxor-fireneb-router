@@ -12,8 +12,8 @@ import (
 	"strconv"
 	"strings"
 
-	"ccproxy/internal/brand"
-	"ccproxy/internal/devmode"
+	"github.com/fireneb/fireneb-router/internal/brand"
+	"github.com/fireneb/fireneb-router/internal/devmode"
 )
 
 const (

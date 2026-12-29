@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"ccproxy/internal/logx"
+	"github.com/fireneb/fireneb-router/internal/logx"
 )
 
 // newModelsTestProxy 构造一份含多个模型映射的代理，供模型列表接口测试使用。

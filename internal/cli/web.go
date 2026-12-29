@@ -6,9 +6,9 @@ import (
 	"net/http"
 	"time"
 
-	"ccproxy/internal/config"
-	"ccproxy/internal/keys"
-	"ccproxy/internal/web"
+	"github.com/fireneb/fireneb-router/internal/config"
+	"github.com/fireneb/fireneb-router/internal/keys"
+	"github.com/fireneb/fireneb-router/internal/web"
 )
 
 // cmdWeb 单独启动统计面板。

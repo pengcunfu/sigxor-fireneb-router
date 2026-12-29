@@ -388,7 +388,7 @@ query 参数（例如 Claude Code 的 `?beta=true`）原样保留。流式响应
 
 - `config.json.bak` 是面板保存/切换模型前的上一版配置；
 - `FirenebRouter config claude|codex` 修改客户端配置前会生成 `.bak-<时间戳>`；
-- 客户端一键接入另有快照机制，可在面板里点「还原」；快照存放在用户「文档」目录下的 `FirenebRouter\agent-backup`（旧版保存在用户主目录 `.fireneb-router` / `.fireneb-router` 的快照会在首次访问时自动迁移并清理）。
+- 客户端一键接入另有快照机制，可在面板里点「还原」；快照存放在用户「文档」目录下的 `FirenebRouter\agent-backup`（旧版保存在用户主目录 `.fireneb-router` 的快照会在首次访问时自动迁移并清理）。
 
 ---
 

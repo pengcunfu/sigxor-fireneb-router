@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"ccproxy/internal/config"
+	"github.com/fireneb/fireneb-router/internal/config"
 )
 
 func TestAgentConfigAPI(t *testing.T) {
@@ -26,7 +26,7 @@ func TestAgentConfigAPI(t *testing.T) {
 	defer srv.Close()
 
 	docPath := filepath.Join(home, ".codex", "config.toml")
-	content := "model = \"auto\"\nmodel_provider = \"ccproxy\"\n"
+	content := "model = \"auto\"\nmodel_provider = \"fireneb-router\"\n"
 
 	t.Run("列出目标", func(t *testing.T) {
 		res, err := http.Get(srv.URL + "/dashboard/api/agent-configs")

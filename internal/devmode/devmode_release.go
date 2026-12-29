@@ -3,7 +3,7 @@
 package devmode
 
 import (
-	"ccproxy/internal/brand"
+	"github.com/fireneb/fireneb-router/internal/brand"
 )
 
 // Enabled 在正式构建里为 false。

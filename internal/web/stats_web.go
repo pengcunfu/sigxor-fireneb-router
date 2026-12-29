@@ -15,13 +15,13 @@ import (
 	"sync"
 	"time"
 
-	"ccproxy/internal/brand"
-	"ccproxy/internal/config"
-	"ccproxy/internal/daemon"
-	"ccproxy/internal/keys"
-	"ccproxy/internal/pricing"
-	"ccproxy/internal/reveal"
-	"ccproxy/internal/stats"
+	"github.com/fireneb/fireneb-router/internal/brand"
+	"github.com/fireneb/fireneb-router/internal/config"
+	"github.com/fireneb/fireneb-router/internal/daemon"
+	"github.com/fireneb/fireneb-router/internal/keys"
+	"github.com/fireneb/fireneb-router/internal/pricing"
+	"github.com/fireneb/fireneb-router/internal/reveal"
+	"github.com/fireneb/fireneb-router/internal/stats"
 )
 
 // AboutInfo 是「关于 / 版本」面板展示用的构建信息。
@@ -41,18 +41,15 @@ const Prefix = "/dashboard/"
 // 自定义请求头会触发跨域预检，避免网页用简单请求误触退出。
 const PanelQuitHeader = "X-Fireneb-Panel"
 
-// legacyPrefix 是旧面板前缀，访问时 301 到 Prefix。
-const legacyPrefix = "/_ccproxy"
-
 //go:embed assets/index.html
 var assetsFS embed.FS
 
-// HandlesPath 判断请求是否属于统计面板（不含根路径与旧前缀跳转）。
+// HandlesPath 判断请求是否属于统计面板（不含根路径跳转）。
 func HandlesPath(path string) bool {
 	return path == strings.TrimSuffix(Prefix, "/") || strings.HasPrefix(path, Prefix)
 }
 
-// MaybeRedirect 处理根路径跳转到面板，以及旧 /_ccproxy 前缀的永久重定向。
+// MaybeRedirect 处理根路径跳转到面板。
 // 返回 true 表示已经写完响应，调用方不要再继续处理。
 func MaybeRedirect(w http.ResponseWriter, r *http.Request) bool {
 	path := r.URL.Path
@@ -62,18 +59,6 @@ func MaybeRedirect(w http.ResponseWriter, r *http.Request) bool {
 			return true
 		}
 		return false
-	}
-	if path == legacyPrefix || strings.HasPrefix(path, legacyPrefix+"/") {
-		rest := strings.TrimPrefix(path, legacyPrefix)
-		if rest == "" {
-			rest = "/"
-		}
-		target := strings.TrimSuffix(Prefix, "/") + rest
-		if q := r.URL.RawQuery; q != "" {
-			target += "?" + q
-		}
-		http.Redirect(w, r, target, http.StatusMovedPermanently)
-		return true
 	}
 	return false
 }

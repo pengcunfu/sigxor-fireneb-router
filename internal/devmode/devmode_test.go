@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"ccproxy/internal/brand"
+	"github.com/fireneb/fireneb-router/internal/brand"
 )
 
 // TestReleaseDefaults 校验正式构建（不带 dev 标签）不改变任何默认行为。

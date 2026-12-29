@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"ccproxy/internal/config"
+	"github.com/fireneb/fireneb-router/internal/config"
 )
 
 func TestDashboardModelAPI(t *testing.T) {

@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"ccproxy/internal/confedit"
+	"github.com/fireneb/fireneb-router/internal/confedit"
 )
 
 // cmdConfig 处理 config 子命令。

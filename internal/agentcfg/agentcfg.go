@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"ccproxy/internal/confedit"
+	"github.com/fireneb/fireneb-router/internal/confedit"
 )
 
 // File 描述一个可编辑的全局配置文件。

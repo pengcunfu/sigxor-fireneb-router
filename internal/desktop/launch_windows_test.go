@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package desktop
 
 import (
 	"path/filepath"
@@ -33,7 +33,7 @@ func TestNewPanelCommandDoesNotHideFirstWindow(t *testing.T) {
 		t.Error("环境变量缺少面板标记")
 	}
 	if !slices.ContainsFunc(cmd.Env, func(e string) bool {
-		return strings.HasPrefix(e, panelURLEnv+"=") && strings.HasSuffix(e, "http://127.0.0.1:4169")
+		return strings.HasPrefix(e, PanelURLEnv+"=") && strings.HasSuffix(e, "http://127.0.0.1:4169")
 	}) {
 		t.Error("环境变量缺少面板后端地址")
 	}

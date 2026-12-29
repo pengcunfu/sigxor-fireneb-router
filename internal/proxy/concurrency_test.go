@@ -9,8 +9,8 @@ import (
 	"sync"
 	"testing"
 
-	"ccproxy/internal/logx"
-	"ccproxy/internal/stats"
+	"github.com/fireneb/fireneb-router/internal/logx"
+	"github.com/fireneb/fireneb-router/internal/stats"
 )
 
 // TestConcurrentProxyRecordsAllCalls 验证并发转发时每次调用都写入一条统计记录，

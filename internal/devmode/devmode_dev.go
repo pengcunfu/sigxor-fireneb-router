@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"ccproxy/internal/brand"
+	"github.com/fireneb/fireneb-router/internal/brand"
 )
 
 // Enabled 表示当前是 wails dev 开发构建。

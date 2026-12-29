@@ -17,17 +17,8 @@ const (
 	// AutostartKey 是当前用户开机自启注册表项名。
 	AutostartKey = "FirenebRouter"
 
-	// LegacyAutostartRun 是旧版注册表 Run 值名，install/uninstall 时迁移删除。
-	LegacyAutostartRun = "CCProxy"
-
-	// LegacyAutostartTask 是旧版计划任务名，install/uninstall 时迁移删除。
-	LegacyAutostartTask = "CCProxy"
-
 	// PIDPrefix 是 pid 文件名前缀，例如 fireneb-router-config.pid。
 	PIDPrefix = "fireneb-router"
-
-	// LegacyPIDPrefix 是旧版 pid 前缀，stop/status 仍会识别。
-	LegacyPIDPrefix = "ccproxy"
 
 	// DefaultLogFile / DefaultStatsFile 是新配置模板里的默认相对路径。
 	// DefaultStatsFile 相对路径解析到配置文件同目录的 data 目录下。

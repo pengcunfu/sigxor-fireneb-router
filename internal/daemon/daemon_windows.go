@@ -8,15 +8,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
-	"ccproxy/internal/brand"
-	"ccproxy/internal/config"
-	"ccproxy/internal/logx"
+	"github.com/fireneb/fireneb-router/internal/brand"
+	"github.com/fireneb/fireneb-router/internal/config"
+	"github.com/fireneb/fireneb-router/internal/logx"
 
 	"golang.org/x/sys/windows"
 )
@@ -241,14 +240,7 @@ func Status(cfgPath string) error {
 	}
 
 	if AutostartEnabled() {
-		legacyRun := slices.ContainsFunc(legacyAutostartRunNames(), autostartRegistryHas)
-		if autostartRegistryHas(brand.AutostartKey) {
-			fmt.Printf("开机自启: 已开启（当前用户登录启动）\n")
-		} else if legacyRun {
-			fmt.Printf("开机自启: 已开启（旧注册表项，建议重新 install 迁移到 %s）\n", brand.Name)
-		} else {
-			fmt.Printf("开机自启: 已开启（旧版计划任务 %s，建议重新 install 迁移）\n", brand.LegacyAutostartTask)
-		}
+		fmt.Printf("开机自启: 已开启（当前用户登录启动）\n")
 	} else {
 		fmt.Printf("开机自启: 未开启\n")
 	}

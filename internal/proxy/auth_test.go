@@ -10,9 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"ccproxy/internal/config"
-	"ccproxy/internal/keys"
-	"ccproxy/internal/logx"
+	"github.com/fireneb/fireneb-router/internal/config"
+	"github.com/fireneb/fireneb-router/internal/keys"
+	"github.com/fireneb/fireneb-router/internal/logx"
 )
 
 func TestProxyRequiresAccessToken(t *testing.T) {

@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"ccproxy/internal/logx"
-	"ccproxy/internal/stats"
+	"github.com/fireneb/fireneb-router/internal/logx"
+	"github.com/fireneb/fireneb-router/internal/stats"
 )
 
 func TestStatusWriterRecordsStatusAndBytes(t *testing.T) {

@@ -66,14 +66,14 @@ func newStatsAccumulator(opts ...AggregateOption) *statsAccumulator {
 		}
 	}
 	return &statsAccumulator{
-		ao:        ao,
+		ao:         ao,
 		currencies: make(map[string]struct{}),
-		providers: make(map[string]*StatsBucket),
-		protocols: make(map[string]*StatsBucket),
-		models:    make(map[string]*StatsBucket),
-		statuses:  make(map[string]*StatsBucket),
-		windows:   make(map[string]*StatsBucket),
-		hours:     make(map[string]*StatsBucket),
+		providers:  make(map[string]*StatsBucket),
+		protocols:  make(map[string]*StatsBucket),
+		models:     make(map[string]*StatsBucket),
+		statuses:   make(map[string]*StatsBucket),
+		windows:    make(map[string]*StatsBucket),
+		hours:      make(map[string]*StatsBucket),
 	}
 }
 
@@ -382,10 +382,10 @@ FROM stats_rollups`+rollupWhere+` ORDER BY bucket_ts ASC`, rollupArgs...)
 	}
 	for rows.Next() {
 		var (
-			row              rollupRow
-			bucket, firstTS  string
-			lastTS           string
-			blob             []byte
+			row             rollupRow
+			bucket, firstTS string
+			lastTS          string
+			blob            []byte
 		)
 		if err := rows.Scan(&bucket, &row.provider, &row.window, &row.protocol, &row.model, &row.status,
 			&row.calls, &row.ok, &row.failed, &row.latencySum, &blob, &row.totalBytes,

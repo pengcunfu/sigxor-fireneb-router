@@ -11,9 +11,9 @@ import (
 	"strings"
 	"testing"
 
-	"ccproxy/internal/config"
-	"ccproxy/internal/logx"
-	"ccproxy/internal/stats"
+	"github.com/fireneb/fireneb-router/internal/config"
+	"github.com/fireneb/fireneb-router/internal/logx"
+	"github.com/fireneb/fireneb-router/internal/stats"
 )
 
 func TestUpstreamPath(t *testing.T) {

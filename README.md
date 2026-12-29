@@ -87,34 +87,44 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build.ps1 -Version v
 
 ```
 fireneb-router/
-├── main.go               入口：嵌入前端产物、注入版本，交给 internal/cli
-├── app.go                Wails 桌面壳：窗口、托盘、代理生命周期与前端绑定
+├── main.go               入口（Wails v2 要求 main 包在仓库根）：嵌入前端产物、注入版本，交给 internal/cli
+├── app.go                Wails 面板窗口：窗口生命周期、前端绑定、/dashboard/api 转发
 ├── version.go            构建版本（ldflags 注入 main.version）
+├── buildmode_*.go        bindings 构建标记（wails build -tags bindings 时只生成绑定）
 ├── frontend/             面板前端（Vue 3 + Element Plus + ECharts + Vite），桌面与 Web 共用
 ├── build/                Wails 打包资源（图标、Windows manifest）
 ├── deploy/               systemd unit 模板
 ├── docs/                 配置与部署文档（构建时 CONFIGURATION.md 复制到 dist/）
+├── scripts/              PowerShell 构建与升级脚本
+├── tools/
+│   └── gen-tray-icon/    图标生成工具（Go 单文件，//go:build ignore）
 ├── wails.json
 ├── internal/
+│   ├── agentcfg/         Claude Code / Codex 等客户端全局配置接入与快照
 │   ├── appinfo/          面板「关于」信息
 │   ├── brand/            产品名与标识常量
 │   ├── cli/              命令行解析、命令分发与子命令（serve / stats / config / web / gen-config）
 │   ├── config/           配置结构、加载校验、热重载、选路
 │   ├── confedit/         保序 JSON / 行级 TOML 编辑器
 │   ├── daemon/           后台进程、pid 文件、开机自启
+│   ├── desktop/          桌面后台服务与面板子进程协调（托盘、单实例、面板拉起）
+│   ├── devmode/          开发构建识别（端口、配置路径、多实例）
 │   ├── keys/             访问凭证生成、校验、过期与吊销
 │   ├── logx/             日志器
+│   ├── pricing/          计费规则计算
 │   ├── proxy/            反向代理、协议识别、路径映射、token 用量
+│   ├── reveal/           在文件管理器中定位文件
 │   ├── stats/            调用记录读写与聚合
 │   ├── tray/             Windows 系统托盘（打开面板 / 开机自启 / 退出）
 │   ├── winfocus/         Windows 窗口前置与开发者工具快捷键
 │   └── web/              面板 HTTP API、内嵌前端静态资源、管理令牌鉴权
-├── scripts/              构建脚本与客户端启动器
 ├── Makefile
 └── dist/                 构建产物（不入库）
 ```
 
-依赖是单向的：根目录 `main` 包只做接线与桌面壳，命令行实现在 `internal/cli`；`cli` → `config` / `keys` / `proxy` / `stats` / `web` / `daemon` / `logx` / `brand`，`proxy` → `config` / `keys` / `stats` / `logx` / `web`，`web` → `config` / `keys` / `stats` / `agentcfg`，`tray` → `daemon` / `brand`，`winfocus` → `brand`，`appinfo` → `brand` / `web`，`config` / `daemon` / `keys` → `brand`。`brand`、`confedit`、`stats`、`logx` 不依赖项目内的其他包。
+> 单二进制 Go 项目通常把入口放在 `cmd/<name>/main.go`；本项目入口保留在仓库根，是因为 Wails v2 CLI 固定编译项目根包（`.`），且前端 `wailsjs/go/main/App` 绑定命名空间依赖根 `main` 包。除入口外壳外，所有实现都放在 `internal/`。
+
+依赖是单向的：根目录 `main` 包只做接线与 Wails 面板壳，命令行实现在 `internal/cli`，桌面后台服务在 `internal/desktop`；`cli` → `config` / `keys` / `proxy` / `stats` / `web` / `daemon` / `logx` / `brand`，`desktop` → `config` / `keys` / `proxy` / `stats` / `tray` / `web` / `daemon` / `logx` / `brand`，`proxy` → `config` / `keys` / `stats` / `logx` / `web`，`web` → `config` / `keys` / `stats` / `agentcfg`，`tray` → `daemon` / `brand`，`winfocus` → `brand`，`appinfo` → `brand` / `web`，`config` / `daemon` / `keys` → `brand`。`brand`、`confedit`、`stats`、`logx` 不依赖项目内的其他包。
 
 ## 配置
 
@@ -380,7 +390,7 @@ dist\FirenebRouter.exe version   :: 版本号
 Windows 下双击会启动后台代理与托盘（不加载 WebView、无控制台黑框），并按需打开 Wails 桌面面板窗口；关闭面板窗口会退出该窗口进程（WebView 随之停止），后台代理与托盘继续运行，托盘左键或再次双击 exe 均可重新打开面板（单实例）。`start` / 开机自启只启动后台代理与托盘，不创建 WebView。面板中的「退出」会同时停止后台代理与托盘。浏览器仍可访问 `http://127.0.0.1:4169/dashboard/`。图标源自 `frontend/public/favicon.svg`，改完后重新生成并构建：
 
 ```bat
-go run scripts/gen_tray_icon.go
+go run tools/gen-tray-icon/main.go
 make build
 ```
 
@@ -507,7 +517,7 @@ token 用量来自上游响应里的 `usage` 字段：流式响应按 SSE 的 `d
 
 - 桌面版（`run`）：托盘左键 / 再次双击 exe 打开桌面窗口；浏览器访问 `/dashboard/` 只显示提示页
 - Web 版（`serve`）：浏览器访问 `/dashboard/` 就是完整面板，前端随二进制内嵌，无需额外静态文件
-- API 统一挂在 `/dashboard/api/*`；旧地址 `/_ccproxy/` 会 301 到 `/dashboard/`
+- API 统一挂在 `/dashboard/api/*`
 
 侧边栏菜单：
 

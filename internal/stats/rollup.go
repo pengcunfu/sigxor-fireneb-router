@@ -101,10 +101,10 @@ FROM call_records WHERE ts < ? ORDER BY ts ASC, id ASC`, cutoff)
 	groups := make(map[rollupKey]*rollupAgg)
 	for rows.Next() {
 		var (
-			ts, provider, window, protocol, model   string
-			status                                  int
-			latencyMS, totalBytes                   int64
-			in, out, cacheRead, cacheWrite          int64
+			ts, provider, window, protocol, model string
+			status                                int
+			latencyMS, totalBytes                 int64
+			in, out, cacheRead, cacheWrite        int64
 		)
 		if err := rows.Scan(&ts, &provider, &window, &protocol, &model, &status,
 			&latencyMS, &totalBytes, &in, &out, &cacheRead, &cacheWrite); err != nil {
@@ -177,9 +177,9 @@ ON CONFLICT(bucket_ts, provider, window_name, protocol, model, status) DO UPDATE
 
 func loadRollupTx(tx *sql.Tx, key rollupKey) (*rollupAgg, error) {
 	var (
-		g                                  rollupAgg
-		blob                               []byte
-		firstTS, lastTS                    string
+		g               rollupAgg
+		blob            []byte
+		firstTS, lastTS string
 	)
 	err := tx.QueryRow(`
 SELECT calls, ok, failed, latency_sum, latency_blob, bytes,

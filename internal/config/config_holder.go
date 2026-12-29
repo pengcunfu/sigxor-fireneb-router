@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"ccproxy/internal/confedit"
+	"github.com/fireneb/fireneb-router/internal/confedit"
 )
 
 // ConfigHolder 保存当前生效的配置，支持运行中重载。

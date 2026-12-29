@@ -11,12 +11,12 @@ import (
 	"path/filepath"
 	"strings"
 
-	"ccproxy/internal/brand"
-	"ccproxy/internal/config"
-	"ccproxy/internal/daemon"
-	"ccproxy/internal/devmode"
-	"ccproxy/internal/logx"
-	"ccproxy/internal/web"
+	"github.com/fireneb/fireneb-router/internal/brand"
+	"github.com/fireneb/fireneb-router/internal/config"
+	"github.com/fireneb/fireneb-router/internal/daemon"
+	"github.com/fireneb/fireneb-router/internal/devmode"
+	"github.com/fireneb/fireneb-router/internal/logx"
+	"github.com/fireneb/fireneb-router/internal/web"
 )
 
 // adminTokenEnv 是面板管理令牌的环境变量名，优先级低于 --admin-token。

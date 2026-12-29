@@ -4,9 +4,10 @@ import (
 	"embed"
 	"os"
 
-	"ccproxy/internal/appinfo"
-	"ccproxy/internal/cli"
-	"ccproxy/internal/daemon"
+	"github.com/fireneb/fireneb-router/internal/appinfo"
+	"github.com/fireneb/fireneb-router/internal/cli"
+	"github.com/fireneb/fireneb-router/internal/daemon"
+	"github.com/fireneb/fireneb-router/internal/desktop"
 )
 
 //go:embed all:frontend/dist
@@ -26,13 +27,25 @@ func main() {
 	// windowsgui 子系统双击无控制台；挂到父终端后，cmd 里仍能看到 CLI 输出。
 	daemon.AttachParentConsole()
 
+	version := versionString()
+	about := appinfo.About(version, releaseDateString())
+	desktopOpts := desktop.Options{
+		Version:       version,
+		About:         about,
+		Changelog:     changelogMarkdown,
+		Notice:        noticeText,
+		BindingsBuild: bindingsBuild,
+		RunPanel:      runPanel,
+	}
 	code := cli.Run(os.Args[1:], cli.Options{
-		Assets:     assets,
-		Version:    versionString(),
-		About:      appinfo.About(versionString(), releaseDateString()),
-		Changelog:  changelogMarkdown,
-		Notice:     noticeText,
-		RunDesktop: runDesktop,
+		Assets:    assets,
+		Version:   version,
+		About:     about,
+		Changelog: changelogMarkdown,
+		Notice:    noticeText,
+		RunDesktop: func(cfgPath string, guiLaunch bool) error {
+			return desktop.Run(cfgPath, guiLaunch, desktopOpts)
+		},
 	})
 	// 排空控制台输出泵，避免最后几行中文在进程退出前丢失。
 	daemon.FlushConsole()

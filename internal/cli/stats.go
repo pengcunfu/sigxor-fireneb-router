@@ -8,10 +8,10 @@ import (
 	"strconv"
 	"strings"
 
-	"ccproxy/internal/brand"
-	"ccproxy/internal/config"
-	"ccproxy/internal/pricing"
-	"ccproxy/internal/stats"
+	"github.com/fireneb/fireneb-router/internal/brand"
+	"github.com/fireneb/fireneb-router/internal/config"
+	"github.com/fireneb/fireneb-router/internal/pricing"
+	"github.com/fireneb/fireneb-router/internal/stats"
 )
 
 // cmdStats 输出模型调用统计。

@@ -2,13 +2,13 @@
 
 // 根据 frontend/public/favicon.svg 生成程序图标（托盘 / 任务栏 / Wails appicon）。
 //
-//	go run scripts/gen_tray_icon.go
+//	go run tools/gen-tray-icon/main.go
 //
 // 写出：
 //   - internal/tray/icon.ico
 //   - build/windows/icon.ico
 //   - build/appicon.png
-//   - scripts/tray-icon-*.png 预览
+//   - tools/gen-tray-icon/tray-icon-*.png 预览
 package main
 
 import (
@@ -37,11 +37,13 @@ func main() {
 	if err != nil {
 		fatal(err)
 	}
-	if filepath.Base(root) == "scripts" {
+	if base := filepath.Base(root); base == "gen-tray-icon" {
+		root = filepath.Dir(filepath.Dir(root))
+	} else if base == "tools" {
 		root = filepath.Dir(root)
 	}
 
-	previewDir := filepath.Join(root, "scripts")
+	previewDir := filepath.Join(root, "tools", "gen-tray-icon")
 	trayICO := filepath.Join(root, "internal", "tray", "icon.ico")
 	winICO := filepath.Join(root, "build", "windows", "icon.ico")
 	appIcon := filepath.Join(root, "build", "appicon.png")

@@ -8,8 +8,8 @@ import (
 	"math"
 	"time"
 
-	"ccproxy/internal/config"
-	"ccproxy/internal/stats"
+	"github.com/fireneb/fireneb-router/internal/config"
+	"github.com/fireneb/fireneb-router/internal/stats"
 )
 
 // Func 返回基于当前配置的价格函数。未配置价格表或规则为空时返回 nil，

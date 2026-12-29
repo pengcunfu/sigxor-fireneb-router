@@ -1,6 +1,6 @@
 //go:build !windows
 
-package main
+package desktop
 
 import (
 	"os"
@@ -22,7 +22,7 @@ func launchPanel(cfgPath, baseURL string) error {
 	cmd.Dir = filepath.Dir(exe)
 	cmd.Env = append(os.Environ(),
 		panelEnvKey+"=1",
-		panelURLEnv+"="+baseURL,
+		PanelURLEnv+"="+baseURL,
 	)
 	if err := cmd.Start(); err != nil {
 		return err

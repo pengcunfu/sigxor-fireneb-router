@@ -19,8 +19,8 @@ import (
 	"sync"
 	"time"
 
-	"ccproxy/internal/brand"
-	"ccproxy/internal/confedit"
+	"github.com/fireneb/fireneb-router/internal/brand"
+	"github.com/fireneb/fireneb-router/internal/confedit"
 )
 
 // FileVersion 是凭证文件格式版本，便于以后迁移。

@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"ccproxy/internal/brand"
-	"ccproxy/internal/confedit"
+	"github.com/fireneb/fireneb-router/internal/brand"
+	"github.com/fireneb/fireneb-router/internal/confedit"
 	"gopkg.in/yaml.v3"
 )
 

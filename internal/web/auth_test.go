@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"ccproxy/internal/config"
+	"github.com/fireneb/fireneb-router/internal/config"
 )
 
 func newAdminTestServer(t *testing.T, opts ...dashOption) *httptest.Server {

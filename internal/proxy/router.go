@@ -12,11 +12,11 @@ import (
 	"strings"
 	"time"
 
-	"ccproxy/internal/config"
-	"ccproxy/internal/keys"
-	"ccproxy/internal/logx"
-	"ccproxy/internal/stats"
-	"ccproxy/internal/web"
+	"github.com/fireneb/fireneb-router/internal/config"
+	"github.com/fireneb/fireneb-router/internal/keys"
+	"github.com/fireneb/fireneb-router/internal/logx"
+	"github.com/fireneb/fireneb-router/internal/stats"
+	"github.com/fireneb/fireneb-router/internal/web"
 )
 
 type routeKey struct{}
@@ -197,7 +197,7 @@ func NewProxy(baseCfg *config.Config, lg *logx.Logger, opts ...ProxyOption) http
 	}
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// 根路径跳转面板、旧 /_ccproxy 前缀 301；面板本身挂在 /dashboard/。
+		// 根路径跳转面板；面板本身挂在 /dashboard/。
 		if o.dash != nil {
 			if web.MaybeRedirect(w, r) {
 				return

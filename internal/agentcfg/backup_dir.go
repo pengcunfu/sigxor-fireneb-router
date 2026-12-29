@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"ccproxy/internal/brand"
+	"github.com/fireneb/fireneb-router/internal/brand"
 )
 
 // backupRoot 返回配置快照的根目录：优先 BackupDir，其次用户「文档」目录下的

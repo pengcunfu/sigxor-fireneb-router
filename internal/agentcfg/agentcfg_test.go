@@ -30,11 +30,11 @@ func TestTargetsFor(t *testing.T) {
 		filepath.Join(home, ".codex", "config.toml"),
 		filepath.Join(home, ".codex", "models.json"),
 	}
-		for i, want := range wantPaths {
-			if got := codex.Files[i].Path; got != want {
-				t.Fatalf("Codex 文件 %d 路径 = %q，期望 %q", i, got, want)
-			}
+	for i, want := range wantPaths {
+		if got := codex.Files[i].Path; got != want {
+			t.Fatalf("Codex 文件 %d 路径 = %q，期望 %q", i, got, want)
 		}
+	}
 
 	extra := map[string][]string{
 		"opencode": {filepath.Join(home, ".config", "opencode", "opencode.json")},
@@ -154,7 +154,7 @@ func TestWriteTOMLDoesNotRequireJSON(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	content := "model = \"auto\"\n\n[model_providers.ccproxy]\nbase_url = \"http://127.0.0.1:4169/v1\"\n"
+	content := "model = \"auto\"\n\n[model_providers.fireneb-router]\nbase_url = \"http://127.0.0.1:4169/v1\"\n"
 	if _, err := Write(f, content); err != nil {
 		t.Fatalf("写入 TOML 失败: %v", err)
 	}
@@ -179,7 +179,7 @@ func TestWritePreservesCRLF(t *testing.T) {
 	if err := os.WriteFile(f.Path, []byte("model = \"auto\"\r\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Write(f, "model = \"auto\"\nmodel_provider = \"ccproxy\"\n"); err != nil {
+	if _, err := Write(f, "model = \"auto\"\nmodel_provider = \"fireneb-router\"\n"); err != nil {
 		t.Fatal(err)
 	}
 	got, err := os.ReadFile(f.Path)

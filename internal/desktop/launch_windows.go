@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package desktop
 
 import (
 	"os"
@@ -21,7 +21,7 @@ func newPanelCommand(exe, cfgPath, baseURL string) *exec.Cmd {
 	cmd.Dir = filepath.Dir(exe)
 	cmd.Env = append(os.Environ(),
 		panelEnvKey+"=1",
-		panelURLEnv+"="+baseURL,
+		PanelURLEnv+"="+baseURL,
 	)
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		CreationFlags: 0x08000000, // CREATE_NO_WINDOW，避免偶发控制台闪窗

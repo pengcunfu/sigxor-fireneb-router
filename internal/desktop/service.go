@@ -1,4 +1,9 @@
-package main
+// Package desktop 实现桌面版的后台服务与面板进程协调。
+//
+// 后台进程（service）负责代理、托盘与统计库，不启动 Wails、不创建 WebView；
+// 面板窗口由它按需以独立子进程拉起。根 main 包的 Wails 绑定与窗口生命周期
+// 通过 Options.RunPanel 回调注入，本包不反向依赖根 main 包。
+package desktop
 
 import (
 	"context"
@@ -12,26 +17,43 @@ import (
 	"syscall"
 	"time"
 
-	"ccproxy/internal/appinfo"
-	"ccproxy/internal/brand"
-	"ccproxy/internal/config"
-	"ccproxy/internal/daemon"
-	"ccproxy/internal/devmode"
-	"ccproxy/internal/keys"
-	"ccproxy/internal/logx"
-	"ccproxy/internal/proxy"
-	"ccproxy/internal/stats"
-	"ccproxy/internal/tray"
-	"ccproxy/internal/web"
-	"ccproxy/internal/winfocus"
+	"github.com/fireneb/fireneb-router/internal/brand"
+	"github.com/fireneb/fireneb-router/internal/config"
+	"github.com/fireneb/fireneb-router/internal/daemon"
+	"github.com/fireneb/fireneb-router/internal/devmode"
+	"github.com/fireneb/fireneb-router/internal/keys"
+	"github.com/fireneb/fireneb-router/internal/logx"
+	"github.com/fireneb/fireneb-router/internal/proxy"
+	"github.com/fireneb/fireneb-router/internal/stats"
+	"github.com/fireneb/fireneb-router/internal/tray"
+	"github.com/fireneb/fireneb-router/internal/web"
+	"github.com/fireneb/fireneb-router/internal/winfocus"
 )
 
 const (
 	// panelEnvKey 标记子进程只运行 Wails 面板窗口。
 	panelEnvKey = "FIRENEB_ROUTER_PANEL"
-	// panelURLEnv 传递后台代理地址给面板窗口进程。
-	panelURLEnv = "FIRENEB_ROUTER_PANEL_URL"
+	// PanelURLEnv 传递后台代理地址给面板窗口进程。
+	PanelURLEnv = "FIRENEB_ROUTER_PANEL_URL"
 )
+
+// Options 是根 main 包注入的构建信息与桌面面板回调。
+type Options struct {
+	// Version 是构建版本号，例如 v0.1.0。
+	Version string
+	// About 是面板「关于」信息。
+	About web.AboutInfo
+	// Changelog 是随二进制内嵌的更新日志原文（Markdown）；
+	// 为空时由根 main 包嵌入后传入。
+	Changelog string
+	// Notice 是随二进制内嵌的版权与第三方组件声明原文。
+	Notice string
+	// BindingsBuild 表示当前是 Wails 生成前端绑定的临时构建
+	// （wails build -tags bindings），只走面板窗口，不启动后台服务。
+	BindingsBuild bool
+	// RunPanel 以 Wails 面板窗口进程运行；由根 main 包实现。
+	RunPanel func(cfgPath string) error
+}
 
 // service 是后台代理 + 托盘进程：不启动 Wails，也不创建 WebView。
 //
@@ -39,6 +61,7 @@ const (
 // 托盘模式下始终保持零 WebView。
 type service struct {
 	cfgPath string
+	opts    Options
 
 	mu      sync.Mutex
 	holder  *config.ConfigHolder
@@ -54,9 +77,10 @@ type service struct {
 	quitOnce sync.Once
 }
 
-func newService(cfgPath string) *service {
+func newService(cfgPath string, opts Options) *service {
 	return &service{
 		cfgPath: cfgPath,
+		opts:    opts,
 		quitCh:  make(chan struct{}),
 	}
 }
@@ -95,9 +119,9 @@ func (s *service) Start() error {
 	holder := config.NewConfigHolder(s.cfgPath, cfg)
 	dash, err := web.NewHandler(cfg.StatsFile,
 		web.WithConfig(holder),
-		web.WithAbout(appinfo.About(versionString(), releaseDateString())),
-		web.WithChangelog(changelogMarkdown),
-		web.WithNotice(noticeText),
+		web.WithAbout(s.opts.About),
+		web.WithChangelog(s.opts.Changelog),
+		web.WithNotice(s.opts.Notice),
 		web.WithAutostart(s.cfgPath),
 		web.WithRecorder(rec),
 		web.WithKeys(ks),
@@ -235,7 +259,7 @@ func (s *service) startTray() {
 	}
 	cfgPath := s.cfgPath
 	go tray.Run(tray.Options{
-		Tooltip: windowTitle() + " · " + s.listen,
+		Tooltip: windowTitle(s.opts.Version) + " · " + s.listen,
 		CfgPath: cfgPath,
 		OnOpenPanel: func() {
 			if err := launchPanel(cfgPath, s.BaseURL()); err != nil {
@@ -251,18 +275,18 @@ func (s *service) startTray() {
 	})
 }
 
-// runDesktop 运行桌面版：后台进程负责代理与托盘，面板窗口按需启动。
+// Run 运行桌面版：后台进程负责代理与托盘，面板窗口按需启动。
 //
 // 普通打开（双击 / 终端 run）在后台进程就绪后拉起面板窗口；
 // 仅 daemon.Start / 开机自启（DaemonEnvKey 且非 GUI 双击）只驻留托盘，不加载 WebView。
 // 再次双击 exe 时通过 pid 文件发现已有实例，直接打开面板窗口。
-func runDesktop(cfgPath string, guiLaunch bool) error {
+func Run(cfgPath string, guiLaunch bool, opts Options) error {
 	// Wails 生成绑定时会运行带 bindings 标签的临时二进制，只走 wails.Run，不加载配置。
-	if bindingsBuild {
-		return runPanel(cfgPath)
-	}
-	if os.Getenv(panelEnvKey) == "1" {
-		return runPanel(cfgPath)
+	if opts.BindingsBuild || os.Getenv(panelEnvKey) == "1" {
+		if opts.RunPanel == nil {
+			return fmt.Errorf("桌面面板不可用")
+		}
+		return opts.RunPanel(cfgPath)
 	}
 	daemonOnly := os.Getenv(logx.DaemonEnvKey) == "1" && !guiLaunch
 
@@ -274,7 +298,7 @@ func runDesktop(cfgPath string, guiLaunch bool) error {
 			return fmt.Errorf("%s 已在运行 (PID %d)。若看不到窗口，请点托盘图标或先执行 stop 再打开", brand.Name, info.PID)
 		}
 	}
-	return startService(cfgPath, !daemonOnly, guiLaunch)
+	return startService(cfgPath, !daemonOnly, guiLaunch, opts)
 }
 
 // openPanelAgainst 针对已在运行的实例打开面板窗口。
@@ -287,11 +311,11 @@ func openPanelAgainst(cfgPath string) error {
 }
 
 // startService 在当前进程运行后台服务与托盘，并按需拉起面板窗口。
-func startService(cfgPath string, showPanel, guiLaunch bool) error {
-	s := newService(cfgPath)
+func startService(cfgPath string, showPanel, guiLaunch bool, opts Options) error {
+	s := newService(cfgPath, opts)
 	if err := s.Start(); err != nil {
 		if guiLaunch {
-			winfocus.ShowError(windowTitle(), err.Error())
+			winfocus.ShowError(windowTitle(opts.Version), err.Error())
 		}
 		return err
 	}
@@ -302,7 +326,7 @@ func startService(cfgPath string, showPanel, guiLaunch bool) error {
 		if err := launchPanel(cfgPath, s.BaseURL()); err != nil {
 			s.logf("启动面板窗口失败: %v", err)
 			if guiLaunch {
-				winfocus.ShowError(windowTitle(), "启动面板窗口失败: "+err.Error())
+				winfocus.ShowError(windowTitle(opts.Version), "启动面板窗口失败: "+err.Error())
 			}
 		}
 	}
@@ -315,7 +339,7 @@ func startService(cfgPath string, showPanel, guiLaunch bool) error {
 	case <-sigCh:
 	}
 	// 后台退出时一并关闭面板窗口；面板的健康检查也会兜底自行退出。
-	winfocus.CloseWindow(windowTitle())
+	winfocus.CloseWindow(windowTitle(opts.Version))
 	return nil
 }
 
@@ -323,7 +347,7 @@ func (s *service) logStartup(lg *logx.Logger, cfg *config.Config) {
 	lg.Printf("%s 启动 | 监听 %s | 配置 %s", brand.Name, cfg.Listen, s.cfgPath)
 	lg.Printf("调用记录 %s | 统计面板 http://%s%s", cfg.StatsFile, cfg.Listen, web.Prefix)
 	lg.Printf("运行日志 %s | 保留 %s | 调用记录保留 %s | 调用详情保留 %s",
-		cfg.LogFile, retentionLabel(cfg.RetentionDays()), statsRetentionLabel(cfg.CallRecordRetentionDays()),
+		cfg.LogFile, retentionLabel(cfg.RetentionDays()), retentionLabel(cfg.CallRecordRetentionDays()),
 		retentionLabel(cfg.CallPayloadRetentionDays()))
 	for _, name := range cfg.ProviderNames() {
 		p := cfg.Providers[name]
@@ -364,4 +388,17 @@ func (s *service) logStartup(lg *logx.Logger, cfg *config.Config) {
 		}
 		lg.Printf("直连模型 %s → %s", name, target)
 	}
+}
+
+// windowTitle 返回主窗口标题，带构建版本号（开发模式另加后缀）。
+func windowTitle(version string) string {
+	return devmode.WindowTitle(version)
+}
+
+// retentionLabel 把保留天数转成日志里的可读文案。
+func retentionLabel(days int) string {
+	if days <= 0 {
+		return "永久"
+	}
+	return fmt.Sprintf("%d 天", days)
 }
