@@ -77,12 +77,9 @@ func opencodeInfo(data []byte) (base, model string) {
 		return "", ""
 	}
 	model, _ = root["model"].(string)
-	model = strings.TrimPrefix(strings.TrimPrefix(model, OpenCodeProviderKey+"/"), LegacyProviderKey+"/")
+	model = strings.TrimPrefix(model, OpenCodeProviderKey+"/")
 	providers, _ := root["provider"].(map[string]any)
 	provider, _ := providers[OpenCodeProviderKey].(map[string]any)
-	if provider == nil {
-		provider, _ = providers[LegacyProviderKey].(map[string]any)
-	}
 	options, _ := provider["options"].(map[string]any)
 	base, _ = options["baseURL"].(string)
 	return base, model
@@ -145,9 +142,6 @@ func piProviderInfo(data []byte) (base, api string) {
 	}
 	providers, _ := root["providers"].(map[string]any)
 	provider, _ := providers[PiProviderKey].(map[string]any)
-	if provider == nil {
-		provider, _ = providers[LegacyProviderKey].(map[string]any)
-	}
 	base, _ = provider["baseUrl"].(string)
 	api, _ = provider["api"].(string)
 	return base, api

@@ -22,7 +22,7 @@ import {
 import { ElMessage } from 'element-plus'
 
 const messageConfig = { placement: 'bottom', offset: 24 }
-const NOTICE_ACK_KEY = 'sigxor.notice-ack'
+const NOTICE_ACK_KEY = 'fireneb.notice-ack'
 const page = ref('stats')
 const noticeVisible = ref(false)
 const noticeText = ref('')
@@ -205,7 +205,7 @@ onBeforeUnmount(() => {
     <div v-if="!authChecked" class="auth-loading"><span>正在连接…</span></div>
     <div v-else-if="needsLogin" class="auth-gate">
       <form class="auth-card" @submit.prevent="submitToken">
-        <h1>SigXorRouter 燧岚路由</h1>
+        <h1>FirenebRouter</h1>
         <p class="auth-desc">该面板已启用管理令牌，请输入令牌后继续。</p>
         <input
           v-model="tokenInput"
@@ -221,7 +221,7 @@ onBeforeUnmount(() => {
         </button>
         <p class="auth-hint">
           令牌由服务器启动参数 <code>--admin-token</code> 或环境变量
-          <code>SIGXOR_ROUTER_ADMIN_TOKEN</code> 设置。
+          <code>FIRENEB_ROUTER_ADMIN_TOKEN</code> 设置。
         </p>
       </form>
     </div>

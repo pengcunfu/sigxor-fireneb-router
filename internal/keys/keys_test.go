@@ -72,7 +72,7 @@ func TestCreateValidateRevoke(t *testing.T) {
 	if _, reason := s.Validate(""); reason != ReasonMissing {
 		t.Fatalf("空 token reason = %q, want %q", reason, ReasonMissing)
 	}
-	if _, reason := s.Validate("sxr_wrong"); reason != ReasonInvalid {
+	if _, reason := s.Validate("fbr_wrong"); reason != ReasonInvalid {
 		t.Fatalf("错误 token reason = %q, want %q", reason, ReasonInvalid)
 	}
 

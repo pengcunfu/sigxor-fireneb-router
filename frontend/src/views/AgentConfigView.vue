@@ -153,7 +153,7 @@ async function applySetup() {
     lines.push('当前有未保存的修改，接入后会从磁盘重新加载，未保存内容将丢失。')
   }
   lines.push(
-    `将把 ${targetLabel.value} 的配置指向 SigXorRouter 燧岚路由（${endpoint || '本机代理'}），并保存接入前的配置快照，之后可一键还原。`,
+    `将把 ${targetLabel.value} 的配置指向 FirenebRouter（${endpoint || '本机代理'}），并保存接入前的配置快照，之后可一键还原。`,
   )
   if (setup.value?.current) lines.push(`当前配置：${setup.value.current}`)
   try {
@@ -182,7 +182,7 @@ async function applySetup() {
 async function restoreSetup() {
   try {
     await ElMessageBox.confirm(
-      `将恢复 ${targetLabel.value} 接入前的配置，当前的 SigXorRouter 燧岚路由 接入设置会被覆盖。`,
+      `将恢复 ${targetLabel.value} 接入前的配置，当前的 FirenebRouter 接入设置会被覆盖。`,
       '还原原配置',
       { confirmButtonText: '还原', cancelButtonText: '取消', type: 'warning' },
     )
@@ -302,7 +302,7 @@ restoreOrLoad()
 
     <div v-if="setup" class="agent-setup" :class="{ integrated: setup.integrated }">
       <span class="agent-badge" :class="setup.integrated ? 'ok' : 'warn'">
-        {{ setup.integrated ? '已接入 SigXorRouter 燧岚路由' : '未接入 SigXorRouter 燧岚路由' }}
+        {{ setup.integrated ? '已接入 FirenebRouter' : '未接入 FirenebRouter' }}
       </span>
       <span class="muted agent-setup-current" :title="setup.current">
         当前：{{ setup.current || '未配置' }}

@@ -1,23 +1,23 @@
 [Unit]
-Description=SigXorRouter 燧岚路由 (multi-protocol LLM proxy + web dashboard)
-Documentation=file:/opt/sigxor-router/WEB_DEPLOY.md
+Description=FirenebRouter (multi-protocol LLM proxy + web dashboard)
+Documentation=file:/opt/fireneb-router/WEB_DEPLOY.md
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=simple
 # 建议使用独立系统用户：
-#   sudo useradd -r -s /usr/sbin/nologin sigxor
-User=sigxor
-Group=sigxor
-WorkingDirectory=/opt/sigxor-router
+#   sudo useradd -r -s /usr/sbin/nologin fireneb
+User=fireneb
+Group=fireneb
+WorkingDirectory=/opt/fireneb-router
 
 # 管理令牌放在环境文件里，避免出现在 ps 输出与 systemctl status 中。
-# 文件内容：SIGXOR_ROUTER_ADMIN_TOKEN=换成足够长的随机串
-#   sudo install -m 600 /dev/null /etc/sigxor-router.env
-EnvironmentFile=-/etc/sigxor-router.env
+# 文件内容：FIRENEB_ROUTER_ADMIN_TOKEN=换成足够长的随机串
+#   sudo install -m 600 /dev/null /etc/fireneb-router.env
+EnvironmentFile=-/etc/fireneb-router.env
 
-ExecStart=/opt/sigxor-router/sigxor-router-linux-amd64 serve -c /opt/sigxor-router/config.json
+ExecStart=/opt/fireneb-router/fireneb-router-linux-amd64 serve -c /opt/fireneb-router/config.json
 Restart=on-failure
 RestartSec=3
 LimitNOFILE=65535

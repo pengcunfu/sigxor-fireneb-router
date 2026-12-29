@@ -36,7 +36,7 @@ if (Test-Path -LiteralPath $outDir) {
 }
 New-Item -ItemType Directory -Path $outDir -Force | Out-Null
 
-$outName = 'sigxor-router-linux-amd64'
+$outName = 'fireneb-router-linux-amd64'
 Write-Host "[build] dist/web/$outName"
 $env:CGO_ENABLED = '0'
 $env:GOOS = 'linux'
@@ -51,7 +51,7 @@ $code = Invoke-Stream 'go' @(
 if ($code -ne 0) { Fail "go build failed" }
 
 $copies = @(
-  'deploy/sigxor-router.service',
+  'deploy/fireneb-router.service',
   'docs/WEB_DEPLOY.md',
   'docs/CONFIGURATION.md',
   'NOTICE'

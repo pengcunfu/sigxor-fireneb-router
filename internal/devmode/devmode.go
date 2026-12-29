@@ -17,7 +17,7 @@ import (
 
 const (
 	// EnvListen 可临时覆盖开发模式监听地址，例如 make run DEV_LISTEN=127.0.0.1:4179。
-	EnvListen = "SIGXOR_ROUTER_DEV_LISTEN"
+	EnvListen = "FIRENEB_ROUTER_DEV_LISTEN"
 
 	// DefaultListen 是开发模式默认监听地址，避开正式版默认的 127.0.0.1:4169
 	// 以及面板「web」命令默认的 4168。

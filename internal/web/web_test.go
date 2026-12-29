@@ -55,7 +55,7 @@ func TestDashboardServesPageAndAPI(t *testing.T) {
 			t.Fatalf("状态码 = %d, want 200", res.StatusCode)
 		}
 		body, _ := io.ReadAll(res.Body)
-		if !strings.Contains(string(body), "SigXorRouter 燧岚路由") {
+		if !strings.Contains(string(body), "FirenebRouter") {
 			t.Errorf("返回的不是面板页面: %s", body[:min(200, len(body))])
 		}
 	})

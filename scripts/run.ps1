@@ -17,6 +17,6 @@ if (-not (Get-Command wails -ErrorAction SilentlyContinue)) {
 }
 
 Write-Host "[run] wails dev (dev listen $Listen, multi-instance allowed)"
-$env:SIGXOR_ROUTER_DEV_LISTEN = $Listen
+$env:FIRENEB_ROUTER_DEV_LISTEN = $Listen
 $code = Invoke-Stream 'wails' @('dev')
 exit $code

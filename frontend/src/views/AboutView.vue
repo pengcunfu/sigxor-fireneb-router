@@ -58,7 +58,7 @@ function openExternal(url) {
 <template>
   <div class="about-page">
     <section v-loading="loading" class="about-card">
-      <h3>{{ info?.name || 'SigXorRouter 燧岚路由' }}</h3>
+      <h3>{{ info?.name || 'FirenebRouter' }}</h3>
       <p class="about-tagline">{{ info?.tagline || '本地多协议代理' }}</p>
       <p class="about-desc">
         按时段自动切换上游，也支持在请求里指定模型直连。同一端口提供 Anthropic Messages、OpenAI Chat Completions 与

@@ -1,10 +1,10 @@
 import { loadAbout } from './about'
 
 const API = '/dashboard/api'
-const TOKEN_STORAGE_KEY = 'sigxor.admin-token'
+const TOKEN_STORAGE_KEY = 'fireneb.admin-token'
 
 /** 管理令牌失效时广播，应用层收到后重新弹出登录页。 */
-export const ADMIN_REQUIRED_EVENT = 'sigxor:admin-required'
+export const ADMIN_REQUIRED_EVENT = 'fireneb:admin-required'
 
 function readStoredToken() {
   try {
@@ -120,7 +120,7 @@ export function watchStats(onUpdate, { pollInterval = 10000, timeout = 4000 } = 
     if (closed) return
     closed = true
     if (typeof stopWails === 'function') stopWails()
-    else if (stopWails) window.runtime?.EventsOff?.('sigxor:stats-updated')
+    else if (stopWails) window.runtime?.EventsOff?.('fireneb:stats-updated')
     stopWails = null
     es?.close()
     es = null
@@ -131,7 +131,7 @@ export function watchStats(onUpdate, { pollInterval = 10000, timeout = 4000 } = 
 
   // 1. 桌面窗口：Wails 事件。
   if (typeof window !== 'undefined' && window.runtime?.EventsOn) {
-    stopWails = window.runtime.EventsOn('sigxor:stats-updated', fire)
+    stopWails = window.runtime.EventsOn('fireneb:stats-updated', fire)
     fire()
     return { mode: 'wails', close }
   }

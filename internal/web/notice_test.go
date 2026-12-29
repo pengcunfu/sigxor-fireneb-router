@@ -11,7 +11,7 @@ import (
 
 func TestNoticeEndpoint(t *testing.T) {
 	handler, err := NewHandler(filepath.Join(t.TempDir(), "calls.db"),
-		WithNotice("SigXorRouter 燧岚路由\nNOTICE / 声明\n"))
+		WithNotice("FirenebRouter\nNOTICE / 声明\n"))
 	if err != nil {
 		t.Fatal(err)
 	}

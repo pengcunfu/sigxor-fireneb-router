@@ -25,15 +25,13 @@ const (
 	DSHTarget      = "dsh"
 
 	// CodexProviderKey 是 Codex 配置里指向本代理的 provider 名，与启动脚本一致。
-	CodexProviderKey = "sigxor-router"
-	// LegacyProviderKey 是上一版客户端配置里指向本代理的 provider 名，仅用于识别已接入状态。
-	LegacyProviderKey = "fireneb-router"
+	CodexProviderKey = "fireneb-router"
 	// OpenCodeProviderKey / PiProviderKey / DSHProviderKey 是其余客户端配置里指向本代理的 provider 名。
-	OpenCodeProviderKey = "sigxor-router"
-	PiProviderKey       = "sigxor-router"
-	DSHProviderKey      = "sigxor-router"
+	OpenCodeProviderKey = "fireneb-router"
+	PiProviderKey       = "fireneb-router"
+	DSHProviderKey      = "fireneb-router"
 	// DSHCredentialRef 是 DeepSeek Harness 凭据文件里引用本代理 Token 的键名。
-	DSHCredentialRef = "SIGXOR_ROUTER_API_KEY"
+	DSHCredentialRef = "FIRENEB_ROUTER_API_KEY"
 )
 
 // SetupOptions 描述一键接入需要的运行参数。
@@ -47,6 +45,9 @@ type SetupOptions struct {
 	// Token 是写入客户端配置的访问凭证。
 	// 为空时退回旧版占位 token（仅用于未启用凭证校验的场景）。
 	Token string
+	// BackupDir 是配置快照的存放根目录，空则使用用户「文档」目录下的
+	// FirenebRouter\agent-backup。
+	BackupDir string
 }
 
 // SetupStatus 描述某个客户端当前的接入状态。
@@ -127,7 +128,7 @@ func GetSetupStatus(targetID string, opts SetupOptions) (SetupStatus, error) {
 		provider, base, model := codexInfo(data)
 		st.Model = model
 		st.Current = describeCurrent(provider, base, model)
-		st.Integrated = (provider == CodexProviderKey || provider == LegacyProviderKey) && endpointMatches(base, st.Endpoint)
+		st.Integrated = provider == CodexProviderKey && endpointMatches(base, st.Endpoint)
 	case OpenCodeTarget:
 		f := requireFile(target, "config")
 		data, err := readMaybe(f.Path)
@@ -153,7 +154,7 @@ func GetSetupStatus(targetID string, opts SetupOptions) (SetupStatus, error) {
 		provider, model := piDefaults(settingsData)
 		st.Model = model
 		st.Current = describeCurrent(provider, base, model)
-		st.Integrated = (provider == PiProviderKey || provider == LegacyProviderKey) && endpointMatches(base, st.Endpoint)
+		st.Integrated = provider == PiProviderKey && endpointMatches(base, st.Endpoint)
 	case DSHTarget:
 		f := requireFile(target, "patch")
 		data, err := readMaybe(f.Path)
@@ -163,12 +164,12 @@ func GetSetupStatus(targetID string, opts SetupOptions) (SetupStatus, error) {
 		provider, base, model := dshInfo(data)
 		st.Model = model
 		st.Current = describeCurrent(provider, base, model)
-		st.Integrated = (provider == DSHProviderKey || provider == LegacyProviderKey) && endpointMatches(base, st.Endpoint)
+		st.Integrated = provider == DSHProviderKey && endpointMatches(base, st.Endpoint)
 	default:
 		return SetupStatus{}, fmt.Errorf("未知配置目标: %s", targetID)
 	}
 
-	snaps, err := listSnapshots(opts.Home, targetID)
+	snaps, err := listSnapshots(opts, targetID)
 	if err != nil {
 		return SetupStatus{}, err
 	}
@@ -351,7 +352,7 @@ func RestoreSetup(targetID string, opts SetupOptions) (SetupResult, error) {
 	if err != nil {
 		return SetupResult{}, err
 	}
-	snaps, err := listSnapshots(opts.Home, targetID)
+	snaps, err := listSnapshots(opts, targetID)
 	if err != nil {
 		return SetupResult{}, err
 	}
@@ -380,7 +381,7 @@ func RestoreSetup(targetID string, opts SetupOptions) (SetupResult, error) {
 			}
 			res.Changed = append(res.Changed, f.Label)
 		}
-		_ = os.Remove(snapshotPath(opts.Home, targetID, snap.FileID))
+		_ = os.Remove(snapshotPath(opts, targetID, snap.FileID))
 	}
 	return res, nil
 }
@@ -696,7 +697,7 @@ func applyCodexCatalogEntry(obj map[string]any, e codexCatalogEntry) {
 	}
 }
 
-// codexCatalogDescription 是 SigXorRouter 生成的模型条目描述。
+// codexCatalogDescription 是 FirenebRouter 生成的模型条目描述。
 func codexCatalogDescription(slug string) string {
 	return brand.Name + " · " + slug
 }
@@ -856,7 +857,7 @@ func endpointMatches(raw, expected string) bool {
 
 // ensureSnapshot 保存首次接入前的文件快照；已存在快照时不覆盖。
 func ensureSnapshot(opts SetupOptions, targetID string, f File, content string, existed bool) (bool, error) {
-	path := snapshotPath(opts.Home, targetID, f.ID)
+	path := snapshotPath(opts, targetID, f.ID)
 	if _, err := os.Stat(path); err == nil {
 		return false, nil
 	}
@@ -882,8 +883,8 @@ func ensureSnapshot(opts SetupOptions, targetID string, f File, content string, 
 }
 
 // listSnapshots 读取某个目标下的全部配置快照。
-func listSnapshots(home, targetID string) ([]fileSnapshot, error) {
-	dir := snapshotDir(home, targetID)
+func listSnapshots(opts SetupOptions, targetID string) ([]fileSnapshot, error) {
+	dir := snapshotDir(opts, targetID)
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -910,14 +911,19 @@ func listSnapshots(home, targetID string) ([]fileSnapshot, error) {
 }
 
 // snapshotDir 是某个目标的快照目录。
-// 旧版 .fireneb-router 下的快照在首次访问时自动迁移到新目录。
-func snapshotDir(home, targetID string) string {
-	dir := filepath.Join(home, ".sigxor-router", "agent-backup", targetID)
-	legacy := filepath.Join(home, ".fireneb-router", "agent-backup", targetID)
+// 旧版放在用户主目录（.fireneb-router / .fireneb-router）下的快照会在首次访问时
+// 自动迁移到文档目录。
+func snapshotDir(opts SetupOptions, targetID string) string {
+	dir := filepath.Join(backupRoot(opts), targetID)
 	if _, err := os.Stat(dir); os.IsNotExist(err) {
-		if _, err := os.Stat(legacy); err == nil {
-			if err := os.MkdirAll(filepath.Dir(dir), 0o755); err == nil {
-				_ = os.Rename(legacy, dir)
+		for _, legacyRoot := range legacyBackupRoots(opts.Home) {
+			legacy := filepath.Join(legacyRoot, targetID)
+			if _, err := os.Stat(legacy); err != nil {
+				continue
+			}
+			if err := migrateDir(legacy, dir); err == nil {
+				cleanupEmptyDirs(legacyRoot)
+				break
 			}
 		}
 	}
@@ -925,6 +931,6 @@ func snapshotDir(home, targetID string) string {
 }
 
 // snapshotPath 是单个文件的快照路径。
-func snapshotPath(home, targetID, fileID string) string {
-	return filepath.Join(snapshotDir(home, targetID), fileID+".json")
+func snapshotPath(opts SetupOptions, targetID, fileID string) string {
+	return filepath.Join(snapshotDir(opts, targetID), fileID+".json")
 }

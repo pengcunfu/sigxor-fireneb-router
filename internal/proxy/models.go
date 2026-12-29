@@ -46,7 +46,7 @@ func supportedModels(cfg *config.Config) []modelEntry {
 			return
 		}
 		seen[strings.ToLower(name)] = true
-		entries = append(entries, modelEntry{ID: name, Provider: "sigxor-router"})
+		entries = append(entries, modelEntry{ID: name, Provider: "fireneb-router"})
 	}
 	addAuto(config.DefaultAutoModel)
 	addAuto(cfg.AutoModel)
@@ -177,7 +177,7 @@ type openAIModelList struct {
 func openAIModelView(entry modelEntry) openAIModelItem {
 	owner := entry.Provider
 	if owner == "" {
-		owner = "sigxor-router"
+		owner = "fireneb-router"
 	}
 	return openAIModelItem{
 		ID:            entry.ID,

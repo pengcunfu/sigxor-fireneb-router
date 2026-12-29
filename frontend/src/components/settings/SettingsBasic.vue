@@ -63,12 +63,12 @@ onMounted(loadAutostart)
           </el-col>
           <el-col :xs="24" :sm="8">
             <el-form-item label="日志文件（按日）">
-              <el-input v-model="draft.log_file" placeholder="sigxor-router.log → 每日 .YYYY-MM-DD.log" />
+              <el-input v-model="draft.log_file" placeholder="fireneb-router.log → 每日 .YYYY-MM-DD.log" />
             </el-form-item>
           </el-col>
           <el-col :xs="24" :sm="8">
             <el-form-item label="统计库（SQLite）">
-              <el-input v-model="draft.stats_file" placeholder="sigxor-router-stats.db" />
+              <el-input v-model="draft.stats_file" placeholder="fireneb-router-stats.db" />
             </el-form-item>
           </el-col>
           <el-col :xs="24" :sm="8">

@@ -1,4 +1,4 @@
-# Build dist\SigXorRouter.exe locally with version stamp.
+# Build dist\FirenebRouter.exe locally with version stamp.
 # Prefers wails build; falls back to vite build + go build -H windowsgui.
 #
 # Usage:
@@ -21,7 +21,7 @@ $release = Get-BuildDate $ReleaseDate
 $isWindows = ($env:OS -eq 'Windows_NT')
 $ext = ''
 if ($isWindows) { $ext = '.exe' }
-$binName = "SigXorRouter$ext"
+$binName = "FirenebRouter$ext"
 $dist = Join-Path $root 'dist'
 
 if (Test-Path -LiteralPath $dist) {
@@ -37,12 +37,12 @@ if ($wails) {
   $code = Invoke-Stream 'wails' @(
     'build', '-devtools', '-trimpath',
     '-ldflags', $ldflags,
-    '-o', "SigXorRouter$ext"
+    '-o', "FirenebRouter$ext"
   )
   if ($code -ne 0) { Fail "wails build failed" }
 
   $built = Join-Path $root "build/bin/$binName"
-  $builtNoExt = Join-Path $root 'build/bin/SigXorRouter'
+  $builtNoExt = Join-Path $root 'build/bin/FirenebRouter'
   if (Test-Path -LiteralPath $built -PathType Leaf) {
     Copy-Item -LiteralPath $built -Destination (Join-Path $dist $binName) -Force
   } elseif (Test-Path -LiteralPath $builtNoExt -PathType Leaf) {

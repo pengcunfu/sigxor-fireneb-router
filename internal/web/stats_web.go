@@ -39,7 +39,7 @@ const Prefix = "/dashboard/"
 
 // PanelQuitHeader 是桌面面板窗口请求关闭后台进程时携带的标记头。
 // 自定义请求头会触发跨域预检，避免网页用简单请求误触退出。
-const PanelQuitHeader = "X-SigXor-Panel"
+const PanelQuitHeader = "X-Fireneb-Panel"
 
 // legacyPrefix 是旧面板前缀，访问时 301 到 Prefix。
 const legacyPrefix = "/_ccproxy"

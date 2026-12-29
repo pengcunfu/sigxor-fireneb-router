@@ -134,7 +134,7 @@ type Window struct {
 	endMin   int
 }
 
-// Config 是 SigXorRouter 燧岚路由 的全部配置。
+// Config 是 FirenebRouter 的全部配置。
 type Config struct {
 	Listen          string `json:"listen"`
 	LogFile         string `json:"log_file"`
@@ -210,8 +210,8 @@ func (c *Config) CallPayloadRetentionDays() int {
 
 const Template = `{
   "listen": "127.0.0.1:4169",
-  "log_file": "logs/sigxor-router.log",
-  "stats_file": "sigxor-router-stats.db",
+  "log_file": "logs/fireneb-router.log",
+  "stats_file": "fireneb-router-stats.db",
   "default_provider": "deepseek",
   "require_key": true,
   "auto_model": "auto",

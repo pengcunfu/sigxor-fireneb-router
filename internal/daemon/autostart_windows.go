@@ -45,7 +45,7 @@ func AutostartSupported() bool { return !devmode.Enabled }
 
 // legacyAutostartRunNames 返回历史版本用过的注册表 Run 值名。
 func legacyAutostartRunNames() []string {
-	return []string{brand.LegacyAutostartRun, brand.OlderAutostartRun}
+	return []string{brand.LegacyAutostartRun}
 }
 
 // AutostartEnabled 判断当前用户是否已开启开机自启（新/旧注册表项或旧版计划任务）。

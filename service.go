@@ -28,9 +28,9 @@ import (
 
 const (
 	// panelEnvKey 标记子进程只运行 Wails 面板窗口。
-	panelEnvKey = "SIGXOR_ROUTER_PANEL"
+	panelEnvKey = "FIRENEB_ROUTER_PANEL"
 	// panelURLEnv 传递后台代理地址给面板窗口进程。
-	panelURLEnv = "SIGXOR_ROUTER_PANEL_URL"
+	panelURLEnv = "FIRENEB_ROUTER_PANEL_URL"
 )
 
 // service 是后台代理 + 托盘进程：不启动 Wails，也不创建 WebView。

@@ -1,7 +1,7 @@
 import { GetAbout } from '../../wailsjs/go/main/App'
 
 export const DEFAULT_ABOUT = {
-  name: 'SigXorRouter 燧岚路由',
+  name: 'FirenebRouter',
   version: 'dev',
   tagline: '本地多协议代理',
   website: 'https://fireneb.com',

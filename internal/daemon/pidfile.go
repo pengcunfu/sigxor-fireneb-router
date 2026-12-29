@@ -17,33 +17,24 @@ type PIDInfo struct {
 }
 
 // PIDFilePath 按配置文件区分 pid 文件，放在配置文件同目录的 data 下，
-// 避免同目录多个配置相互覆盖。例如 config.json → data/sigxor-router-config.pid。
+// 避免同目录多个配置相互覆盖。例如 config.json → data/fireneb-router-config.pid。
 func PIDFilePath(cfgPath string) string {
 	return pidPathIn(brand.DataDir(cfgPath), cfgPath, brand.PIDPrefix)
 }
 
-// legacyDataPIDFilePath 返回上一版放在 data 目录下的 pid 路径（fireneb-router-*.pid）。
-func legacyDataPIDFilePath(cfgPath string) string {
-	return pidPathIn(brand.DataDir(cfgPath), cfgPath, brand.LegacyPIDPrefix)
-}
-
-// legacyFirenebPIDFilePath 返回更早版本放在配置文件同目录的 fireneb-router pid 路径。
+// legacyFirenebPIDFilePath 返回旧版放在配置文件同目录的 fireneb-router pid 路径。
 func legacyFirenebPIDFilePath(cfgPath string) string {
-	return pidPathIn(filepath.Dir(cfgPath), cfgPath, brand.LegacyPIDPrefix)
+	return pidPathIn(filepath.Dir(cfgPath), cfgPath, brand.PIDPrefix)
 }
 
 // legacyPIDFilePath 返回更早版本 ccproxy-*.pid 路径，便于 stop/status 兼容升级。
 func legacyPIDFilePath(cfgPath string) string {
-	return pidPathIn(filepath.Dir(cfgPath), cfgPath, brand.OlderPIDPrefix)
+	return pidPathIn(filepath.Dir(cfgPath), cfgPath, brand.LegacyPIDPrefix)
 }
 
-// LegacyPIDFilePaths 返回旧版 pid 文件路径（含 data 目录上一版与更早的配置目录路径），升级时用于清理。
+// LegacyPIDFilePaths 返回旧版（配置文件同目录）的 pid 文件路径，升级时用于清理。
 func LegacyPIDFilePaths(cfgPath string) []string {
-	return []string{
-		legacyDataPIDFilePath(cfgPath),
-		legacyFirenebPIDFilePath(cfgPath),
-		legacyPIDFilePath(cfgPath),
-	}
+	return []string{legacyFirenebPIDFilePath(cfgPath), legacyPIDFilePath(cfgPath)}
 }
 
 // RemoveLegacyPIDFiles 删除旧版 pid 文件。

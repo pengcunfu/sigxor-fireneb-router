@@ -107,10 +107,10 @@ const snippets = computed(() => {
   }
 }`,
     codex: `model = ${JSON.stringify(model)}
-model_provider = "sigxor-router"
+model_provider = "fireneb-router"
 
-[model_providers.sigxor-router]
-name = "SigXorRouter 燧岚路由"
+[model_providers.fireneb-router]
+name = "FirenebRouter"
 base_url = ${JSON.stringify(openai)}
 wire_api = "responses"
 experimental_bearer_token = ${JSON.stringify(token)}`,

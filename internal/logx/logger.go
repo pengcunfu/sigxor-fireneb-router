@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-const DaemonEnvKey = "SIGXOR_ROUTER_DAEMON"
+const DaemonEnvKey = "FIRENEB_ROUTER_DAEMON"
 
 // DefaultRetentionDays 是日志文件的默认保留天数（含当天）。
 const DefaultRetentionDays = 7
@@ -28,7 +28,7 @@ type Logger struct {
 }
 
 // DailyLogPath 根据配置里的 log_file 生成某天的实际日志路径。
-// 例如 sigxor-router.log -> sigxor-router.2026-11-05.log
+// 例如 fireneb-router.log -> fireneb-router.2026-11-05.log
 func DailyLogPath(base string, day time.Time) string {
 	base = strings.TrimSpace(base)
 	if base == "" {
@@ -138,7 +138,7 @@ func (l *Logger) cleanupLocked(now time.Time) {
 }
 
 // dailyFilePattern 返回按日日志文件名在日期前后的固定部分。
-// sigxor-router.log -> ("sigxor-router.", ".log")
+// fireneb-router.log -> ("fireneb-router.", ".log")
 // noext -> ("noext.", ".log")
 func dailyFilePattern(base string) (prefix, suffix string) {
 	name := filepath.Base(strings.TrimSpace(base))
