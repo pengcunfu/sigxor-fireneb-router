@@ -685,3 +685,7 @@ make run      :: 等价于 wails dev，开发模式见上文说明
 
 流式响应有专门的回归用例：统计用的 `ResponseWriter` 包装器必须实现 `Flush()`，否则 `ReverseProxy` 的 `FlushInterval: -1` 失效，SSE 会被缓冲到结束才吐出。
 
+## 许可证
+
+本项目采用 [Apache License 2.0](LICENSE) 许可，随包附带 [NOTICE](NOTICE)。版权归属 pengcunfu，第三方依赖的许可证见各依赖项目。
+
