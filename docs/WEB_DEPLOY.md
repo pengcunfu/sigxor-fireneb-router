@@ -15,7 +15,7 @@ SigxorRouter 的同一个二进制同时支持两种运行方式：
 在开发机（Windows 也可以）执行：
 
 ```bash
-make web
+.\scripts\web.ps1
 ```
 
 产物在 `dist/web/`：

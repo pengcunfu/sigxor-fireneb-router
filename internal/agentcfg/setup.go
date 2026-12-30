@@ -46,7 +46,7 @@ type SetupOptions struct {
 	// 为空时退回旧版占位 token（仅用于未启用凭证校验的场景）。
 	Token string
 	// BackupDir 是配置快照的存放根目录，空则使用用户「文档」目录下的
-	// SigxorRouter\agent-backup。
+	// FNSoftware\SigxorRouter\agent-backup。
 	BackupDir string
 }
 
@@ -911,7 +911,7 @@ func listSnapshots(opts SetupOptions, targetID string) ([]fileSnapshot, error) {
 }
 
 // snapshotDir 是某个目标的快照目录。
-// 改名前的旧快照目录会在首次访问时只读导入到文档目录。
+// 旧快照目录会在首次访问时只读导入到文档\FNSoftware 下的快照目录。
 func snapshotDir(opts SetupOptions, targetID string) string {
 	dir := filepath.Join(backupRoot(opts), targetID)
 	if _, err := os.Stat(dir); os.IsNotExist(err) {

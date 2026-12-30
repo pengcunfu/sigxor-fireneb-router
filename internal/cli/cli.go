@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/pengcunfu/sigxor-router/internal/apppaths"
 	"github.com/pengcunfu/sigxor-router/internal/brand"
 	"github.com/pengcunfu/sigxor-router/internal/config"
 	"github.com/pengcunfu/sigxor-router/internal/daemon"
@@ -50,6 +51,11 @@ func Run(args []string, opts Options) int {
 	}
 	if cfgPath == "" {
 		cfgPath = defaultConfigPath()
+		// 旧版把配置、凭证、统计库与日志放在可执行文件同目录；首次访问时
+		// 只读导入到用户数据目录（不修改、不删除旧文件，失败不阻塞启动）。
+		if !devmode.Enabled {
+			_ = apppaths.ImportLegacy(filepath.Dir(cfgPath))
+		}
 	}
 	if abs, err := filepath.Abs(cfgPath); err == nil {
 		cfgPath = abs
@@ -149,17 +155,13 @@ func parseArgs(args []string) (cfgPath, cmd string, cmdArgs []string, err error)
 
 // defaultConfigPath 返回默认配置路径。
 //
-// 正式构建是可执行文件同目录的 config.json；
+// 正式构建是用户数据目录（<文档>\FNSoftware\SigxorRouter）下的 config.json；
 // wails dev 的开发产物在 build/bin 下，开发模式改为读取项目根目录的 config.json。
 func defaultConfigPath() string {
 	if p := devmode.DefaultConfigPath(); p != "" {
 		return p
 	}
-	exe, err := os.Executable()
-	if err != nil {
-		return "config.json"
-	}
-	return filepath.Join(filepath.Dir(exe), "config.json")
+	return apppaths.ConfigPath()
 }
 
 // printUsage 打印命令帮助。
@@ -187,8 +189,13 @@ func printUsage(version string) {
   version     显示版本号
 
 选项:
-  -c, --config <path>   配置文件路径（默认：可执行文件同目录的 config.json）
+  -c, --config <path>   配置文件路径（默认：%s 下的 config.json）
   -h, --help            显示本帮助
+
+数据目录:
+  配置、凭证与计费规则文件、统计库（data\）、日志（logs\）与接入快照（agent-backup\）
+  统一存放在 %s；可用环境变量 %s 覆盖。
+  旧版放在可执行文件同目录的配置与数据会在首次访问时只读导入。
 
 serve 选项（放在 serve 之后）:
   --addr <host:port>        覆盖配置里的 listen，例如 0.0.0.0:4169
@@ -197,7 +204,7 @@ serve 选项（放在 serve 之后）:
 统计面板:
   代理运行时托盘左键打开桌面窗口；浏览器亦可访问 http://127.0.0.1:4169/
   serve 模式直接访问 http://<host>:4169/ 即可打开 Web 面板。
-`, brand.Binary, adminTokenEnv)
+`, brand.Binary, apppaths.DataDir(), apppaths.DataDir(), apppaths.HomeEnv, adminTokenEnv)
 }
 
 // cmdGenConfig 生成配置模板。

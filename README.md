@@ -27,12 +27,12 @@ SigxorRouter（显示名「燧岚路由」）是按时段自动切换上游的�
 ```bat
 make                :: 显示可用命令
 make build          :: 本机构建（优先 wails build，含 Vue 前端），产物在 dist\
-make dist           :: 交叉编译 4 个平台（先 vite build 再 go build）
-make web            :: 构建 Linux 服务器版（serve + 内嵌面板），产物在 dist\web\
 make publish        :: 便携 zip（绿色版）-> publish\release\
 make package        :: NSIS 安装包（需先安装 NSIS 3.x），产物在 dist\installer\
 make clean          :: 清掉 dist\ 与 build\bin\
 ```
+
+不在 `Makefile` 目标里的辅助脚本：`scripts\dist.ps1`（交叉编译 4 个平台）、`scripts\web.ps1`（构建 Linux 服务器版，产物在 `dist\web\`）、`scripts\sync-frontend.ps1`（检查前端构建说明）。
 
 `make build` 和 `scripts\build.ps1` 做的是同一件事（没装 make 时用后者），recipe 统一委托 PowerShell 脚本。
 
@@ -64,15 +64,22 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build.ps1 -Version v
 | 文件 | 说明 |
 | --- | --- |
 | `SigxorRouter.exe` | Wails 桌面程序：内嵌统计/设置面板，后台跑本地代理 |
-| `config.json` | 配置文件，本地已有则自动复制；没有时先运行 `dist\SigxorRouter.exe gen-config` 生成 |
 | `CONFIGURATION.md` | 完整配置文档，由 `docs\` 复制到可执行文件同目录 |
 | `NOTICE` | 版权与第三方组件声明文件，随产物分发 |
 
+配置与数据不在 `dist\`，统一放在用户数据目录 `文档\FNSoftware\SigxorRouter\`（DATA-01）：
+
+| 文件 | 位置 | 说明 |
+| --- | --- | --- |
+| `config.json` | `文档\FNSoftware\SigxorRouter\` | 配置文件，首次运行先执行 `SigxorRouter gen-config` 生成 |
+| `keys.json` / `pricing.json` | 数据目录 | 访问凭证与计费规则，与 `config.json` 同目录 |
+| `data\` | 数据目录 | 统计数据库 `sigxor-router-stats.db` 与 pid 文件 `sigxor-router-config.pid` |
+| `logs\` | 数据目录 | 按天切分的运行日志 `sigxor-router.log` |
+| `agent-backup\` | 数据目录 | 客户端一键接入的配置快照 |
+
+命令行可用 `-c/--config` 指定其他配置文件，也可用环境变量 `SIGXORROUTER_HOME` 覆盖数据目录（调试或独立实例）。旧版放在可执行文件同目录的 `config.json`、`pricing.json`、`keys.json`、`data\` 与 `logs\` 会在首次访问时只读导入到 `文档\FNSoftware\SigxorRouter\`，不修改、不删除旧文件；改名前的 `fireneb-router-stats.db` 与 `fireneb-router-<配置名>-keys.json` 沿用只读导入/识别；接入快照从旧目录 `文档\SigxorRouter\agent-backup`、`文档\FirenebRouter\agent-backup` 与 `~/.fireneb-router` 只读导入。
+
 各客户端的接入不再附带独立启动脚本，直接在面板侧边栏的「接入工具」里切换对应 Tab，点「一键接入」即可（见下文）。
-
-首次运行会在可执行文件同目录生成 `data\` 目录，统计数据库（`sigxor-router-stats.db`）与 pid 文件（`sigxor-router-config.pid`）都放在其中；运行日志仍在 `config.json` 同目录的 `logs\` 下生成 `sigxor-router.log`，无需提前准备。旧版放在根目录的统计库和 pid 文件、改名前的 `fireneb-router-stats.db` 与 `fireneb-router-<配置名>-keys.json` 会在升级后只读导入/识别，不修改、不删除旧文件；接入快照从旧目录 `文档\FirenebRouter\agent-backup` 与 `~/.fireneb-router` 只读导入到 `文档\SigxorRouter\agent-backup`。
-
-`dist\config.json` 是从根目录原样复制的，里面有真实 API Key，只留作本地运行，不要把这个目录外发或提交。
 
 ### 源码结构
 
@@ -121,7 +128,7 @@ sigxor-router/
 
 完整的字段说明、选路规则、排错表见 [docs/CONFIGURATION.md](docs/CONFIGURATION.md)；构建时该文档会复制到 `dist\`，与可执行文件同目录。
 
-首次运行 `dist\SigxorRouter.exe gen-config` 会生成 `config.json`（已生成，直接填 key 即可）：
+首次运行 `SigxorRouter gen-config` 会在用户数据目录 `文档\FNSoftware\SigxorRouter\` 下生成 `config.json`（直接填 key 即可）：
 
 ```json
 {
@@ -399,7 +406,7 @@ pid 文件按配置文件名区分，放在配置文件同目录的 `data\` 下�
 同一个二进制也能作为纯 HTTP 服务运行，不启动 Wails 窗口与托盘，适合部署到 Linux 服务器：
 
 ```bash
-make web                                   # 生成 dist/web/sigxor-router-linux-amd64
+.\scripts\web.ps1                                   # 生成 dist/web/sigxor-router-linux-amd64
 sigxor-router-linux-amd64 serve -c config.json
 ```
 
@@ -538,12 +545,12 @@ make run DEV_LISTEN=127.0.0.1:4189
 
 开发模式由 `wails dev` 自动加的 `dev` 构建标签识别，和已安装的正式版互不干扰：
 
-- 读取项目根目录的 `config.json`（正式版读可执行文件同目录），不用复制配置；
+- 读取项目根目录的 `config.json`（正式版读用户数据目录 `文档\FNSoftware\SigxorRouter\config.json`），不用复制配置；
 - 监听 `127.0.0.1:4179`，忽略配置里的 `listen`（只改内存不写回文件），可用 `SIGXORROUTER_DEV_LISTEN` 覆盖；
 - 不启用 Wails 单实例锁，也不检查/写入 pid 文件，可与正式版同时运行、`stop` 不会误杀开发实例；
 - 窗口标题与托盘提示带「开发模式」后缀，便于区分；
 - 不提供开机自启切换，避免把 `build/bin` 下的临时产物写进启动项；
-- 统计库、日志、凭证仍沿用 `config.json` 所在目录，开发数据与正式版（安装目录）分开。
+- 统计库、日志、凭证仍沿用 `config.json` 所在目录，开发数据在项目根目录，与正式版（`文档\FNSoftware\SigxorRouter\`）分开。
 
 代理没跑时可用独立命令起面板（同样内嵌前端，浏览器可直接打开）：
 
@@ -648,10 +655,10 @@ git push origin v0.1.0
 3. 本地构建发布包：
 
 ```bat
-make dist
+.\scripts\dist.ps1
 ```
 
-`make dist` 会先构建前端，再交叉编译 windows/amd64、linux/amd64、darwin/amd64、darwin/arm64，并把 `CONFIGURATION.md` 与 `NOTICE` 一并放进 `dist\`。产物由本地自行打包分发，需要校验和时自行生成 `SHA256SUMS.txt`。
+`.\scripts\dist.ps1` 会先构建前端，再交叉编译 windows/amd64、linux/amd64、darwin/amd64、darwin/arm64，并把 `CONFIGURATION.md` 与 `NOTICE` 一并放进 `dist\`。产物由本地自行打包分发，需要校验和时自行生成 `SHA256SUMS.txt`。
 
 发布包不含 `config.json`，首次运行用 `SigxorRouter gen-config` 生成配置。Claude Code / Codex 的接入在面板侧边栏里完成，不再附带独立启动脚本。
 
@@ -660,7 +667,7 @@ make dist
 ```bat
 go vet ./...
 go test ./...
-make sync-frontend
+.\scripts\sync-frontend.ps1
 make build
 ```
 
@@ -670,7 +677,7 @@ make build
 make run      :: 等价于 wails dev，开发模式见上文说明
 ```
 
-`make build` / `make dist` / `make web` 不带 `dev` 标签，行为与正式版完全一致；`go vet` / `go test` 默认也按正式构建编译，dev 专属代码见 `internal/devmode`（`go test -tags dev ./internal/devmode`）。
+`make build` / `.\scripts\dist.ps1` / `.\scripts\web.ps1` 不带 `dev` 标签，行为与正式版完全一致；`go vet` / `go test` 默认也按正式构建编译，dev 专属代码见 `internal/devmode`（`go test -tags dev ./internal/devmode`）。
 
 单元测试覆盖：时间窗口/跨天、按模型名直连与 auto 回退、全局默认模型的选路与配置校验、三种协议的路径识别与映射、provider 级与端点级配置回退、鉴权头替换、model 覆盖、缺失协议端点的错误结构、token 用量的解析（流式与非流式）与聚合、调用记录的读写与聚合、统计面板的页面与接口、面板的模型列表与切换接口、全量配置读写与非法配置还原、根路径/旧前缀跳转、配置热加载、保序 JSON 编辑、TOML 段的增删改。
 

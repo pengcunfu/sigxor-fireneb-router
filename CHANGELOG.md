@@ -7,9 +7,10 @@
 ### Changed
 
 - 按 BRAND-01、BRAND-07 将产品标识由 `FirenebRouter` 改为 `SigxorRouter`（中文显示名「燧岚路由」，英文搜索别名「Sigxor Router」）：Go 模块、可执行文件与产物、Wails 配置、窗口标题与托盘提示、关于页、前端标题与文案、CLI 帮助、发布脚本与工作流同步；配置中的默认日志、统计库、pid 前缀、provider 名、环境变量前缀（`SIGXORROUTER_`）与访问凭证前缀（`sxr_`）一并更新
-- 数据与旧名兼容：统计库只读导入旧的 `fireneb-router-stats.db`，凭证只读导入旧 `fireneb-router-<配置名>-keys.json`，接入快照从 `文档\FirenebRouter\agent-backup` 与 `~/.fireneb-router` 只读导入到 `文档\SigxorRouter\agent-backup`，不修改、不删除旧目录；启动、开机自启与清理兼容旧 pid 文件、旧自启值与旧安装目录（BRAND-08）
+- 数据与旧名兼容：统计库只读导入旧的 `fireneb-router-stats.db`，凭证只读导入旧 `fireneb-router-<配置名>-keys.json`，接入快照从 `文档\SigxorRouter\agent-backup`、`文档\FirenebRouter\agent-backup` 与 `~/.fireneb-router` 只读导入到 `文档\FNSoftware\SigxorRouter\agent-backup`，不修改、不删除旧目录；启动、开机自启与清理兼容旧 pid 文件、旧自启值与旧安装目录（BRAND-08）
 - 安装器改为按用户安装到 `%LOCALAPPDATA%\Programs\SigxorRouter`：开始菜单目录 `SigxorRouter` 只创建「燧岚路由」与「Sigxor Router」两个启动快捷方式，不创建卸载快捷方式，桌面快捷方式可选且默认不勾选；安装时复制旧版配置与数据并清理旧名 `FirenebRouter` 与旧模板入口，卸载默认保留用户数据（BRAND-03 至 BRAND-06、BRAND-08）
 - 按 BRAND-05 精简开始菜单入口：`SigxorRouter` 目录内只保留「燧岚路由.lnk」一个启动快捷方式，不再创建英文搜索别名「Sigxor Router」快捷方式；安装与卸载时清理旧版遗留的别名快捷方式
+- 按 DATA-01 做到数据与可执行文件分离：配置（`config.json`、`keys.json`、`pricing.json`）、统计库与日志（`data\`、`logs\`）迁到用户数据目录 `文档\FNSoftware\SigxorRouter\`，可用环境变量 `SIGXORROUTER_HOME` 覆盖；首次访问时只读导入旧版留在可执行文件同目录的数据，不修改、不删除旧文件；安装器安装时把旧版数据只读复制到数据目录，卸载不再删除用户数据（DATA-06）
 
 ## [v0.8.38] - 2026-12-29
 

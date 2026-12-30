@@ -14,7 +14,7 @@ func setupOptions(home string) SetupOptions {
 		Home:      home,
 		Listen:    "127.0.0.1:4169",
 		AutoModel: "auto",
-		BackupDir: filepath.Join(home, "Documents", "SigxorRouter", "agent-backup"),
+		BackupDir: filepath.Join(home, "Documents", "FNSoftware", "SigxorRouter", "agent-backup"),
 	}
 }
 
@@ -739,16 +739,20 @@ func TestDSHSetupApplyAndRestore(t *testing.T) {
 func TestSnapshotImportsLegacyDirsReadOnly(t *testing.T) {
 	home := t.TempDir()
 	docs := filepath.Join(home, "Documents")
-	opts := SetupOptions{Home: home, BackupDir: filepath.Join(docs, "SigxorRouter", "agent-backup")}
+	// 不指定 BackupDir，验证默认快照目录落在 文档\FNSoftware\SigxorRouter 下。
+	opts := SetupOptions{Home: home}
+	wantRoot := filepath.Join(docs, "FNSoftware", "SigxorRouter", "agent-backup")
 
-	// 旧版留在用户主目录与旧文档目录下的快照。
-	legacyHome := filepath.Join(home, ".fireneb-router", "agent-backup", ClaudeTarget)
-	writeTestFile(t, filepath.Join(legacyHome, "settings.json"), `{"content":"old"}`)
+	// 旧版留在文档目录（迁入 FNSoftware 前与改名前的 FirenebRouter）与用户主目录下的快照。
+	legacyFlat := filepath.Join(docs, "SigxorRouter", "agent-backup", ClaudeTarget)
+	writeTestFile(t, filepath.Join(legacyFlat, "settings.json"), `{"content":"old-flat"}`)
 	legacyDocs := filepath.Join(docs, "FirenebRouter", "agent-backup", CodexTarget)
 	writeTestFile(t, filepath.Join(legacyDocs, "config.toml"), `{"content":"old-docs"}`)
+	legacyHome := filepath.Join(home, ".fireneb-router", "agent-backup", OpenCodeTarget)
+	writeTestFile(t, filepath.Join(legacyHome, "config.json"), `{"content":"old-home"}`)
 
 	got := snapshotDir(opts, ClaudeTarget)
-	want := filepath.Join(docs, "SigxorRouter", "agent-backup", ClaudeTarget)
+	want := filepath.Join(wantRoot, ClaudeTarget)
 	if got != want {
 		t.Fatalf("快照目录 = %q，期望 %q", got, want)
 	}
@@ -756,12 +760,12 @@ func TestSnapshotImportsLegacyDirsReadOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(data) != `{"content":"old"}` {
+	if string(data) != `{"content":"old-flat"}` {
 		t.Fatalf("导入内容 = %q", data)
 	}
 
 	gotCodex := snapshotDir(opts, CodexTarget)
-	wantCodex := filepath.Join(docs, "SigxorRouter", "agent-backup", CodexTarget)
+	wantCodex := filepath.Join(wantRoot, CodexTarget)
 	if gotCodex != wantCodex {
 		t.Fatalf("快照目录 = %q，期望 %q", gotCodex, wantCodex)
 	}
@@ -769,12 +773,24 @@ func TestSnapshotImportsLegacyDirsReadOnly(t *testing.T) {
 		t.Fatalf("旧文档目录快照未导入: %v", err)
 	}
 
-	// 只读导入：旧目录保持原样。
-	if _, err := os.Stat(filepath.Join(legacyHome, "settings.json")); err != nil {
-		t.Fatalf("旧主目录快照应保持原样: %v", err)
+	gotOpenCode := snapshotDir(opts, OpenCodeTarget)
+	wantOpenCode := filepath.Join(wantRoot, OpenCodeTarget)
+	if gotOpenCode != wantOpenCode {
+		t.Fatalf("快照目录 = %q，期望 %q", gotOpenCode, wantOpenCode)
 	}
-	if _, err := os.Stat(filepath.Join(legacyDocs, "config.toml")); err != nil {
-		t.Fatalf("旧文档目录快照应保持原样: %v", err)
+	if _, err := os.Stat(filepath.Join(wantOpenCode, "config.json")); err != nil {
+		t.Fatalf("旧主目录快照未导入: %v", err)
+	}
+
+	// 只读导入：旧目录保持原样。
+	for _, legacy := range []struct{ dir, file string }{
+		{legacyFlat, "settings.json"},
+		{legacyDocs, "config.toml"},
+		{legacyHome, "config.json"},
+	} {
+		if _, err := os.Stat(filepath.Join(legacy.dir, legacy.file)); err != nil {
+			t.Fatalf("旧快照目录应保持原样: %v", err)
+		}
 	}
 }
 

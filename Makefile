@@ -32,7 +32,6 @@ PS ?= $(if $(wildcard C:/Program$(sp)Files/PowerShell/7/pwsh.exe),pwsh,powershel
 BINARY    := SigxorRouter
 DIST_DIR  := dist
 RELEASE_DIR := publish/release
-PLATFORMS := windows/amd64 linux/amd64 darwin/amd64 darwin/arm64
 VER       := $(strip $(file <VERSION))
 RELEASE_ARGS ?=
 ARGS         ?=
@@ -58,8 +57,7 @@ ifneq ($(filter command line environment override,$(origin RELEASE_DATE)),)
   BUILD_ARGS += -ReleaseDate "$(RELEASE_DATE)"
 endif
 
-.PHONY: help run build publish package dist web clean sync-frontend \
-        test verify release
+.PHONY: help run build publish package clean test verify release
 
 help:
 	@echo "SigxorRouter - available commands"
@@ -69,9 +67,6 @@ help:
 	@echo "  make build           build $(DIST_DIR)/$(BINARY).exe (Wails desktop) with config, CONFIGURATION.md and NOTICE"
 	@echo "  make publish         portable zip -> $(RELEASE_DIR)/$(BINARY)-<ver>-win-x64.zip"
 	@echo "  make package         NSIS setup -> $(DIST_DIR)/installer/ (runs build, needs makensis)"
-	@echo "  make sync-frontend   check frontend build note"
-	@echo "  make dist            cross-compile $(words $(PLATFORMS)) platforms into $(DIST_DIR)/"
-	@echo "  make web             build Linux server binary (serve + embedded panel) into $(DIST_DIR)/web/"
 	@echo "  make test            run Go unit tests"
 	@echo "  make verify          check VERSION / wails.json / CHANGELOG agree"
 	@echo "  make release         verify, then tag vX.Y.Z and push"
@@ -82,9 +77,6 @@ help:
 run:
 	@$(PS) -NoProfile -ExecutionPolicy Bypass -File scripts/run.ps1 -Listen "$(DEV_LISTEN)"
 
-sync-frontend:
-	@$(PS) -NoProfile -ExecutionPolicy Bypass -File scripts/sync-frontend.ps1
-
 build:
 	@$(PS) -NoProfile -ExecutionPolicy Bypass -File scripts/build.ps1 $(BUILD_ARGS)
 
@@ -94,12 +86,6 @@ publish: build
 package: build
 	@$(PS) -NoProfile -ExecutionPolicy Bypass -File scripts/build-installer.ps1 $(INSTALLER_ARGS)
 	@echo "[ok] installer -> $(DIST_DIR)/installer"
-
-dist:
-	@$(PS) -NoProfile -ExecutionPolicy Bypass -File scripts/dist.ps1 $(BUILD_ARGS)
-
-web:
-	@$(PS) -NoProfile -ExecutionPolicy Bypass -File scripts/web.ps1 $(BUILD_ARGS)
 
 clean:
 	@$(PS) -NoProfile -ExecutionPolicy Bypass -File scripts/clean.ps1

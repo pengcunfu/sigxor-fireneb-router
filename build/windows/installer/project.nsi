@@ -49,6 +49,8 @@ ManifestDPIAware true
 !define LEGACY_UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_LEGACY_NAME}"
 !define LEGACY_UNINST_KEY2 "Software\Microsoft\Windows\CurrentVersion\Uninstall\FirenebFirenebRouter"
 !define RUN_KEY "Software\Microsoft\Windows\CurrentVersion\Run"
+; 用户数据目录（DATA-01）：配置、凭证、计费规则、统计库与日志统一放在这里，安装目录只放程序文件
+!define DATA_DIR "$DOCUMENTS\FNSoftware\${APP_NAME}"
 !define SHORTCUT_DESC "SigxorRouter 燧岚路由：按时段自动切换上游的本地多协议代理"
 !define LEGACY_INSTALL_DIR "$LOCALAPPDATA\Programs\${APP_LEGACY_NAME}"
 !define LEGACY_INSTALL_DIR_PF "$PROGRAMFILES64\Fireneb\${APP_LEGACY_NAME}"
@@ -77,7 +79,7 @@ VIAddVersionKey "LegalCopyright" "Copyright (c) 2026 pengcunfu"
 !define MUI_UNICON "${ICON_FILE}"
 !define MUI_ABORTWARNING
 !define MUI_WELCOMEPAGE_TITLE "安装 ${APP_DISPLAY_NAME} ${VERSION}"
-!define MUI_WELCOMEPAGE_TEXT "${APP_DISPLAY_NAME}（SigxorRouter）是按时段自动切换上游的本地多协议代理。$\r$\n$\r$\n安装到当前用户目录，无需管理员权限；配置、凭证与统计库保存在安装目录，接入快照保存在「文档\SigxorRouter」。旧版 FirenebRouter 的配置与数据会复制到新目录后继续使用。$\r$\n$\r$\n点击「下一步」继续。"
+!define MUI_WELCOMEPAGE_TEXT "${APP_DISPLAY_NAME}（SigxorRouter）是按时段自动切换上游的本地多协议代理。$\r$\n$\r$\n安装到当前用户目录，无需管理员权限；配置、凭证与统计库保存在「文档\FNSoftware\SigxorRouter」，安装目录只放程序文件。旧版放在安装目录里的配置与数据会只读导入到新数据目录后继续使用。$\r$\n$\r$\n点击「下一步」继续。"
 !define MUI_FINISHPAGE_TITLE "${APP_DISPLAY_NAME} 安装完成"
 !define MUI_FINISHPAGE_TEXT "${APP_DISPLAY_NAME} ${VERSION} 已安装到你的电脑。$\r$\n$\r$\n启动后驻留托盘并运行本地代理；开始菜单「SigxorRouter」目录下提供「燧岚路由」入口。"
 !define MUI_FINISHPAGE_RUN "$INSTDIR\${APP_EXE}"
@@ -98,27 +100,32 @@ VIAddVersionKey "LegalCopyright" "Copyright (c) 2026 pengcunfu"
 LangString DESC_SecMain ${LANG_SIMPCHINESE} "主程序、开始菜单快捷方式与卸载程序。"
 LangString DESC_SecDesktop ${LANG_SIMPCHINESE} "在桌面创建 ${APP_DISPLAY_NAME} 快捷方式。"
 
-; ---------- 旧版用户数据只读复制 ----------
+; ---------- 旧版用户数据只读复制到数据目录（DATA-05） ----------
 !macro MigrateLegacyData LEGACY_DIR
   ${If} ${FileExists} "${LEGACY_DIR}\config.json"
-  ${AndIfNot} ${FileExists} "$INSTDIR\config.json"
-    CopyFiles /SILENT "${LEGACY_DIR}\config.json" "$INSTDIR"
+  ${OrIf} ${FileExists} "${LEGACY_DIR}\keys.json"
+  ${OrIf} ${FileExists} "${LEGACY_DIR}\data\*.*"
+    CreateDirectory "${DATA_DIR}"
+  ${EndIf}
+  ${If} ${FileExists} "${LEGACY_DIR}\config.json"
+  ${AndIfNot} ${FileExists} "${DATA_DIR}\config.json"
+    CopyFiles /SILENT "${LEGACY_DIR}\config.json" "${DATA_DIR}"
   ${EndIf}
   ${If} ${FileExists} "${LEGACY_DIR}\pricing.json"
-  ${AndIfNot} ${FileExists} "$INSTDIR\pricing.json"
-    CopyFiles /SILENT "${LEGACY_DIR}\pricing.json" "$INSTDIR"
+  ${AndIfNot} ${FileExists} "${DATA_DIR}\pricing.json"
+    CopyFiles /SILENT "${LEGACY_DIR}\pricing.json" "${DATA_DIR}"
   ${EndIf}
-  ${IfNot} ${FileExists} "$INSTDIR\keys.json"
+  ${IfNot} ${FileExists} "${DATA_DIR}\keys.json"
     ${If} ${FileExists} "${LEGACY_DIR}\keys.json"
-      CopyFiles /SILENT "${LEGACY_DIR}\keys.json" "$INSTDIR"
+      CopyFiles /SILENT "${LEGACY_DIR}\keys.json" "${DATA_DIR}"
     ${ElseIf} ${FileExists} "${LEGACY_DIR}\fireneb-router-*-keys.json"
-      CopyFiles /SILENT "${LEGACY_DIR}\fireneb-router-*-keys.json" "$INSTDIR"
+      CopyFiles /SILENT "${LEGACY_DIR}\fireneb-router-*-keys.json" "${DATA_DIR}"
     ${EndIf}
   ${EndIf}
   ${If} ${FileExists} "${LEGACY_DIR}\data\*.*"
-  ${AndIfNot} ${FileExists} "$INSTDIR\data\*.*"
-    CreateDirectory "$INSTDIR\data"
-    CopyFiles /SILENT "${LEGACY_DIR}\data\*.*" "$INSTDIR\data"
+  ${AndIfNot} ${FileExists} "${DATA_DIR}\data\sigxor-router-stats.db"
+    CreateDirectory "${DATA_DIR}\data"
+    CopyFiles /SILENT "${LEGACY_DIR}\data\*.*" "${DATA_DIR}\data"
   ${EndIf}
 !macroend
 
@@ -158,8 +165,9 @@ Section "主程序" SecMain
   Delete "$DESKTOP\${APP_DISPLAY_NAME}.lnk"
   Delete "$DESKTOP\${APP_LEGACY_NAME}.lnk"
 
-  ; 把旧版配置、凭证与统计库复制到新安装目录，保留用户数据
+  ; 把旧版配置、凭证与统计库只读复制到用户数据目录，保留用户数据
   SetOutPath "$INSTDIR"
+  !insertmacro MigrateLegacyData "$INSTDIR"
   !insertmacro MigrateLegacyData "${LEGACY_INSTALL_DIR}"
   !insertmacro MigrateLegacyData "${LEGACY_INSTALL_DIR_PF}"
   !insertmacro MigrateLegacyData "${LEGACY_INSTALL_DIR_PF2}"
@@ -256,16 +264,6 @@ Section "Uninstall"
   Delete "$INSTDIR\${UNINST_EXE}"
   RMDir "$INSTDIR"
 
-  MessageBox MB_YESNO|MB_ICONQUESTION "是否同时删除用户数据（config.json、凭证、统计库与日志）？$\r$\n$\r$\n位置：$INSTDIR 与 $DOCUMENTS\SigxorRouter$\r$\n旧版目录中的配置与文档\FirenebRouter 不会被删除。$\r$\n选择「否」将保留数据，以后重新安装可继续使用。" /SD IDNO IDNO KeepData
-  Delete "$INSTDIR\config.json"
-  Delete "$INSTDIR\config.json.bak"
-  Delete "$INSTDIR\pricing.json"
-  Delete "$INSTDIR\keys.json"
-  Delete "$INSTDIR\keys.json.bak"
-  Delete "$INSTDIR\fireneb-router-*-keys.json"
-  RMDir /r "$INSTDIR\data"
-  RMDir /r "$INSTDIR\logs"
-  RMDir /r "$DOCUMENTS\SigxorRouter"
-  RMDir "$INSTDIR"
-  KeepData:
+  ; 卸载保留用户数据目录（DATA-06）：文档\FNSoftware\SigxorRouter 与安装目录中
+  ; 旧版遗留的配置、凭证、统计库与日志都不删除，以后重新安装可继续使用。
 SectionEnd

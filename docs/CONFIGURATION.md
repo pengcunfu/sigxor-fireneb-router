@@ -10,23 +10,27 @@
 
 | 文件 | 默认位置 | 说明 |
 | --- | --- | --- |
-| `config.json` | 可执行文件同目录 | 主配置；可用 `-c/--config` 指定其他路径 |
+| `config.json` | 用户数据目录 `文档\FNSoftware\SigxorRouter\` | 主配置；可用 `-c/--config` 指定其他路径 |
 | `CONFIGURATION.md` / `NOTICE` | 可执行文件同目录 | 配置说明与版权声明文件，随构建产物一起分发 |
 | `data\` | 配置文件同目录 | 运行数据目录，存放统计数据库与 pid 文件 |
-| `sigxor-router-<配置名>.pid` | `data\` 目录 | 后台进程 pid，例如 `config.json` → `data\sigxor-router-config.pid` |
-| 日志 | `log_file` 指定 | 按天切分，见第 8 节 |
+| `sigxor-router-<配置名>.pid` | `data\` 目录 | 后台进程 pid，例如 `config.json` → `data/sigxor-router-config.pid` |
+| `logs\` | 配置文件同目录 | 运行日志，按天切分，见第 8 节 |
 | 调用统计 | `stats_file` 指定 | 默认 SQLite 数据库 `data\sigxor-router-stats.db`（改名前的 `fireneb-router-stats.db` 只读导入） |
 | `keys.json` | 配置文件同目录 | 访问凭证，独立于 `config.json`；旧版 `fireneb-router-<配置名>-keys.json` 会只读导入为 `keys.json` |
+| `pricing.json` | 配置文件同目录 | 计费规则，在面板「计费规则」页维护 |
 | `config.json.bak` | 配置文件同目录 | 面板保存配置或切换默认模型前的滚动备份（只留一份） |
+| `agent-backup\` | 配置文件同目录 | 客户端一键接入前的配置快照 |
 
-配置文件里的 `log_file` 如果是相对路径，**按配置文件所在目录解析**；`stats_file` 如果是相对路径，**按配置文件同目录的 `data` 目录解析**（默认配置与可执行文件同目录，因此 `data` 就在可执行文件目录下），都不是按当前工作目录解析。升级前放在配置文件同目录的统计库（含 `-wal` / `-shm` 伴生文件）与改名前的 `fireneb-router-stats.db` 会在首次加载配置时只读导入 `data\sigxor-router-stats.db`，不修改、不删除旧文件。
+用户数据目录遵循 DATA-01「数据与可执行文件分离」：Windows 为 `文档\FNSoftware\SigxorRouter\`（跟随用户的文档目录重定向，例如 `D:\Data\Documents\FNSoftware\SigxorRouter\`），Linux 为 `~/Documents/FNSoftware/SigxorRouter/`。环境变量 `SIGXORROUTER_HOME` 可覆盖数据目录，供开发调试与独立实例使用；安装目录只放可执行文件与随程序分发的静态资源。旧版放在可执行文件同目录的 `config.json`、`pricing.json`、`keys.json`、`data\` 与 `logs\` 会在首次访问时只读导入到数据目录，不修改、不删除旧文件。
 
-开发模式（`wails dev` / `make run`）与正式版并存：读项目根目录的 `config.json`，监听 `127.0.0.1:4179`（忽略配置里的 `listen`，不写回文件；可用 `SIGXORROUTER_DEV_LISTEN` 覆盖），不做单实例限制、不读写 pid 文件、不提供开机自启切换。`make build` / `make dist` / `make web` 不带 `dev` 标签，行为与正式版一致。
+配置文件里的 `log_file` 如果是相对路径，**按配置文件所在目录解析**；`stats_file` 如果是相对路径，**按配置文件同目录的 `data` 目录解析**（默认配置位于 `文档\FNSoftware\SigxorRouter\`，因此 `data` 也在数据目录下），都不是按当前工作目录解析。升级前放在配置文件同目录的统计库（含 `-wal` / `-shm` 伴生文件）与改名前的 `fireneb-router-stats.db` 会在首次加载配置时只读导入 `data\sigxor-router-stats.db`，不修改、不删除旧文件。
 
-首次部署先生成模板：
+开发模式（`wails dev` / `make run`）与正式版并存：读项目根目录的 `config.json`，监听 `127.0.0.1:4179`（忽略配置里的 `listen`，不写回文件；可用 `SIGXORROUTER_DEV_LISTEN` 覆盖），不做单实例限制、不读写 pid 文件、不提供开机自启切换。`make build` / `.\scripts\dist.ps1` / `.\scripts\web.ps1` 不带 `dev` 标签，行为与正式版一致。
+
+首次部署先生成模板（写入用户数据目录 `文档\FNSoftware\SigxorRouter\config.json`）：
 
 ```bat
-dist\SigxorRouter.exe gen-config
+SigxorRouter gen-config
 ```
 
 `gen-config` 不会覆盖已经存在的 `config.json`。生成后至少替换 3 个占位 Key：DeepSeek 官方 Key、火山 Ark Key（可选）、MiniMax 订阅 Key。
@@ -388,7 +392,7 @@ query 参数（例如 Claude Code 的 `?beta=true`）原样保留。流式响应
 
 - `config.json.bak` 是面板保存/切换模型前的上一版配置；
 - `SigxorRouter config claude|codex` 修改客户端配置前会生成 `.bak-<时间戳>`；
-- 客户端一键接入另有快照机制，可在面板里点「还原」；快照存放在用户「文档」目录下的 `SigxorRouter\agent-backup`（旧版 `文档\FirenebRouter\agent-backup` 与用户主目录 `.fireneb-router` 的快照会在首次访问时只读导入，不修改、不删除旧目录）。
+- 客户端一键接入另有快照机制，可在面板里点「还原」；快照存放在用户「文档」目录下的 `FNSoftware\SigxorRouter\agent-backup`（旧版 `文档\SigxorRouter\agent-backup`、`文档\FirenebRouter\agent-backup` 与用户主目录 `.fireneb-router` 的快照会在首次访问时只读导入，不修改、不删除旧目录）。
 
 ---
 
@@ -714,7 +718,7 @@ codex -m minimax-m3
 
 | 现象 | 原因 | 处理 |
 | --- | --- | --- |
-| 启动报「配置文件不存在」 | 可执行文件同目录没有 `config.json` | 运行 `SigxorRouter gen-config`，或 `-c` 指定路径 |
+| 启动报「配置文件不存在」 | 用户数据目录下没有 `config.json` | 运行 `SigxorRouter gen-config`，或 `-c` 指定路径 |
 | 启动报 `providers 不能为空` | 配置缺少 providers | 按第 1、3 节补齐 |
 | 启动报 `default_provider ... 不在 providers 中` | 名字拼错或大小写不一致 | provider 名区分大小写，改成完全一致 |
 | 启动报 `default_model ... 不在 models 中` | 默认模型没配置 | 先在 `models` 中加键，或清空 `default_model` |
@@ -752,17 +756,16 @@ codex -m minimax-m3
 
 ```bat
 make build          :: 本机构建 Wails 桌面程序
-make dist           :: 交叉编译 windows/linux/darwin
+.\scripts\dist.ps1           :: 交叉编译 windows/linux/darwin
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build.ps1   :: 没装 make 时的 Windows 构建脚本
 ```
 
 构建会把以下内容放进 `dist\`，与可执行文件同目录：
 
 - `SigxorRouter.exe`（或平台对应二进制）
-- `config.json`（根目录存在时复制）
 - `CONFIGURATION.md`（完整配置文档）
 - `NOTICE`（版权与第三方组件声明）
 
-首次运行会在可执行文件同目录生成 `data\` 目录，用于存放统计数据库和 pid 文件；运行日志仍在配置里的 `log_file` 指定位置（默认 `logs\`）。
+配置与运行数据不在 `dist\`：首次运行会在用户数据目录 `文档\FNSoftware\SigxorRouter\` 下生成配置、`data\`（统计数据库与 pid 文件）与 `logs\`（运行日志）。
 
-`make dist` 的发布包同样会把文档放在二进制旁边。分发时可以直接把整个 `dist\` 目录交给使用者；`config.json` 含 Key，发布前请自行移除或替换为模板。
+`.\scripts\dist.ps1` 的发布包同样会把文档放在二进制旁边。分发时可以直接把整个 `dist\` 目录交给使用者；`config.json` 含 Key，位于用户数据目录，不要打包进发布产物。

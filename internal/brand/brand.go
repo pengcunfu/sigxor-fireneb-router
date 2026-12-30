@@ -40,8 +40,8 @@ const (
 	// LegacyStatsFile 是改名前的默认统计库文件名，用于只读导入旧数据。
 	LegacyStatsFile = "fireneb-router-stats.db"
 
-	// DataDirName 是运行数据目录名：统计数据库、pid 文件等放在
-	// 配置文件同目录（通常即可执行文件同目录）的 data 目录下。
+	// DataDirName 是配置同目录下的运行数据子目录名：统计数据库、pid 文件等
+	// 放在配置文件同目录的 data 目录下。
 	DataDirName = "data"
 
 	// CodexProvider 是 Codex 启动器里的 model_provider 名。
@@ -53,7 +53,7 @@ const (
 )
 
 // DataDir 返回配置文件所在目录下的 data 目录。
-// 默认配置文件与可执行文件同目录，因此 data 即位于可执行目录下。
+// 默认配置文件位于用户数据目录（文档\FNSoftware\SigxorRouter），因此 data 在其下。
 func DataDir(cfgPath string) string {
 	return filepath.Join(filepath.Dir(cfgPath), DataDirName)
 }

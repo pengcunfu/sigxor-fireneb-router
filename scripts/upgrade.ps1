@@ -6,7 +6,7 @@
 #   powershell -NoProfile -ExecutionPolicy Bypass -File scripts\upgrade.ps1 `
 #       -From dist\SigxorRouter.exe `
 #       -To D:\App\Tools\SigxorRouter\SigxorRouter.exe `
-#       -Config D:\App\Tools\SigxorRouter\config.json [-DryRun]
+#       -Config D:\Data\Documents\FNSoftware\SigxorRouter\config.json [-DryRun]
 #
 # Windows only.
 param(

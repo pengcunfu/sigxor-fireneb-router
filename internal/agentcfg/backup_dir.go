@@ -6,23 +6,24 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/pengcunfu/sigxor-router/internal/apppaths"
 	"github.com/pengcunfu/sigxor-router/internal/brand"
 )
 
 // backupRoot 返回配置快照的根目录：优先 BackupDir，其次用户「文档」目录下的
-// SigxorRouter\agent-backup，不再放进用户主目录。
-// 改名前的旧快照目录（文档\FirenebRouter 与用户主目录 .fireneb-router）
-// 会在首次访问时只读导入，不修改、不删除旧目录。
+// FNSoftware\SigxorRouter\agent-backup，不再放进用户主目录。
+// 旧快照目录（文档\SigxorRouter、文档\FirenebRouter 与用户主目录
+// .fireneb-router）会在首次访问时只读导入，不修改、不删除旧目录。
 func backupRoot(opts SetupOptions) string {
 	if dir := strings.TrimSpace(opts.BackupDir); dir != "" {
 		return dir
 	}
-	docs := documentsDir(opts.Home)
+	docs := apppaths.DocumentsDir(opts.Home)
 	if docs == "" {
 		// 取不到文档目录时退回用户主目录，保证还原功能仍可用。
 		return filepath.Join(opts.Home, ".sigxor-router", "agent-backup")
 	}
-	dir := filepath.Join(docs, brand.Binary, "agent-backup")
+	dir := filepath.Join(docs, apppaths.VendorDirName, brand.Binary, "agent-backup")
 	if _, err := os.Stat(dir); os.IsNotExist(err) {
 		for _, legacy := range legacyBackupRoots(opts) {
 			if _, err := os.Stat(legacy); err != nil {
@@ -36,12 +37,16 @@ func backupRoot(opts SetupOptions) string {
 	return dir
 }
 
-// legacyBackupRoots 是改名前的快照根目录：文档\FirenebRouter\agent-backup
-// 与更早的用户主目录 .fireneb-router\agent-backup。
+// legacyBackupRoots 是旧快照根目录：迁入文档\FNSoftware 之前的
+// 文档\SigxorRouter\agent-backup、改名前的文档\FirenebRouter\agent-backup
+// 与更早的用户主目录 .fireneb-router\agent-backup，按从新到旧排列。
 func legacyBackupRoots(opts SetupOptions) []string {
 	var roots []string
-	if docs := documentsDir(opts.Home); docs != "" {
-		roots = append(roots, filepath.Join(docs, "FirenebRouter", "agent-backup"))
+	if docs := apppaths.DocumentsDir(opts.Home); docs != "" {
+		roots = append(roots,
+			filepath.Join(docs, brand.Binary, "agent-backup"),
+			filepath.Join(docs, "FirenebRouter", "agent-backup"),
+		)
 	}
 	if opts.Home != "" {
 		roots = append(roots, filepath.Join(opts.Home, ".fireneb-router", "agent-backup"))

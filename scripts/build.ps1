@@ -75,13 +75,6 @@ if ($wails) {
   if ($code -ne 0) { Fail "go build failed" }
 }
 
-$cfg = Join-Path $root 'config.json'
-if (Test-Path -LiteralPath $cfg -PathType Leaf) {
-  Copy-Item -LiteralPath $cfg -Destination $dist -Force
-} else {
-  Write-Host "[skip] config.json not found: run dist/$binName gen-config"
-}
-
 $doc = Join-Path $root 'docs/CONFIGURATION.md'
 if (Test-Path -LiteralPath $doc -PathType Leaf) {
   Copy-Item -LiteralPath $doc -Destination $dist -Force

@@ -5,7 +5,7 @@
 #   powershell -NoProfile -ExecutionPolicy Bypass -File scripts\upgrade-all.ps1 `
 #       -From dist\SigxorRouter.exe `
 #       -To D:\App\Tools\SigxorRouter\SigxorRouter.exe `
-#       -Config D:\App\Tools\SigxorRouter\config.json `
+#       -Config D:\Data\Documents\FNSoftware\SigxorRouter\config.json `
 #       [-Bump | -Version v0.9.0] [-Commit ...] [-ReleaseDate ...] [-DryRun]
 param(
   [string]$From = '',
