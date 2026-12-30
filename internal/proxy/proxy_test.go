@@ -11,9 +11,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/fireneb/fireneb-router/internal/config"
-	"github.com/fireneb/fireneb-router/internal/logx"
-	"github.com/fireneb/fireneb-router/internal/stats"
+	"github.com/pengcunfu/sigxor-router/internal/config"
+	"github.com/pengcunfu/sigxor-router/internal/logx"
+	"github.com/pengcunfu/sigxor-router/internal/stats"
 )
 
 func TestUpstreamPath(t *testing.T) {

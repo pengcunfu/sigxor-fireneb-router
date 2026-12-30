@@ -11,9 +11,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/fireneb/fireneb-router/internal/agentcfg"
-	"github.com/fireneb/fireneb-router/internal/config"
-	"github.com/fireneb/fireneb-router/internal/keys"
+	"github.com/pengcunfu/sigxor-router/internal/agentcfg"
+	"github.com/pengcunfu/sigxor-router/internal/config"
+	"github.com/pengcunfu/sigxor-router/internal/keys"
 )
 
 // maxKeyBodyBytes 是凭证接口的请求体上限。

@@ -5,7 +5,7 @@ import (
 	"io"
 	"net/http"
 
-	"github.com/fireneb/fireneb-router/internal/agentcfg"
+	"github.com/pengcunfu/sigxor-router/internal/agentcfg"
 )
 
 // maxAgentConfigBytes 是单次保存的请求体上限。models.json 可能很大，留足余量。

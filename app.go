@@ -13,14 +13,14 @@ import (
 	"sync"
 	"time"
 
-	"github.com/fireneb/fireneb-router/internal/appinfo"
-	"github.com/fireneb/fireneb-router/internal/brand"
-	"github.com/fireneb/fireneb-router/internal/config"
-	"github.com/fireneb/fireneb-router/internal/desktop"
-	"github.com/fireneb/fireneb-router/internal/devmode"
-	"github.com/fireneb/fireneb-router/internal/tray"
-	"github.com/fireneb/fireneb-router/internal/web"
-	"github.com/fireneb/fireneb-router/internal/winfocus"
+	"github.com/pengcunfu/sigxor-router/internal/appinfo"
+	"github.com/pengcunfu/sigxor-router/internal/brand"
+	"github.com/pengcunfu/sigxor-router/internal/config"
+	"github.com/pengcunfu/sigxor-router/internal/desktop"
+	"github.com/pengcunfu/sigxor-router/internal/devmode"
+	"github.com/pengcunfu/sigxor-router/internal/tray"
+	"github.com/pengcunfu/sigxor-router/internal/web"
+	"github.com/pengcunfu/sigxor-router/internal/winfocus"
 
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
@@ -46,10 +46,10 @@ func NewApp(baseURL string) *App {
 	return &App{baseURL: strings.TrimRight(strings.TrimSpace(baseURL), "/")}
 }
 
-const eventShowPanel = "fireneb:show-panel"
+const eventShowPanel = "sigxor:show-panel"
 
 // eventStatsUpdated 在统计库有新记录时抛给前端，前端收到后重新拉取数据。
-const eventStatsUpdated = "fireneb:stats-updated"
+const eventStatsUpdated = "sigxor:stats-updated"
 
 // startup 在 Wails 启动时连接后台进程的事件流。
 func (a *App) startup(ctx context.Context) {

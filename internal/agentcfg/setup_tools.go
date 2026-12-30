@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/fireneb/fireneb-router/internal/brand"
-	"github.com/fireneb/fireneb-router/internal/confedit"
+	"github.com/pengcunfu/sigxor-router/internal/brand"
+	"github.com/pengcunfu/sigxor-router/internal/confedit"
 	"gopkg.in/yaml.v3"
 )
 

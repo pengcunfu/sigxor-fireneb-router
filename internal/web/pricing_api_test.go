@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/fireneb/fireneb-router/internal/config"
+	"github.com/pengcunfu/sigxor-router/internal/config"
 )
 
 func TestDashboardPricingAPI(t *testing.T) {

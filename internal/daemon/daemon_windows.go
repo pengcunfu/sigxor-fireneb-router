@@ -13,9 +13,9 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/fireneb/fireneb-router/internal/brand"
-	"github.com/fireneb/fireneb-router/internal/config"
-	"github.com/fireneb/fireneb-router/internal/logx"
+	"github.com/pengcunfu/sigxor-router/internal/brand"
+	"github.com/pengcunfu/sigxor-router/internal/config"
+	"github.com/pengcunfu/sigxor-router/internal/logx"
 
 	"golang.org/x/sys/windows"
 )

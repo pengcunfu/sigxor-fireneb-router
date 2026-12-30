@@ -6,9 +6,9 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/fireneb/fireneb-router/internal/config"
-	"github.com/fireneb/fireneb-router/internal/keys"
-	"github.com/fireneb/fireneb-router/internal/web"
+	"github.com/pengcunfu/sigxor-router/internal/config"
+	"github.com/pengcunfu/sigxor-router/internal/keys"
+	"github.com/pengcunfu/sigxor-router/internal/web"
 )
 
 // cmdWeb 单独启动统计面板。

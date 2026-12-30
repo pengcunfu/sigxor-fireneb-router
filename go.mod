@@ -1,4 +1,4 @@
-module github.com/fireneb/fireneb-router
+module github.com/pengcunfu/sigxor-router
 
 go 1.26.0
 

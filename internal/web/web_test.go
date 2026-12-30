@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fireneb/fireneb-router/internal/stats"
+	"github.com/pengcunfu/sigxor-router/internal/stats"
 )
 
 func TestDashboardServesPageAndAPI(t *testing.T) {
@@ -55,7 +55,7 @@ func TestDashboardServesPageAndAPI(t *testing.T) {
 			t.Fatalf("状态码 = %d, want 200", res.StatusCode)
 		}
 		body, _ := io.ReadAll(res.Body)
-		if !strings.Contains(string(body), "FirenebRouter") {
+		if !strings.Contains(string(body), "燧岚路由") {
 			t.Errorf("返回的不是面板页面: %s", body[:min(200, len(body))])
 		}
 	})

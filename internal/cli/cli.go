@@ -1,4 +1,4 @@
-// Package cli 实现 FirenebRouter 的命令行入口：参数解析、命令分发与帮助。
+// Package cli 实现 SigxorRouter 的命令行入口：参数解析、命令分发与帮助。
 //
 // 桌面壳（Wails）仍留在根 main 包，这里通过 Options.RunDesktop 回调进入桌面模式；
 // 其余子命令（serve / stats / config / web / gen-config 等）与平台无关。
@@ -11,18 +11,18 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/fireneb/fireneb-router/internal/brand"
-	"github.com/fireneb/fireneb-router/internal/config"
-	"github.com/fireneb/fireneb-router/internal/daemon"
-	"github.com/fireneb/fireneb-router/internal/devmode"
-	"github.com/fireneb/fireneb-router/internal/logx"
-	"github.com/fireneb/fireneb-router/internal/web"
+	"github.com/pengcunfu/sigxor-router/internal/brand"
+	"github.com/pengcunfu/sigxor-router/internal/config"
+	"github.com/pengcunfu/sigxor-router/internal/daemon"
+	"github.com/pengcunfu/sigxor-router/internal/devmode"
+	"github.com/pengcunfu/sigxor-router/internal/logx"
+	"github.com/pengcunfu/sigxor-router/internal/web"
 )
 
 // adminTokenEnv 是面板管理令牌的环境变量名，优先级低于 --admin-token。
 //
 // 推荐用 systemd 的 EnvironmentFile 注入，避免令牌出现在进程命令行里。
-const adminTokenEnv = "FIRENEB_ROUTER_ADMIN_TOKEN"
+const adminTokenEnv = "SIGXORROUTER_ADMIN_TOKEN"
 
 // Options 是根 main 包注入的运行时依赖。
 type Options struct {

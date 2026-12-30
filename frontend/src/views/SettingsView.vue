@@ -189,7 +189,7 @@ async function save() {
     const data = await saveConfig(collect())
     const restart = data.restart_required || []
     if (restart.length) {
-      restartHint.value = '已写入配置。以下字段需重启 FirenebRouter 后生效：' + restart.join('、')
+      restartHint.value = '已写入配置。以下字段需重启 燧岚路由后生效：' + restart.join('、')
       ElMessage.warning('已保存；部分字段需重启')
     } else {
       restartHint.value = ''

@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/fireneb/fireneb-router/internal/brand"
-	"github.com/fireneb/fireneb-router/internal/confedit"
+	"github.com/pengcunfu/sigxor-router/internal/brand"
+	"github.com/pengcunfu/sigxor-router/internal/confedit"
 )
 
 const (
@@ -25,13 +25,13 @@ const (
 	DSHTarget      = "dsh"
 
 	// CodexProviderKey 是 Codex 配置里指向本代理的 provider 名，与启动脚本一致。
-	CodexProviderKey = "fireneb-router"
+	CodexProviderKey = "sigxor-router"
 	// OpenCodeProviderKey / PiProviderKey / DSHProviderKey 是其余客户端配置里指向本代理的 provider 名。
-	OpenCodeProviderKey = "fireneb-router"
-	PiProviderKey       = "fireneb-router"
-	DSHProviderKey      = "fireneb-router"
+	OpenCodeProviderKey = "sigxor-router"
+	PiProviderKey       = "sigxor-router"
+	DSHProviderKey      = "sigxor-router"
 	// DSHCredentialRef 是 DeepSeek Harness 凭据文件里引用本代理 Token 的键名。
-	DSHCredentialRef = "FIRENEB_ROUTER_API_KEY"
+	DSHCredentialRef = "SIGXORROUTER_API_KEY"
 )
 
 // SetupOptions 描述一键接入需要的运行参数。
@@ -46,7 +46,7 @@ type SetupOptions struct {
 	// 为空时退回旧版占位 token（仅用于未启用凭证校验的场景）。
 	Token string
 	// BackupDir 是配置快照的存放根目录，空则使用用户「文档」目录下的
-	// FirenebRouter\agent-backup。
+	// SigxorRouter\agent-backup。
 	BackupDir string
 }
 
@@ -697,7 +697,7 @@ func applyCodexCatalogEntry(obj map[string]any, e codexCatalogEntry) {
 	}
 }
 
-// codexCatalogDescription 是 FirenebRouter 生成的模型条目描述。
+// codexCatalogDescription 是 SigxorRouter 生成的模型条目描述。
 func codexCatalogDescription(slug string) string {
 	return brand.Name + " · " + slug
 }
@@ -911,18 +911,16 @@ func listSnapshots(opts SetupOptions, targetID string) ([]fileSnapshot, error) {
 }
 
 // snapshotDir 是某个目标的快照目录。
-// 旧版放在用户主目录 `.fireneb-router` 下的快照会在首次访问时
-// 自动迁移到文档目录。
+// 改名前的旧快照目录会在首次访问时只读导入到文档目录。
 func snapshotDir(opts SetupOptions, targetID string) string {
 	dir := filepath.Join(backupRoot(opts), targetID)
 	if _, err := os.Stat(dir); os.IsNotExist(err) {
-		for _, legacyRoot := range legacyBackupRoots(opts.Home) {
+		for _, legacyRoot := range legacyBackupRoots(opts) {
 			legacy := filepath.Join(legacyRoot, targetID)
 			if _, err := os.Stat(legacy); err != nil {
 				continue
 			}
-			if err := migrateDir(legacy, dir); err == nil {
-				cleanupEmptyDirs(legacyRoot)
+			if err := importDir(legacy, dir); err == nil {
 				break
 			}
 		}

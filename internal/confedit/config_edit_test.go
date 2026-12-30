@@ -10,7 +10,7 @@ func TestJSONObjPreservesKeyOrder(t *testing.T) {
 	src := `{
   "env": {
     "ANTHROPIC_BASE_URL": "http://127.0.0.1:4169",
-    "ANTHROPIC_AUTH_TOKEN": "fireneb-router-local"
+    "ANTHROPIC_AUTH_TOKEN": "sigxor-router-local"
   },
   "permissions": {
     "defaultMode": "bypassPermissions"
@@ -171,7 +171,7 @@ func TestFormatJSONValue(t *testing.T) {
 
 const sampleTOML = `# 顶层注释
 model = "auto"
-model_provider = "fireneb-router"
+model_provider = "sigxor-router"
 sandbox_mode = "danger-full-access"
 
 [model_providers.minimax]
@@ -207,7 +207,7 @@ func TestParseTOMLSections(t *testing.T) {
 	if v, ok := top.values["model"]; !ok || v != `"auto"` {
 		t.Errorf("顶层 model = %q (ok=%v), want \"auto\"", v, ok)
 	}
-	if v, ok := top.values["model_provider"]; !ok || v != `"fireneb-router"` {
+	if v, ok := top.values["model_provider"]; !ok || v != `"sigxor-router"` {
 		t.Errorf("顶层 model_provider = %q", v)
 	}
 
@@ -235,7 +235,7 @@ func TestGetTOMLValue(t *testing.T) {
 	doc := NewTOMLDoc(sampleTOML)
 
 	v, ok, err := GetTOMLValue(doc, []string{"model_provider"})
-	if err != nil || !ok || v != `"fireneb-router"` {
+	if err != nil || !ok || v != `"sigxor-router"` {
 		t.Errorf("model_provider = %q (ok=%v, err=%v)", v, ok, err)
 	}
 
@@ -303,11 +303,11 @@ func TestSetTOMLValueNewKeyInSection(t *testing.T) {
 
 func TestSetTOMLValueCreatesSection(t *testing.T) {
 	doc := NewTOMLDoc(sampleTOML)
-	if err := SetTOMLValue(doc, []string{"model_providers", "fireneb-router", "base_url"}, "http://127.0.0.1:4169/v1", "string"); err != nil {
+	if err := SetTOMLValue(doc, []string{"model_providers", "sigxor-router", "base_url"}, "http://127.0.0.1:4169/v1", "string"); err != nil {
 		t.Fatal(err)
 	}
 	out := strings.Join(doc.Lines, "\n")
-	if !strings.Contains(out, "[model_providers.fireneb-router]") {
+	if !strings.Contains(out, "[model_providers.sigxor-router]") {
 		t.Errorf("新段没有创建: %s", out)
 	}
 	if !strings.Contains(out, `base_url = "http://127.0.0.1:4169/v1"`) {

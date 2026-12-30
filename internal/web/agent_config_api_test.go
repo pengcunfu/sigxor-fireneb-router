@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/fireneb/fireneb-router/internal/config"
+	"github.com/pengcunfu/sigxor-router/internal/config"
 )
 
 func TestAgentConfigAPI(t *testing.T) {
@@ -26,7 +26,7 @@ func TestAgentConfigAPI(t *testing.T) {
 	defer srv.Close()
 
 	docPath := filepath.Join(home, ".codex", "config.toml")
-	content := "model = \"auto\"\nmodel_provider = \"fireneb-router\"\n"
+	content := "model = \"auto\"\nmodel_provider = \"sigxor-router\"\n"
 
 	t.Run("列出目标", func(t *testing.T) {
 		res, err := http.Get(srv.URL + "/dashboard/api/agent-configs")
@@ -349,7 +349,7 @@ func TestAgentSetupAPI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(data), `model_provider = "fireneb-router"`) {
+	if !strings.Contains(string(data), `model_provider = "sigxor-router"`) {
 		t.Fatalf("接入后配置 = %s", data)
 	}
 

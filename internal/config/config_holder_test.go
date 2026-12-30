@@ -46,7 +46,7 @@ func TestConfigHolderReplace(t *testing.T) {
 	cfgPath := filepath.Join(dir, "config.json")
 	base := `{
   "listen": "127.0.0.1:4169",
-  "log_file": "fireneb-router.log",
+  "log_file": "sigxor-router.log",
   "stats_file": "calls.jsonl",
   "default_provider": "deepseek",
   "models": { "deepseek-flash": "deepseek" },
@@ -64,7 +64,7 @@ func TestConfigHolderReplace(t *testing.T) {
 
 	next := `{
   "listen": "127.0.0.1:4170",
-  "log_file": "fireneb-router.log",
+  "log_file": "sigxor-router.log",
   "stats_file": "calls.jsonl",
   "default_provider": "deepseek",
   "default_model": "deepseek-flash",

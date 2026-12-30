@@ -1,4 +1,4 @@
-// Package keys 管理 FirenebRouter 的访问凭证。
+// Package keys 管理 SigxorRouter 的访问凭证。
 //
 // 凭证独立保存在配置文件同目录的 JSON 文件里，不写进 config.json：
 // 既能随时复制给其他客户端，也不会在面板编辑配置时被一起带出去。
@@ -19,15 +19,15 @@ import (
 	"sync"
 	"time"
 
-	"github.com/fireneb/fireneb-router/internal/brand"
-	"github.com/fireneb/fireneb-router/internal/confedit"
+	"github.com/pengcunfu/sigxor-router/internal/brand"
+	"github.com/pengcunfu/sigxor-router/internal/confedit"
 )
 
 // FileVersion 是凭证文件格式版本，便于以后迁移。
 const FileVersion = 1
 
 // TokenPrefix 是生成的凭证前缀，方便在日志或配置里一眼认出来。
-const TokenPrefix = "fbr_"
+const TokenPrefix = "sxr_"
 
 // localKeyName 是一键接入自动创建的本机凭证名。
 const localKeyName = "本机接入（自动创建）"
@@ -101,7 +101,7 @@ type Store struct {
 const KeysFileName = "keys.json"
 
 // PathForConfig 返回与配置文件配套的凭证文件路径：配置文件同目录的 keys.json。
-// 旧版 fireneb-router-<配置名>-keys.json 会在首次访问时自动迁移为 keys.json。
+// 旧版 fireneb-router-<配置名>-keys.json 会在首次访问时只读导入为 keys.json。
 func PathForConfig(cfgPath string) string {
 	dir := filepath.Dir(cfgPath)
 	cur := filepath.Join(dir, KeysFileName)
@@ -109,7 +109,7 @@ func PathForConfig(cfgPath string) string {
 	return cur
 }
 
-// LegacyPathForConfig 返回旧版凭证文件路径，例如
+// LegacyPathForConfig 返回改名前的旧凭证文件路径，例如
 // config.json → fireneb-router-config-keys.json。
 func LegacyPathForConfig(cfgPath string) string {
 	base := filepath.Base(cfgPath)
@@ -119,11 +119,11 @@ func LegacyPathForConfig(cfgPath string) string {
 	if base == "" {
 		base = "config"
 	}
-	return filepath.Join(filepath.Dir(cfgPath), brand.PIDPrefix+"-"+base+"-keys.json")
+	return filepath.Join(filepath.Dir(cfgPath), brand.LegacyPIDPrefix+"-"+base+"-keys.json")
 }
 
-// migrateLegacyKeys 在 keys.json 不存在时把旧版凭证文件改名过去，
-// 避免升级后找不到凭证导致强制校验失效。
+// migrateLegacyKeys 在 keys.json 不存在时把旧版凭证文件只读复制过去，
+// 避免升级后找不到凭证导致强制校验失效；旧文件保持原样。
 func migrateLegacyKeys(cfgPath, cur string) {
 	if _, err := os.Stat(cur); err == nil {
 		return
@@ -132,13 +132,17 @@ func migrateLegacyKeys(cfgPath, cur string) {
 	if old == cur {
 		return
 	}
-	if _, err := os.Stat(old); err != nil {
+	data, err := os.ReadFile(old)
+	if err != nil {
 		return
 	}
-	_ = os.Rename(old, cur)
-	if _, err := os.Stat(old + ".bak"); err == nil {
+	if err := os.MkdirAll(filepath.Dir(cur), 0o755); err != nil {
+		return
+	}
+	_ = os.WriteFile(cur, data, 0o600)
+	if bak, err := os.ReadFile(old + ".bak"); err == nil {
 		if _, err := os.Stat(cur + ".bak"); os.IsNotExist(err) {
-			_ = os.Rename(old+".bak", cur+".bak")
+			_ = os.WriteFile(cur+".bak", bak, 0o600)
 		}
 	}
 }
@@ -358,7 +362,7 @@ func (s *Store) saveLocked() error {
 	return nil
 }
 
-// newToken 生成 fbr_ 前缀的随机凭证（32 字节随机数）。
+// newToken 生成 sxr_ 前缀的随机凭证（32 字节随机数）。
 func newToken() (string, error) {
 	b := make([]byte, 32)
 	if _, err := rand.Read(b); err != nil {

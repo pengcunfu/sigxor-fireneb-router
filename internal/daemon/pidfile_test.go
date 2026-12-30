@@ -9,7 +9,7 @@ import (
 func TestPIDFilePathInDataDir(t *testing.T) {
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.json")
-	want := filepath.Join(dir, "data", "fireneb-router-config.pid")
+	want := filepath.Join(dir, "data", "sigxor-router-config.pid")
 	if got := PIDFilePath(cfgPath); got != want {
 		t.Errorf("PIDFilePath = %q, want %q", got, want)
 	}
@@ -35,9 +35,29 @@ func TestResolvePIDFileFallsBackToLegacyConfigDir(t *testing.T) {
 	}
 }
 
+func TestLegacyPIDPathsIncludeOldDataDirPrefix(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.json")
+	paths := LegacyPIDFilePaths(cfgPath)
+	wantData := filepath.Join(dir, "data", "fireneb-router-config.pid")
+	wantCfg := filepath.Join(dir, "fireneb-router-config.pid")
+	foundData, foundCfg := false, false
+	for _, p := range paths {
+		if p == wantData {
+			foundData = true
+		}
+		if p == wantCfg {
+			foundCfg = true
+		}
+	}
+	if !foundData || !foundCfg {
+		t.Errorf("LegacyPIDFilePaths = %v, want %q and %q", paths, wantData, wantCfg)
+	}
+}
+
 func TestWritePIDFileCreatesDataDir(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, "data", "fireneb-router-config.pid")
+	path := filepath.Join(dir, "data", "sigxor-router-config.pid")
 	if err := WritePIDFile(path, 789); err != nil {
 		t.Fatal(err)
 	}

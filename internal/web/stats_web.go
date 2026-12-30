@@ -15,13 +15,13 @@ import (
 	"sync"
 	"time"
 
-	"github.com/fireneb/fireneb-router/internal/brand"
-	"github.com/fireneb/fireneb-router/internal/config"
-	"github.com/fireneb/fireneb-router/internal/daemon"
-	"github.com/fireneb/fireneb-router/internal/keys"
-	"github.com/fireneb/fireneb-router/internal/pricing"
-	"github.com/fireneb/fireneb-router/internal/reveal"
-	"github.com/fireneb/fireneb-router/internal/stats"
+	"github.com/pengcunfu/sigxor-router/internal/brand"
+	"github.com/pengcunfu/sigxor-router/internal/config"
+	"github.com/pengcunfu/sigxor-router/internal/daemon"
+	"github.com/pengcunfu/sigxor-router/internal/keys"
+	"github.com/pengcunfu/sigxor-router/internal/pricing"
+	"github.com/pengcunfu/sigxor-router/internal/reveal"
+	"github.com/pengcunfu/sigxor-router/internal/stats"
 )
 
 // AboutInfo 是「关于 / 版本」面板展示用的构建信息。
@@ -39,7 +39,7 @@ const Prefix = "/dashboard/"
 
 // PanelQuitHeader 是桌面面板窗口请求关闭后台进程时携带的标记头。
 // 自定义请求头会触发跨域预检，避免网页用简单请求误触退出。
-const PanelQuitHeader = "X-Fireneb-Panel"
+const PanelQuitHeader = "X-Sigxor-Panel"
 
 //go:embed assets/index.html
 var assetsFS embed.FS

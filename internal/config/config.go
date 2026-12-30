@@ -12,8 +12,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/fireneb/fireneb-router/internal/brand"
-	"github.com/fireneb/fireneb-router/internal/devmode"
+	"github.com/pengcunfu/sigxor-router/internal/brand"
+	"github.com/pengcunfu/sigxor-router/internal/devmode"
 )
 
 const (
@@ -134,7 +134,7 @@ type Window struct {
 	endMin   int
 }
 
-// Config 是 FirenebRouter 的全部配置。
+// Config 是 SigxorRouter 的全部配置。
 type Config struct {
 	Listen          string `json:"listen"`
 	LogFile         string `json:"log_file"`
@@ -210,8 +210,8 @@ func (c *Config) CallPayloadRetentionDays() int {
 
 const Template = `{
   "listen": "127.0.0.1:4169",
-  "log_file": "logs/fireneb-router.log",
-  "stats_file": "fireneb-router-stats.db",
+  "log_file": "logs/sigxor-router.log",
+  "stats_file": "sigxor-router-stats.db",
   "default_provider": "deepseek",
   "require_key": true,
   "auto_model": "auto",
@@ -315,7 +315,7 @@ func LoadConfig(path string) (*Config, error) {
 	if addr := devmode.ListenOverride(); addr != "" {
 		cfg.Listen = addr
 	}
-	if cfg.LogFile == "" {
+	if cfg.LogFile == "" || cfg.LogFile == brand.LegacyLogFile {
 		cfg.LogFile = brand.DefaultLogFile
 	}
 	if !filepath.IsAbs(cfg.LogFile) {
@@ -323,6 +323,8 @@ func LoadConfig(path string) (*Config, error) {
 	}
 	if cfg.StatsFile == "" {
 		cfg.StatsFile = DefaultStatsFileName
+	} else if cfg.StatsFile == brand.LegacyStatsFile {
+		cfg.StatsFile = brand.DefaultStatsFile
 	}
 	if !filepath.IsAbs(cfg.StatsFile) {
 		cfg.StatsFile = resolveStatsFile(path, cfg.StatsFile)
@@ -337,11 +339,21 @@ func LoadConfig(path string) (*Config, error) {
 }
 
 // resolveStatsFile 把相对 stats_file 解析到配置文件同目录的 data 目录下。
-// 升级前放在配置文件同目录的统计库会一次性迁移到 data，避免历史数据丢失。
+// 升级前放在配置文件同目录的统计库与改名前的统计库会只读导入到 data，
+// 避免历史数据丢失。
 func resolveStatsFile(cfgPath, name string) string {
 	cfgDir := filepath.Dir(cfgPath)
 	dst := filepath.Join(brand.DataDir(cfgPath), name)
-	migrateLegacyStats(filepath.Join(cfgDir, name), dst)
+	candidates := []string{filepath.Join(cfgDir, name)}
+	if name == brand.DefaultStatsFile {
+		candidates = append(candidates,
+			filepath.Join(brand.DataDir(cfgPath), brand.LegacyStatsFile),
+			filepath.Join(cfgDir, brand.LegacyStatsFile),
+		)
+	}
+	for _, old := range candidates {
+		importLegacyStats(old, dst)
+	}
 	return dst
 }
 
@@ -353,26 +365,33 @@ func statsStorePath(path string) string {
 	return path
 }
 
-// migrateLegacyStats 尽力把旧版统计库（含 WAL/SHM 伴生文件与旧 JSONL）移动到 data 目录。
-// 目标已存在或源文件被占用时跳过，不影响配置加载。
-func migrateLegacyStats(oldPath, newPath string) {
+// importLegacyStats 尽力把旧版统计库（含 WAL/SHM 伴生文件与旧 JSONL）只读复制到
+// 目标位置。目标已存在或源文件不可读时跳过，不修改、不删除旧文件，不影响配置加载。
+func importLegacyStats(oldPath, newPath string) {
 	oldDB, newDB := statsStorePath(oldPath), statsStorePath(newPath)
 	if filepath.Clean(oldDB) != filepath.Clean(newDB) && fileExists(oldDB) && !fileExists(newDB) {
-		if err := os.MkdirAll(filepath.Dir(newDB), 0o755); err == nil {
-			if err := os.Rename(oldDB, newDB); err == nil {
-				for _, suffix := range []string{"-wal", "-shm"} {
-					if fileExists(oldDB + suffix) {
-						_ = os.Rename(oldDB+suffix, newDB+suffix)
-					}
+		if copyFile(oldDB, newDB) == nil {
+			for _, suffix := range []string{"-wal", "-shm"} {
+				if fileExists(oldDB+suffix) && !fileExists(newDB+suffix) {
+					_ = copyFile(oldDB+suffix, newDB+suffix)
 				}
 			}
 		}
 	}
 	if filepath.Clean(oldPath) != filepath.Clean(newPath) && fileExists(oldPath) && !fileExists(newPath) {
-		if err := os.MkdirAll(filepath.Dir(newPath), 0o755); err == nil {
-			_ = os.Rename(oldPath, newPath)
-		}
+		_ = copyFile(oldPath, newPath)
 	}
+}
+
+func copyFile(src, dst string) error {
+	data, err := os.ReadFile(src)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(dst, data, 0o644)
 }
 
 func fileExists(path string) bool {

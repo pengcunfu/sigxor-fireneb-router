@@ -10,8 +10,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/fireneb/fireneb-router/internal/brand"
-	"github.com/fireneb/fireneb-router/internal/daemon"
+	"github.com/pengcunfu/sigxor-router/internal/brand"
+	"github.com/pengcunfu/sigxor-router/internal/daemon"
 
 	"github.com/energye/systray"
 )
@@ -49,10 +49,10 @@ func Run(opts Options) {
 
 func onReady(opts Options) {
 	systray.SetIcon(iconData)
-	systray.SetTitle(brand.Name)
+	systray.SetTitle(brand.DisplayName)
 	tip := opts.Tooltip
 	if tip == "" {
-		tip = brand.Name
+		tip = brand.DisplayName
 	}
 	systray.SetTooltip(tip)
 

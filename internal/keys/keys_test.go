@@ -37,10 +37,10 @@ func TestPathForConfigMigratesLegacyFile(t *testing.T) {
 		t.Fatalf("PathForConfig = %q, want %q", got, want)
 	}
 	if _, err := os.Stat(want); err != nil {
-		t.Fatalf("旧凭证文件未迁移到 keys.json: %v", err)
+		t.Fatalf("旧凭证文件未导入到 keys.json: %v", err)
 	}
-	if _, err := os.Stat(legacy); !os.IsNotExist(err) {
-		t.Errorf("旧凭证文件 %s 应该已移走", legacy)
+	if _, err := os.Stat(legacy); err != nil {
+		t.Errorf("旧凭证文件 %s 应保持原样（只读导入）: %v", legacy, err)
 	}
 }
 
@@ -72,7 +72,7 @@ func TestCreateValidateRevoke(t *testing.T) {
 	if _, reason := s.Validate(""); reason != ReasonMissing {
 		t.Fatalf("空 token reason = %q, want %q", reason, ReasonMissing)
 	}
-	if _, reason := s.Validate("fbr_wrong"); reason != ReasonInvalid {
+	if _, reason := s.Validate("sxr_wrong"); reason != ReasonInvalid {
 		t.Fatalf("错误 token reason = %q, want %q", reason, ReasonInvalid)
 	}
 

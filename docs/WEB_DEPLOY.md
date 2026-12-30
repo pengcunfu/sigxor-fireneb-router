@@ -1,11 +1,11 @@
 # 部署为 Web 服务（远程服务器）
 
-FirenebRouter 的同一个二进制同时支持两种运行方式：
+SigxorRouter 的同一个二进制同时支持两种运行方式：
 
 | 方式 | 命令 | 说明 |
 | --- | --- | --- |
-| 桌面版 | `FirenebRouter run` | Wails 窗口 + 托盘，配置本机使用 |
-| Web 版 | `FirenebRouter serve` | 纯 HTTP 服务，浏览器打开面板，可跨平台部署 |
+| 桌面版 | `SigxorRouter run` | Wails 窗口 + 托盘，配置本机使用 |
+| Web 版 | `SigxorRouter serve` | 纯 HTTP 服务，浏览器打开面板，可跨平台部署 |
 
 `serve` 与 `run` 使用同一份 `config.json`、同一套统计与凭证，**同一份配置只能运行一个实例**。
 桌面版和服务器版请各用各的配置（`-c` 指定）。
@@ -21,8 +21,8 @@ make web
 产物在 `dist/web/`：
 
 ```
-fireneb-router-linux-amd64     # 单二进制，前端已嵌入
-fireneb-router.service         # systemd unit 模板
+sigxor-router-linux-amd64     # 单二进制，前端已嵌入
+sigxor-router.service         # systemd unit 模板
 WEB_DEPLOY.md                  # 本文档
 CONFIGURATION.md               # 配置字段说明
 NOTICE                         # 版权与第三方组件声明
@@ -34,7 +34,7 @@ NOTICE                         # 版权与第三方组件声明
 cd frontend && npm install && npm run build && cd ..
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath \
   -ldflags "-s -w -X main.version=$(cat VERSION 2>/dev/null || git describe --tags --abbrev=0) -X main.commit=$(git rev-parse --short HEAD) -X main.releaseDate=$(date +%Y-%m-%d)" \
-  -o dist/web/fireneb-router-linux-amd64 .
+  -o dist/web/sigxor-router-linux-amd64 .
 ```
 
 > 前端产物通过 `go:embed` 打进二进制，服务器上不需要 Node、Nginx 静态目录或额外文件。
@@ -42,19 +42,19 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath \
 ## 2. 服务器目录与用户
 
 ```bash
-sudo useradd -r -s /usr/sbin/nologin fireneb
-sudo mkdir -p /opt/fireneb-router
-sudo cp fireneb-router-linux-amd64 /opt/fireneb-router/
-sudo cp config.json /opt/fireneb-router/
-sudo chown -R fireneb:fireneb /opt/fireneb-router
-sudo chmod 600 /opt/fireneb-router/config.json
+sudo useradd -r -s /usr/sbin/nologin sigxor
+sudo mkdir -p /opt/sigxor-router
+sudo cp sigxor-router-linux-amd64 /opt/sigxor-router/
+sudo cp config.json /opt/sigxor-router/
+sudo chown -R sigxor:sigxor /opt/sigxor-router
+sudo chmod 600 /opt/sigxor-router/config.json
 ```
 
 首次部署没有 `config.json` 时，可以先在服务器上生成模板：
 
 ```bash
-sudo -u fireneb /opt/fireneb-router/fireneb-router-linux-amd64 \
-  -c /opt/fireneb-router/config.json gen-config
+sudo -u sigxor /opt/sigxor-router/sigxor-router-linux-amd64 \
+  -c /opt/sigxor-router/config.json gen-config
 ```
 
 然后编辑 `providers`，填入上游 `api_key`。
@@ -85,13 +85,13 @@ Web 面板的数据接口（统计、配置、凭证、Claude/Codex 配置）默
 远程管理需要设置管理令牌：
 
 ```bash
-export FIRENEB_ROUTER_ADMIN_TOKEN="$(openssl rand -hex 32)"
+export SIGXORROUTER_ADMIN_TOKEN="$(openssl rand -hex 32)"
 ```
 
 或启动参数：
 
 ```bash
-fireneb-router-linux-amd64 serve -c config.json --admin-token '<token>'
+sigxor-router-linux-amd64 serve -c config.json --admin-token '<token>'
 ```
 
 设置后：
@@ -101,33 +101,33 @@ fireneb-router-linux-amd64 serve -c config.json --admin-token '<token>'
 - 未带令牌的 API 请求返回 `401`，错误码 `admin_token_required`；
 - 静态页面、`/dashboard/api/session`、`/dashboard/api/health`、`/dashboard/api/stream` 匿名可访问。
 
-> 管理令牌与「访问凭证」（`fbr_...`）是两套东西：
+> 管理令牌与「访问凭证」（`sxr_...`）是两套东西：
 > 管理令牌只用于登录面板，访问凭证用于客户端调用模型。不要混用或分发管理令牌。
 
 推荐用 systemd 环境文件注入，避免令牌出现在 `ps` 和 shell 历史里：
 
 ```bash
-sudo install -m 600 /dev/null /etc/fireneb-router.env
-sudo tee /etc/fireneb-router.env >/dev/null <<'EOF'
-FIRENEB_ROUTER_ADMIN_TOKEN=替换成足够长的随机串
+sudo install -m 600 /dev/null /etc/sigxor-router.env
+sudo tee /etc/sigxor-router.env >/dev/null <<'EOF'
+SIGXORROUTER_ADMIN_TOKEN=替换成足够长的随机串
 EOF
 ```
 
 ## 5. systemd 托管
 
 ```bash
-sudo cp fireneb-router.service /etc/systemd/system/
+sudo cp sigxor-router.service /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo systemctl enable --now fireneb-router
-sudo systemctl status fireneb-router
-sudo journalctl -u fireneb-router -f
+sudo systemctl enable --now sigxor-router
+sudo systemctl status sigxor-router
+sudo journalctl -u sigxor-router -f
 ```
 
 常用操作：
 
 ```bash
-sudo systemctl restart fireneb-router
-sudo systemctl stop fireneb-router
+sudo systemctl restart sigxor-router
+sudo systemctl stop sigxor-router
 ```
 
 程序自身把访问日志与调用记录写到 `config.json` 里的 `log_file` / `stats_file`
@@ -195,10 +195,10 @@ sudo ufw enable
 ## 8. 升级
 
 ```bash
-sudo systemctl stop fireneb-router
-sudo cp fireneb-router-linux-amd64 /opt/fireneb-router/
-sudo chown fireneb:fireneb /opt/fireneb-router/fireneb-router-linux-amd64
-sudo systemctl start fireneb-router
+sudo systemctl stop sigxor-router
+sudo cp sigxor-router-linux-amd64 /opt/sigxor-router/
+sudo chown sigxor:sigxor /opt/sigxor-router/sigxor-router-linux-amd64
+sudo systemctl start sigxor-router
 ```
 
 `config.json`、统计库与凭证文件不受影响。配置里的 `listen` / `log_file` / `stats_file`
@@ -207,10 +207,10 @@ sudo systemctl start fireneb-router
 ## 9. 常见问题
 
 **面板打不开 / 502**
-确认进程在监听：`ss -lntp | grep 4169`，并检查 `journalctl -u fireneb-router -n 100`。
+确认进程在监听：`ss -lntp | grep 4169`，并检查 `journalctl -u sigxor-router -n 100`。
 
 **登录后仍然 401**
-浏览器里存的是旧令牌。清除站点数据，或在开发者工具里删掉 `fireneb.admin-token` 后重新登录。
+浏览器里存的是旧令牌。清除站点数据，或在开发者工具里删掉 `sigxor.admin-token` 后重新登录。
 
 **统计不实时刷新**
 反向代理关闭了缓冲或超时配置不对，SSE 连接会退回轮询（默认 10 秒）。确认 `proxy_buffering off`。
@@ -219,7 +219,7 @@ sudo systemctl start fireneb-router
 反代没有传 `X-Forwarded-Host`。按上面的 Nginx / Caddy 示例补齐请求头。
 
 **端口被占用 / 提示已在运行**
-同一份配置已有实例在跑。`serve` 会在配置文件同目录的 `data\` 下写 pid 文件（`data/fireneb-router-config.pid`），
+同一份配置已有实例在跑。`serve` 会在配置文件同目录的 `data\` 下写 pid 文件（`data/sigxor-router-config.pid`），
 停止旧进程后重启；不同环境请用不同的 `-c` 配置文件。
 
 **配置里的 API Key 会暴露吗**

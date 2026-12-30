@@ -1,20 +1,20 @@
 {
   "$schema": "https://wails.io/schemas/config.v2.json",
-  "name": "fireneb-router",
-  "outputfilename": "FirenebRouter",
+  "name": "sigxor-router",
+  "outputfilename": "SigxorRouter",
   "frontend:install": "npm install",
   "frontend:build": "npm run build",
   "frontend:dev:watcher": "npm run dev",
   "frontend:dev:serverUrl": "auto",
   "author": {
-    "name": "Fireneb",
+    "name": "Sigxor",
     "email": ""
   },
   "info": {
-    "companyName": "Fireneb",
-    "productName": "FirenebRouter",
+    "companyName": "Sigxor",
+    "productName": "SigxorRouter",
     "productVersion": "0.8.38",
-    "copyright": "Copyright Fireneb",
+    "copyright": "Copyright Sigxor",
     "comments": "按时段自动切换上游的本地多协议代理"
   }
 }

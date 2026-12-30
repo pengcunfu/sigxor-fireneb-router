@@ -8,10 +8,10 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/fireneb/fireneb-router/internal/brand"
-	"github.com/fireneb/fireneb-router/internal/config"
-	"github.com/fireneb/fireneb-router/internal/pricing"
-	"github.com/fireneb/fireneb-router/internal/stats"
+	"github.com/pengcunfu/sigxor-router/internal/brand"
+	"github.com/pengcunfu/sigxor-router/internal/config"
+	"github.com/pengcunfu/sigxor-router/internal/pricing"
+	"github.com/pengcunfu/sigxor-router/internal/stats"
 )
 
 // cmdStats 输出模型调用统计。
@@ -99,7 +99,7 @@ func clearStatsStore(path string) error {
 
 // printStatsText 以文本形式打印统计结果。
 func printStatsText(path string, st stats.Stats) {
-	fmt.Printf("FirenebRouter 调用统计\n")
+	fmt.Printf("SigxorRouter 调用统计\n")
 	fmt.Printf("数据源: %s\n", path)
 	if st.Total == 0 {
 		fmt.Println("\n暂无调用记录。")

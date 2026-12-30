@@ -1,12 +1,12 @@
-# Upgrade a running FirenebRouter install in place:
+# Upgrade a running SigxorRouter install in place:
 #   stop current instance -> backup old exe -> replace -> start new exe.
 # If the start fails, the old exe is restored and started again.
 #
 # Usage:
 #   powershell -NoProfile -ExecutionPolicy Bypass -File scripts\upgrade.ps1 `
-#       -From dist\FirenebRouter.exe `
-#       -To D:\App\Tools\FirenebRouter\FirenebRouter.exe `
-#       -Config D:\App\Tools\FirenebRouter\config.json [-DryRun]
+#       -From dist\SigxorRouter.exe `
+#       -To D:\App\Tools\SigxorRouter\SigxorRouter.exe `
+#       -Config D:\App\Tools\SigxorRouter\config.json [-DryRun]
 #
 # Windows only.
 param(

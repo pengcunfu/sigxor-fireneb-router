@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/fireneb/fireneb-router/internal/brand"
+	"github.com/pengcunfu/sigxor-router/internal/brand"
 )
 
 // PIDInfo 记录后台进程的 PID 与可执行文件路径，避免 PID 被系统复用后误判/误杀。
@@ -17,19 +17,23 @@ type PIDInfo struct {
 }
 
 // PIDFilePath 按配置文件区分 pid 文件，放在配置文件同目录的 data 下，
-// 避免同目录多个配置相互覆盖。例如 config.json → data/fireneb-router-config.pid。
+// 避免同目录多个配置相互覆盖。例如 config.json → data/sigxor-router-config.pid。
 func PIDFilePath(cfgPath string) string {
 	return pidPathIn(brand.DataDir(cfgPath), cfgPath, brand.PIDPrefix)
 }
 
-// legacyFirenebPIDFilePath 返回旧版放在配置文件同目录的 fireneb-router pid 路径。
-func legacyFirenebPIDFilePath(cfgPath string) string {
-	return pidPathIn(filepath.Dir(cfgPath), cfgPath, brand.PIDPrefix)
+// legacyPIDFilePaths 返回改名前的 pid 文件路径：旧前缀放在配置文件同目录
+// 与 data 目录下的形式，升级时用于识别与清理。
+func legacyPIDFilePaths(cfgPath string) []string {
+	return []string{
+		pidPathIn(filepath.Dir(cfgPath), cfgPath, brand.LegacyPIDPrefix),
+		pidPathIn(brand.DataDir(cfgPath), cfgPath, brand.LegacyPIDPrefix),
+	}
 }
 
-// LegacyPIDFilePaths 返回旧版放在配置文件同目录的 pid 文件路径，升级时用于清理。
+// LegacyPIDFilePaths 返回旧版 pid 文件路径，升级时用于清理。
 func LegacyPIDFilePaths(cfgPath string) []string {
-	return []string{legacyFirenebPIDFilePath(cfgPath)}
+	return legacyPIDFilePaths(cfgPath)
 }
 
 // RemoveLegacyPIDFiles 删除旧版 pid 文件。

@@ -1,4 +1,4 @@
-# FirenebRouter 配置文档
+# SigxorRouter 配置文档
 
 本文档面向部署与日常维护，说明 `config.json` 的每个字段、选路规则、协议与路径映射、日志与统计存储、客户端接入以及常见排错。示例中的 API Key 全部是占位符。
 
@@ -13,20 +13,20 @@
 | `config.json` | 可执行文件同目录 | 主配置；可用 `-c/--config` 指定其他路径 |
 | `CONFIGURATION.md` / `NOTICE` | 可执行文件同目录 | 配置说明与版权声明文件，随构建产物一起分发 |
 | `data\` | 配置文件同目录 | 运行数据目录，存放统计数据库与 pid 文件 |
-| `fireneb-router-<配置名>.pid` | `data\` 目录 | 后台进程 pid，例如 `config.json` → `data\fireneb-router-config.pid` |
+| `sigxor-router-<配置名>.pid` | `data\` 目录 | 后台进程 pid，例如 `config.json` → `data\sigxor-router-config.pid` |
 | 日志 | `log_file` 指定 | 按天切分，见第 8 节 |
-| 调用统计 | `stats_file` 指定 | 默认 SQLite 数据库 `data\fireneb-router-stats.db` |
-| `keys.json` | 配置文件同目录 | 访问凭证，独立于 `config.json`；旧版 `fireneb-router-<配置名>-keys.json` 会自动迁移 |
+| 调用统计 | `stats_file` 指定 | 默认 SQLite 数据库 `data\sigxor-router-stats.db`（改名前的 `fireneb-router-stats.db` 只读导入） |
+| `keys.json` | 配置文件同目录 | 访问凭证，独立于 `config.json`；旧版 `fireneb-router-<配置名>-keys.json` 会只读导入为 `keys.json` |
 | `config.json.bak` | 配置文件同目录 | 面板保存配置或切换默认模型前的滚动备份（只留一份） |
 
-配置文件里的 `log_file` 如果是相对路径，**按配置文件所在目录解析**；`stats_file` 如果是相对路径，**按配置文件同目录的 `data` 目录解析**（默认配置与可执行文件同目录，因此 `data` 就在可执行文件目录下），都不是按当前工作目录解析。升级前放在配置文件同目录的统计库（含 `-wal` / `-shm` 伴生文件）会在首次加载配置时自动迁移进 `data\`，无需手动搬移。
+配置文件里的 `log_file` 如果是相对路径，**按配置文件所在目录解析**；`stats_file` 如果是相对路径，**按配置文件同目录的 `data` 目录解析**（默认配置与可执行文件同目录，因此 `data` 就在可执行文件目录下），都不是按当前工作目录解析。升级前放在配置文件同目录的统计库（含 `-wal` / `-shm` 伴生文件）与改名前的 `fireneb-router-stats.db` 会在首次加载配置时只读导入 `data\sigxor-router-stats.db`，不修改、不删除旧文件。
 
-开发模式（`wails dev` / `make run`）与正式版并存：读项目根目录的 `config.json`，监听 `127.0.0.1:4179`（忽略配置里的 `listen`，不写回文件；可用 `FIRENEB_ROUTER_DEV_LISTEN` 覆盖），不做单实例限制、不读写 pid 文件、不提供开机自启切换。`make build` / `make dist` / `make web` 不带 `dev` 标签，行为与正式版一致。
+开发模式（`wails dev` / `make run`）与正式版并存：读项目根目录的 `config.json`，监听 `127.0.0.1:4179`（忽略配置里的 `listen`，不写回文件；可用 `SIGXORROUTER_DEV_LISTEN` 覆盖），不做单实例限制、不读写 pid 文件、不提供开机自启切换。`make build` / `make dist` / `make web` 不带 `dev` 标签，行为与正式版一致。
 
 首次部署先生成模板：
 
 ```bat
-dist\FirenebRouter.exe gen-config
+dist\SigxorRouter.exe gen-config
 ```
 
 `gen-config` 不会覆盖已经存在的 `config.json`。生成后至少替换 3 个占位 Key：DeepSeek 官方 Key、火山 Ark Key（可选）、MiniMax 订阅 Key。
@@ -36,8 +36,8 @@ dist\FirenebRouter.exe gen-config
 ```json
 {
   "listen": "127.0.0.1:4169",
-  "log_file": "logs/fireneb-router.log",
-  "stats_file": "fireneb-router-stats.db",
+  "log_file": "logs/sigxor-router.log",
+  "stats_file": "sigxor-router-stats.db",
   "default_provider": "deepseek",
   "default_model": "",
   "require_key": true,
@@ -102,8 +102,8 @@ dist\FirenebRouter.exe gen-config
 | 字段 | 类型 | 必填 | 默认值 | 说明 |
 | --- | --- | --- | --- | --- |
 | `listen` | string | 否 | `127.0.0.1:4169` | 代理监听地址。改端口只改这里；改完需重启进程 |
-| `log_file` | string | 否 | `logs/fireneb-router.log` | 运行日志基名；相对路径按配置文件目录解析。改完需重启 |
-| `stats_file` | string | 否 | `fireneb-router-stats.db` | 调用统计存储路径，相对路径按配置文件同目录的 `data` 目录解析；以 `.jsonl` 结尾时自动迁移到同名 `.db`。改完需重启 |
+| `log_file` | string | 否 | `logs/sigxor-router.log` | 运行日志基名；相对路径按配置文件目录解析。改完需重启 |
+| `stats_file` | string | 否 | `sigxor-router-stats.db` | 调用统计存储路径，相对路径按配置文件同目录的 `data` 目录解析；以 `.jsonl` 结尾时自动迁移到同名 `.db`。改完需重启 |
 | `default_provider` | string | **是** | 无 | 未命中任何时段时使用的 provider，必须存在于 `providers` |
 | `default_model` | string | 否 | 空 | 全局默认模型：客户端没指定可识别模型时直连它，留空则按时段路由 |
 | `require_key` | bool | 否 | `true` | 是否强制校验访问凭证。省略视为开启；设为 `false` 后即使已创建凭证也直接放行，写入后立即生效 |
@@ -130,7 +130,7 @@ dist\FirenebRouter.exe gen-config
 
 ## 3. providers 与协议端点
 
-FirenebRouter 做**协议透传**，不做协议翻译。每个 provider 最多可以配置三种上游协议端点：
+SigxorRouter 做**协议透传**，不做协议翻译。每个 provider 最多可以配置三种上游协议端点：
 
 | 协议键 | 用途 | 典型客户端 |
 | --- | --- | --- |
@@ -187,7 +187,7 @@ FirenebRouter 做**协议透传**，不做协议翻译。每个 provider 最多�
 | `x-api-key` | `x-api-key: <api_key>` |
 | `both` | 两个都写 |
 
-所以 Claude Code / Codex 里填的 `fireneb-router-local` 只是占位，不会泄漏到上游。端点没有配置任何 Key 时不会写入鉴权头，上游通常会返回 401。
+所以 Claude Code / Codex 里填的 `sigxor-router-local` 只是占位，不会泄漏到上游。端点没有配置任何 Key 时不会写入鉴权头，上游通常会返回 401。
 
 ### 3.5 旧版扁平配置兼容
 
@@ -328,7 +328,7 @@ query 参数（例如 Claude Code 的 `?beta=true`）原样保留。流式响应
 - 多个时段重叠时，**按数组顺序取第一个命中的**。
 - 未命中任何时段时使用 `default_provider`。
 
-`FirenebRouter status` 会显示当前时段；统计里未命中记为「空闲」。
+`SigxorRouter status` 会显示当前时段；统计里未命中记为「空闲」。
 
 ### 5.5 上下文窗口 `context_length`
 
@@ -347,7 +347,7 @@ query 参数（例如 Claude Code 的 `?beta=true`）原样保留。流式响应
 
 ### 5.6 模型列表接口
 
-客户端（如 Cherry Studio、LobeChat）接入时通常先请求 `GET /v1/models` 拉取可选模型。FirenebRouter 不把这个请求透传给上游，而是直接返回本机配置里支持的模型：
+客户端（如 Cherry Studio、LobeChat）接入时通常先请求 `GET /v1/models` 拉取可选模型。SigxorRouter 不把这个请求透传给上游，而是直接返回本机配置里支持的模型：
 
 - 列表 = 内置 `auto` + `auto_model` 别名 + `models` 的全部键（去重，`auto` 排在最前，其余按名称排序）；
 - 请求带 `anthropic-version` / `anthropic-beta` 头时返回 Anthropic 格式（`data[].type` 为 `model`），默认返回全部，支持 `limit` / `after_id` / `before_id` 游标分页；
@@ -387,33 +387,33 @@ query 参数（例如 Claude Code 的 `?beta=true`）原样保留。流式响应
 ### 6.3 备份与恢复
 
 - `config.json.bak` 是面板保存/切换模型前的上一版配置；
-- `FirenebRouter config claude|codex` 修改客户端配置前会生成 `.bak-<时间戳>`；
-- 客户端一键接入另有快照机制，可在面板里点「还原」；快照存放在用户「文档」目录下的 `FirenebRouter\agent-backup`（旧版保存在用户主目录 `.fireneb-router` 的快照会在首次访问时自动迁移并清理）。
+- `SigxorRouter config claude|codex` 修改客户端配置前会生成 `.bak-<时间戳>`；
+- 客户端一键接入另有快照机制，可在面板里点「还原」；快照存放在用户「文档」目录下的 `SigxorRouter\agent-backup`（旧版 `文档\FirenebRouter\agent-backup` 与用户主目录 `.fireneb-router` 的快照会在首次访问时只读导入，不修改、不删除旧目录）。
 
 ---
 
 ## 7. 运行模式与命令
 
 ```bat
-dist\FirenebRouter.exe            :: 双击：桌面面板 + 托盘 + 本地代理（单实例）
-dist\FirenebRouter.exe run        :: 终端前台运行，保留控制台日志
-dist\FirenebRouter.exe start      :: 后台启动（无窗口）
-dist\FirenebRouter.exe stop
-dist\FirenebRouter.exe status     :: 状态、当前时段、开机自启状态
-dist\FirenebRouter.exe install    :: 开启开机自启（HKCU Run，无需管理员）
-dist\FirenebRouter.exe uninstall
-dist\FirenebRouter.exe gen-config :: 生成配置模板（不覆盖已有文件）
-dist\FirenebRouter.exe stats      :: 终端统计
-dist\FirenebRouter.exe config     :: 查看/修改 Claude Code、Codex 全局配置
-dist\FirenebRouter.exe web        :: 代理未运行时单独起统计面板
-dist\FirenebRouter.exe version
+dist\SigxorRouter.exe            :: 双击：桌面面板 + 托盘 + 本地代理（单实例）
+dist\SigxorRouter.exe run        :: 终端前台运行，保留控制台日志
+dist\SigxorRouter.exe start      :: 后台启动（无窗口）
+dist\SigxorRouter.exe stop
+dist\SigxorRouter.exe status     :: 状态、当前时段、开机自启状态
+dist\SigxorRouter.exe install    :: 开启开机自启（HKCU Run，无需管理员）
+dist\SigxorRouter.exe uninstall
+dist\SigxorRouter.exe gen-config :: 生成配置模板（不覆盖已有文件）
+dist\SigxorRouter.exe stats      :: 终端统计
+dist\SigxorRouter.exe config     :: 查看/修改 Claude Code、Codex 全局配置
+dist\SigxorRouter.exe web        :: 代理未运行时单独起统计面板
+dist\SigxorRouter.exe version
 ```
 
 通用选项：
 
 ```bat
-dist\FirenebRouter.exe -c D:\path\to\config.json status
-dist\FirenebRouter.exe status --config D:\path\to\config.json
+dist\SigxorRouter.exe -c D:\path\to\config.json status
+dist\SigxorRouter.exe status --config D:\path\to\config.json
 ```
 
 `-c/--config` 可以放在命令前后。pid 文件按配置文件名区分并放在配置文件同目录的 `data\` 下，同一目录可以并存多份配置，但 `listen` 端口不能冲突。
@@ -421,12 +421,12 @@ dist\FirenebRouter.exe status --config D:\path\to\config.json
 ### 7.1 统计命令
 
 ```bat
-FirenebRouter stats --since 24h
-FirenebRouter stats --since 2026-11-01 --top 5
-FirenebRouter stats --json
-FirenebRouter stats --clear
-FirenebRouter stats --compact
-FirenebRouter stats --file D:\tmp\other.db
+SigxorRouter stats --since 24h
+SigxorRouter stats --since 2026-11-01 --top 5
+SigxorRouter stats --json
+SigxorRouter stats --clear
+SigxorRouter stats --compact
+SigxorRouter stats --file D:\tmp\other.db
 ```
 
 `--since` 支持 `YYYY-MM-DD`（从该日起）、`24h` / `7d`（滚动窗口）以及 `today` / `yesterday`（按本地自然日，后者只统计昨天 00:00 到 24:00）。`--clear` 清空调用统计与历史汇总，不删运行日志。`--compact` 需要先停止服务，等价于 `VACUUM`，用于回收已删除数据占用的磁盘空间。
@@ -434,18 +434,18 @@ FirenebRouter stats --file D:\tmp\other.db
 ### 7.2 客户端配置命令
 
 ```bat
-FirenebRouter config claude show
-FirenebRouter config claude get env.ANTHROPIC_BASE_URL
-FirenebRouter config claude set env.ANTHROPIC_MODEL deepseek-flash
-FirenebRouter config claude unset model
-FirenebRouter config claude path
+SigxorRouter config claude show
+SigxorRouter config claude get env.ANTHROPIC_BASE_URL
+SigxorRouter config claude set env.ANTHROPIC_MODEL deepseek-flash
+SigxorRouter config claude unset model
+SigxorRouter config claude path
 
-FirenebRouter config codex show
-FirenebRouter config codex get model_providers.fireneb-router.base_url
-FirenebRouter config codex set model_provider fireneb-router
-FirenebRouter config codex set model_providers.fireneb-router.base_url http://127.0.0.1:4169/v1
-FirenebRouter config codex unset model_providers.ark
-FirenebRouter config codex path
+SigxorRouter config codex show
+SigxorRouter config codex get model_providers.sigxor-router.base_url
+SigxorRouter config codex set model_provider sigxor-router
+SigxorRouter config codex set model_providers.sigxor-router.base_url http://127.0.0.1:4169/v1
+SigxorRouter config codex unset model_providers.ark
+SigxorRouter config codex path
 ```
 
 键路径用点号分隔。值类型选项：
@@ -472,7 +472,7 @@ FirenebRouter config codex path
 `log_file` 是日志基名，实际文件按天切分：
 
 ```text
-logs/fireneb-router.log  →  logs/fireneb-router.2026-12-02.log
+logs/sigxor-router.log  →  logs/sigxor-router.2026-12-02.log
 ```
 
 - 前台 `run`：同时输出到控制台和文件；
@@ -494,11 +494,11 @@ logs/fireneb-router.log  →  logs/fireneb-router.2026-12-02.log
 
 ### 8.2 调用统计
 
-`stats_file` 默认是 **SQLite** 数据库（`data\fireneb-router-stats.db`，WAL 模式）。相对路径落在配置文件同目录的 `data` 目录下；旧版放在配置文件同目录的统计库会在首次加载配置时自动迁移到 `data\`。配置若仍写成 `*.jsonl`，会自动改用同名 `.db`，并在首次打开时把旧 JSONL 一次性迁移进去（仅当新库为空时迁移）。
+`stats_file` 默认是 **SQLite** 数据库（`data\sigxor-router-stats.db`，WAL 模式）。相对路径落在配置文件同目录的 `data` 目录下；旧版放在配置文件同目录的统计库与改名前的 `fireneb-router-stats.db` 会在首次加载配置时只读导入 `data\sigxor-router-stats.db`。配置若仍写成 `*.jsonl`，会自动改用同名 `.db`，并在首次打开时把旧 JSONL 一次性迁移进去（仅当新库为空时迁移）。
 
 调用记录默认**永久保留**，与运行日志分开配置：`stats_retention_days` 为 `0` 或 `-1` 时永久保留，正整数时只保留最近 N 天明细（启动时清理一次，之后每天首次写入时再清理；模板生成的新配置默认 30）。清理前会先把过期明细按小时与厂商 / 模型 / 协议 / 状态 / 时段汇总进 `stats_rollups` 表（含每条耗时的压缩分布），再删除原始记录，因此面板与 CLI 的历史统计（含中位数 / P95 耗时与费用）不会丢失。统计与 Token 用量全部来自这个数据库，不解析运行日志，查询时按需流式读取，不把全表常驻内存。
 
-大量明细或详情被清理后，SQLite 文件不会立即缩小；可先停止服务再执行 `FirenebRouter stats --compact` 重建库文件回收磁盘。新库默认开启增量回收（`auto_vacuum=INCREMENTAL`）。
+大量明细或详情被清理后，SQLite 文件不会立即缩小；可先停止服务再执行 `SigxorRouter stats --compact` 重建库文件回收磁盘。新库默认开启增量回收（`auto_vacuum=INCREMENTAL`）。
 
 请求与响应内容压缩存放在 `call_payloads` 表，通过 `payload_retention_days` 单独控制（默认 7 天，`-1` 永久）。面板「最近调用」点开单条可查看完整内容；正常请求 / 响应不截断，只有超过 64 MB 的异常报文才会截断并标记。清理详情不会删除调用记录，也不影响历史统计与 Token 统计。
 
@@ -610,7 +610,7 @@ token 用量来自上游响应：流式响应逐条解析 SSE `data`，非流式
 {
   "env": {
     "ANTHROPIC_BASE_URL": "http://127.0.0.1:4169",
-    "ANTHROPIC_AUTH_TOKEN": "fbr_（一键接入时自动写入）",
+    "ANTHROPIC_AUTH_TOKEN": "sxr_（一键接入时自动写入）",
     "ANTHROPIC_MODEL": "auto",
     "ANTHROPIC_DEFAULT_HAIKU_MODEL": "auto",
     "ANTHROPIC_DEFAULT_SONNET_MODEL": "auto",
@@ -632,13 +632,13 @@ token 用量来自上游响应：流式响应逐条解析 SSE `data`，非流式
 
 ```toml
 model = "auto"
-model_provider = "fireneb-router"
+model_provider = "sigxor-router"
 
-[model_providers.fireneb-router]
-name = "FirenebRouter"
+[model_providers.sigxor-router]
+name = "SigxorRouter"
 base_url = "http://127.0.0.1:4169/v1"
 wire_api = "responses"
-experimental_bearer_token = "fbr_（一键接入时自动写入）"
+experimental_bearer_token = "sxr_（一键接入时自动写入）"
 ```
 
 同时会把 `~/.codex/models.json` 收敛为只含一个 `auto` 条目，并让 `model_catalog_json` 指向它；`context_window` 与配置里的上下文长度同步。改写前备份为 `models.json.bak-<时间戳>`。
@@ -714,7 +714,7 @@ codex -m minimax-m3
 
 | 现象 | 原因 | 处理 |
 | --- | --- | --- |
-| 启动报「配置文件不存在」 | 可执行文件同目录没有 `config.json` | 运行 `FirenebRouter gen-config`，或 `-c` 指定路径 |
+| 启动报「配置文件不存在」 | 可执行文件同目录没有 `config.json` | 运行 `SigxorRouter gen-config`，或 `-c` 指定路径 |
 | 启动报 `providers 不能为空` | 配置缺少 providers | 按第 1、3 节补齐 |
 | 启动报 `default_provider ... 不在 providers 中` | 名字拼错或大小写不一致 | provider 名区分大小写，改成完全一致 |
 | 启动报 `default_model ... 不在 models 中` | 默认模型没配置 | 先在 `models` 中加键，或清空 `default_model` |
@@ -724,15 +724,15 @@ codex -m minimax-m3
 | 上游返回 401 | API Key 缺失或无效 | 检查 provider/端点 `api_key` 与 `auth_header` |
 | 代理返回 401「访问凭证无效、已过期或已吊销」 | 已创建凭证且 `require_key` 开启，但客户端没带或带了旧的占位 Token | 到「访问凭证」页复制有效 Token；Claude Code / Codex 重新点一次「一键接入」 |
 | 上游模型名不对 | `override_model` 或 `models.*.model` 配置 | 按 5.3 节核对最终模型名 |
-| 改了端口不生效 | `listen` 需重启 | `FirenebRouter stop` 后重新启动 |
+| 改了端口不生效 | `listen` 需重启 | `SigxorRouter stop` 后重新启动 |
 | 改配置后代理还在用旧值 | 新配置校验失败，代理保留旧配置 | 看日志里的配置错误并修正 |
 | 面板切换模型返回 403 | 请求不是本机回环地址 | 从本机打开面板，或检查反向代理是否改写来源 |
-| 端口被占用 / 已有实例 | 单实例或端口冲突 | `FirenebRouter status`、`stop`，或换 `listen` 端口 |
+| 端口被占用 / 已有实例 | 单实例或端口冲突 | `SigxorRouter status`、`stop`，或换 `listen` 端口 |
 | 统计为空 | 没有成功转发，或 `stats_file` 路径不对 | 确认请求走的是代理端口；检查统计库路径 |
 | 旧 JSONL 数据看不到 | 已迁移到同名 `.db`，但新库非空时不会迁移 | 用 `--file` 指向旧文件单独查看，或清空新库后重试 |
 | Codex 空闲时段 502 | 没配置 DeepSeek 的 `responses` 端点 | 补端点，或让 `default_provider` 指向有 responses 的 provider |
 
-更多运行日志位于 `log_file` 对应的按天文件；统计可直接用 `FirenebRouter stats --since 1h` 查看。
+更多运行日志位于 `log_file` 对应的按天文件；统计可直接用 `SigxorRouter stats --since 1h` 查看。
 
 ---
 
@@ -741,7 +741,7 @@ codex -m minimax-m3
 1. `config.json`、`.bak` 文件和访问凭证文件都含真实密钥，已被 `.gitignore` 忽略，不要提交或打包外发。
 2. 默认只监听 `127.0.0.1`。改成 `0.0.0.0` 时，先在「访问凭证」页创建凭证，并确认强制校验开关为开启（`require_key` 默认开启）；开关关闭时所有请求都会直接放行。
 3. 面板写操作只接受本机请求，但读接口（统计等）没有账号体系；不要把面板端口直接暴露到公网。
-4. 访问凭证以明文保存在 `keys.json`，只有本机可读；Tokens 形如 `fbr_...`，泄露后请立即吊销。
+4. 访问凭证以明文保存在 `keys.json`，只有本机可读；Tokens 形如 `sxr_...`，泄露后请立即吊销。
 5. 发布包不应包含 `config.json` 与凭证文件；首次运行用 `gen-config` 生成模板。
 
 ---
@@ -758,7 +758,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build.ps1   :: 没�
 
 构建会把以下内容放进 `dist\`，与可执行文件同目录：
 
-- `FirenebRouter.exe`（或平台对应二进制）
+- `SigxorRouter.exe`（或平台对应二进制）
 - `config.json`（根目录存在时复制）
 - `CONFIGURATION.md`（完整配置文档）
 - `NOTICE`（版权与第三方组件声明）

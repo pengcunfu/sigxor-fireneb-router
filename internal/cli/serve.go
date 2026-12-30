@@ -13,15 +13,15 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/fireneb/fireneb-router/internal/brand"
-	"github.com/fireneb/fireneb-router/internal/config"
-	"github.com/fireneb/fireneb-router/internal/daemon"
-	"github.com/fireneb/fireneb-router/internal/devmode"
-	"github.com/fireneb/fireneb-router/internal/keys"
-	"github.com/fireneb/fireneb-router/internal/logx"
-	"github.com/fireneb/fireneb-router/internal/proxy"
-	"github.com/fireneb/fireneb-router/internal/stats"
-	"github.com/fireneb/fireneb-router/internal/web"
+	"github.com/pengcunfu/sigxor-router/internal/brand"
+	"github.com/pengcunfu/sigxor-router/internal/config"
+	"github.com/pengcunfu/sigxor-router/internal/daemon"
+	"github.com/pengcunfu/sigxor-router/internal/devmode"
+	"github.com/pengcunfu/sigxor-router/internal/keys"
+	"github.com/pengcunfu/sigxor-router/internal/logx"
+	"github.com/pengcunfu/sigxor-router/internal/proxy"
+	"github.com/pengcunfu/sigxor-router/internal/stats"
+	"github.com/pengcunfu/sigxor-router/internal/web"
 )
 
 // cmdServe 以纯 HTTP 服务运行代理与 Web 面板，供远程服务器部署使用。

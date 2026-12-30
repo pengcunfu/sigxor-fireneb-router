@@ -17,24 +17,24 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/fireneb/fireneb-router/internal/brand"
-	"github.com/fireneb/fireneb-router/internal/config"
-	"github.com/fireneb/fireneb-router/internal/daemon"
-	"github.com/fireneb/fireneb-router/internal/devmode"
-	"github.com/fireneb/fireneb-router/internal/keys"
-	"github.com/fireneb/fireneb-router/internal/logx"
-	"github.com/fireneb/fireneb-router/internal/proxy"
-	"github.com/fireneb/fireneb-router/internal/stats"
-	"github.com/fireneb/fireneb-router/internal/tray"
-	"github.com/fireneb/fireneb-router/internal/web"
-	"github.com/fireneb/fireneb-router/internal/winfocus"
+	"github.com/pengcunfu/sigxor-router/internal/brand"
+	"github.com/pengcunfu/sigxor-router/internal/config"
+	"github.com/pengcunfu/sigxor-router/internal/daemon"
+	"github.com/pengcunfu/sigxor-router/internal/devmode"
+	"github.com/pengcunfu/sigxor-router/internal/keys"
+	"github.com/pengcunfu/sigxor-router/internal/logx"
+	"github.com/pengcunfu/sigxor-router/internal/proxy"
+	"github.com/pengcunfu/sigxor-router/internal/stats"
+	"github.com/pengcunfu/sigxor-router/internal/tray"
+	"github.com/pengcunfu/sigxor-router/internal/web"
+	"github.com/pengcunfu/sigxor-router/internal/winfocus"
 )
 
 const (
 	// panelEnvKey 标记子进程只运行 Wails 面板窗口。
-	panelEnvKey = "FIRENEB_ROUTER_PANEL"
+	panelEnvKey = "SIGXORROUTER_PANEL"
 	// PanelURLEnv 传递后台代理地址给面板窗口进程。
-	PanelURLEnv = "FIRENEB_ROUTER_PANEL_URL"
+	PanelURLEnv = "SIGXORROUTER_PANEL_URL"
 )
 
 // Options 是根 main 包注入的构建信息与桌面面板回调。

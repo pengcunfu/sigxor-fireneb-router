@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/fireneb/fireneb-router/internal/confedit"
+	"github.com/pengcunfu/sigxor-router/internal/confedit"
 )
 
 // File 描述一个可编辑的全局配置文件。

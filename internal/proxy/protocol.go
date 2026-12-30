@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/fireneb/fireneb-router/internal/config"
+	"github.com/pengcunfu/sigxor-router/internal/config"
 )
 
 // detectProtocol 根据请求路径与 Anthropic 专有头判断客户端使用的协议。

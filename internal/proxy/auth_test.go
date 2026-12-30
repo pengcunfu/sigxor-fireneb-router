@@ -10,9 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/fireneb/fireneb-router/internal/config"
-	"github.com/fireneb/fireneb-router/internal/keys"
-	"github.com/fireneb/fireneb-router/internal/logx"
+	"github.com/pengcunfu/sigxor-router/internal/config"
+	"github.com/pengcunfu/sigxor-router/internal/keys"
+	"github.com/pengcunfu/sigxor-router/internal/logx"
 )
 
 func TestProxyRequiresAccessToken(t *testing.T) {
@@ -60,7 +60,7 @@ func TestProxyRequiresAccessToken(t *testing.T) {
 	if rr := do(""); rr.Code != http.StatusUnauthorized {
 		t.Fatalf("缺少凭证 status = %d, want 401", rr.Code)
 	}
-	if rr := do("fbr_wrong"); rr.Code != http.StatusUnauthorized {
+	if rr := do("sxr_wrong"); rr.Code != http.StatusUnauthorized {
 		t.Fatalf("错误凭证 status = %d, want 401", rr.Code)
 	}
 	if rr := do(k.Token); rr.Code != http.StatusOK {
@@ -80,7 +80,7 @@ func TestProxyRequiresAccessToken(t *testing.T) {
 	// 同时带两个头时，只要其中一个有效就应放行。
 	req = httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(`{"model":"auto"}`))
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("x-api-key", "fbr_wrong")
+	req.Header.Set("x-api-key", "sxr_wrong")
 	req.Header.Set("Authorization", "Bearer "+k.Token)
 	rr = httptest.NewRecorder()
 	h.ServeHTTP(rr, req)

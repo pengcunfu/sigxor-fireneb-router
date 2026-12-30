@@ -6,29 +6,29 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/fireneb/fireneb-router/internal/brand"
+	"github.com/pengcunfu/sigxor-router/internal/brand"
 )
 
 // backupRoot 返回配置快照的根目录：优先 BackupDir，其次用户「文档」目录下的
-// FirenebRouter\agent-backup，不再放进用户主目录。
-// 用户主目录下旧版留下的快照会在首次访问时整体迁移过来。
+// SigxorRouter\agent-backup，不再放进用户主目录。
+// 改名前的旧快照目录（文档\FirenebRouter 与用户主目录 .fireneb-router）
+// 会在首次访问时只读导入，不修改、不删除旧目录。
 func backupRoot(opts SetupOptions) string {
 	if dir := strings.TrimSpace(opts.BackupDir); dir != "" {
 		return dir
 	}
 	docs := documentsDir(opts.Home)
 	if docs == "" {
-		// 取不到文档目录时退回旧位置，保证还原功能仍可用。
-		return filepath.Join(opts.Home, ".fireneb-router", "agent-backup")
+		// 取不到文档目录时退回用户主目录，保证还原功能仍可用。
+		return filepath.Join(opts.Home, ".sigxor-router", "agent-backup")
 	}
 	dir := filepath.Join(docs, brand.Binary, "agent-backup")
 	if _, err := os.Stat(dir); os.IsNotExist(err) {
-		for _, legacy := range legacyBackupRoots(opts.Home) {
+		for _, legacy := range legacyBackupRoots(opts) {
 			if _, err := os.Stat(legacy); err != nil {
 				continue
 			}
-			if err := migrateDir(legacy, dir); err == nil {
-				cleanupEmptyDirs(legacy)
+			if err := importDir(legacy, dir); err == nil {
 				break
 			}
 		}
@@ -36,31 +36,29 @@ func backupRoot(opts SetupOptions) string {
 	return dir
 }
 
-// legacyBackupRoots 是旧版放在用户主目录下的快照根目录。
-func legacyBackupRoots(home string) []string {
-	return []string{filepath.Join(home, ".fireneb-router", "agent-backup")}
+// legacyBackupRoots 是改名前的快照根目录：文档\FirenebRouter\agent-backup
+// 与更早的用户主目录 .fireneb-router\agent-backup。
+func legacyBackupRoots(opts SetupOptions) []string {
+	var roots []string
+	if docs := documentsDir(opts.Home); docs != "" {
+		roots = append(roots, filepath.Join(docs, "FirenebRouter", "agent-backup"))
+	}
+	if opts.Home != "" {
+		roots = append(roots, filepath.Join(opts.Home, ".fireneb-router", "agent-backup"))
+	}
+	return roots
 }
 
-// migrateDir 把旧目录整体搬到新位置。同盘用 rename；跨盘（例如主目录在 C:、
-// 文档目录重定向到 D:）rename 会失败，退回复制后删除旧目录。
-func migrateDir(src, dst string) error {
+// importDir 把旧目录只读复制到新位置：不移动、不删除源目录，已存在的目标
+// 文件不覆盖，重复调用保持幂等。
+func importDir(src, dst string) error {
 	if _, err := os.Stat(dst); err == nil {
 		return nil
 	}
-	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-		return err
-	}
-	if err := os.Rename(src, dst); err == nil {
-		return nil
-	}
-	if err := copyTree(src, dst); err != nil {
-		_ = os.RemoveAll(dst)
-		return err
-	}
-	return os.RemoveAll(src)
+	return copyTree(src, dst)
 }
 
-// copyTree 递归复制目录，用于跨盘迁移快照。
+// copyTree 递归复制目录，跳过目标中已存在的文件。
 func copyTree(src, dst string) error {
 	return filepath.WalkDir(src, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -74,17 +72,16 @@ func copyTree(src, dst string) error {
 		if d.IsDir() {
 			return os.MkdirAll(target, 0o755)
 		}
+		if _, err := os.Stat(target); err == nil {
+			return nil
+		}
 		data, err := os.ReadFile(path)
 		if err != nil {
 			return err
 		}
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			return err
+		}
 		return os.WriteFile(target, data, 0o600)
 	})
-}
-
-// cleanupEmptyDirs 删除迁移后已经为空的旧快照目录（os.Remove 只删空目录）；
-// legacyRoot 是 <home>/.fireneb-router/agent-backup 形式，连同其隐藏父目录一起清理。
-func cleanupEmptyDirs(legacyRoot string) {
-	_ = os.Remove(legacyRoot)
-	_ = os.Remove(filepath.Dir(legacyRoot))
 }

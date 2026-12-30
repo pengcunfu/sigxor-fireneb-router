@@ -4,10 +4,10 @@ import (
 	"embed"
 	"os"
 
-	"github.com/fireneb/fireneb-router/internal/appinfo"
-	"github.com/fireneb/fireneb-router/internal/cli"
-	"github.com/fireneb/fireneb-router/internal/daemon"
-	"github.com/fireneb/fireneb-router/internal/desktop"
+	"github.com/pengcunfu/sigxor-router/internal/appinfo"
+	"github.com/pengcunfu/sigxor-router/internal/cli"
+	"github.com/pengcunfu/sigxor-router/internal/daemon"
+	"github.com/pengcunfu/sigxor-router/internal/desktop"
 )
 
 //go:embed all:frontend/dist

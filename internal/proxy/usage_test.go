@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fireneb/fireneb-router/internal/logx"
-	"github.com/fireneb/fireneb-router/internal/stats"
+	"github.com/pengcunfu/sigxor-router/internal/logx"
+	"github.com/pengcunfu/sigxor-router/internal/stats"
 )
 
 // TestExtractTokenUsage 覆盖三种协议以及各家不同的字段叫法。

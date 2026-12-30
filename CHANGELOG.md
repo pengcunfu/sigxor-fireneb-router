@@ -2,6 +2,36 @@
 
 版本号遵循语义化版本（SemVer），写在项目根目录的 `VERSION` 文件里，每次发版前更新。
 
+## [Unreleased]
+
+### Changed
+
+- 按 BRAND-01、BRAND-07 将产品标识由 `FirenebRouter` 改为 `SigxorRouter`（中文显示名「燧岚路由」，英文搜索别名「Sigxor Router」）：Go 模块、可执行文件与产物、Wails 配置、窗口标题与托盘提示、关于页、前端标题与文案、CLI 帮助、发布脚本与工作流同步；配置中的默认日志、统计库、pid 前缀、provider 名、环境变量前缀（`SIGXORROUTER_`）与访问凭证前缀（`sxr_`）一并更新
+- 数据与旧名兼容：统计库只读导入旧的 `fireneb-router-stats.db`，凭证只读导入旧 `fireneb-router-<配置名>-keys.json`，接入快照从 `文档\FirenebRouter\agent-backup` 与 `~/.fireneb-router` 只读导入到 `文档\SigxorRouter\agent-backup`，不修改、不删除旧目录；启动、开机自启与清理兼容旧 pid 文件、旧自启值与旧安装目录（BRAND-08）
+- 安装器改为按用户安装到 `%LOCALAPPDATA%\Programs\SigxorRouter`：开始菜单目录 `SigxorRouter` 只创建「燧岚路由」与「Sigxor Router」两个启动快捷方式，不创建卸载快捷方式，桌面快捷方式可选且默认不勾选；安装时复制旧版配置与数据并清理旧名 `FirenebRouter` 与旧模板入口，卸载默认保留用户数据（BRAND-03 至 BRAND-06、BRAND-08）
+- 按 BRAND-05 精简开始菜单入口：`SigxorRouter` 目录内只保留「燧岚路由.lnk」一个启动快捷方式，不再创建英文搜索别名「Sigxor Router」快捷方式；安装与卸载时清理旧版遗留的别名快捷方式
+
+## [v0.8.38] - 2026-12-29
+
+### 功能
+
+- **模型卡片与计费**：新增模型卡片页并合并接入工具菜单；计费规则与上游厂商独立菜单并支持计费倍率，计费倍率迁移到模型映射并统一顶栏操作区
+- **侧栏与版本号**：侧栏改版、模型品牌图标，窗口标题带版本号，`make upgrade` 自动递增版本
+- **运行数据与声明**：运行数据目录化，首次进入面板弹窗展示 `NOTICE` 声明，控制台输出统一为中文
+- **访问凭证**：访问凭证文件改名为 `keys.json` 并自动迁移旧文件
+
+### 修复
+
+- 后台代理脱离终端控制台与父作业，关闭命令行窗口后不再退出
+- 拆分桌面面板进程并新增统计历史汇总，修复托盘首次点击不显示
+- 升级脚本中文注释在 PowerShell 5.1 下吞掉换行导致变量为空
+
+### 重构
+
+- 产品品牌恢复为 FirenebRouter，接入配置快照迁移到文档目录
+- 按 Go 标准整理目录结构并清理旧名称兼容代码
+- 构建与升级脚本统一改为 PowerShell
+
 ## [v0.8.22] - 2026-12-18
 
 ### 功能

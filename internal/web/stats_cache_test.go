@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fireneb/fireneb-router/internal/stats"
+	"github.com/pengcunfu/sigxor-router/internal/stats"
 )
 
 // TestBuildStatsSeesNewRecords 验证按库内容刷新的聚合结果能跟上新写入，

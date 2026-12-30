@@ -154,7 +154,7 @@ func TestWriteTOMLDoesNotRequireJSON(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	content := "model = \"auto\"\n\n[model_providers.fireneb-router]\nbase_url = \"http://127.0.0.1:4169/v1\"\n"
+	content := "model = \"auto\"\n\n[model_providers.sigxor-router]\nbase_url = \"http://127.0.0.1:4169/v1\"\n"
 	if _, err := Write(f, content); err != nil {
 		t.Fatalf("写入 TOML 失败: %v", err)
 	}
@@ -179,7 +179,7 @@ func TestWritePreservesCRLF(t *testing.T) {
 	if err := os.WriteFile(f.Path, []byte("model = \"auto\"\r\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Write(f, "model = \"auto\"\nmodel_provider = \"fireneb-router\"\n"); err != nil {
+	if _, err := Write(f, "model = \"auto\"\nmodel_provider = \"sigxor-router\"\n"); err != nil {
 		t.Fatal(err)
 	}
 	got, err := os.ReadFile(f.Path)

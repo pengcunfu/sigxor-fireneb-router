@@ -9,8 +9,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/fireneb/fireneb-router/internal/brand"
-	"github.com/fireneb/fireneb-router/internal/devmode"
+	"github.com/pengcunfu/sigxor-router/internal/brand"
+	"github.com/pengcunfu/sigxor-router/internal/devmode"
 
 	"golang.org/x/sys/windows/registry"
 )
@@ -69,6 +69,8 @@ func Install(cfgPath string) error {
 	if err := k.SetStringValue(brand.AutostartKey, cmd); err != nil {
 		return fmt.Errorf("写入开机启动项失败: %w", err)
 	}
+	// 清理改名前的旧自启值，避免同一程序出现两条启动项（BRAND-08）。
+	_ = k.DeleteValue(brand.LegacyAutostartKey)
 
 	fmt.Printf("已开启 %s 开机自启（当前用户登录后自动后台启动，无需管理员）\n", brand.Name)
 	fmt.Printf("启动命令: %s\n", cmd)
@@ -89,6 +91,9 @@ func Uninstall(_ string) error {
 		} else if delErr != registry.ErrNotExist {
 			k.Close()
 			return fmt.Errorf("删除开机启动注册表项 %s 失败: %w", brand.AutostartKey, delErr)
+		}
+		if legacyErr := k.DeleteValue(brand.LegacyAutostartKey); legacyErr == nil {
+			removed = true
 		}
 		k.Close()
 	}

@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/fireneb/fireneb-router/internal/brand"
+	"github.com/pengcunfu/sigxor-router/internal/brand"
 )
 
 // Enabled 表示当前是 wails dev 开发构建。
@@ -51,7 +51,7 @@ func DefaultConfigPath() string {
 
 // WindowTitle 在正式标题基础上加「开发模式」后缀，便于和正式版窗口区分。
 func WindowTitle(version string) string {
-	return brand.Name + versionSuffix(version) + " - 开发模式"
+	return brand.DisplayName + versionSuffix(version) + " - 开发模式"
 }
 
 func isFile(path string) bool {

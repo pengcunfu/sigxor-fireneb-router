@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/fireneb/fireneb-router/internal/confedit"
+	"github.com/pengcunfu/sigxor-router/internal/confedit"
 )
 
 // ConfigHolder 保存当前生效的配置，支持运行中重载。

@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fireneb/fireneb-router/internal/logx"
-	"github.com/fireneb/fireneb-router/internal/stats"
+	"github.com/pengcunfu/sigxor-router/internal/logx"
+	"github.com/pengcunfu/sigxor-router/internal/stats"
 )
 
 func TestStatusWriterRecordsStatusAndBytes(t *testing.T) {

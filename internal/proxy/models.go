@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/fireneb/fireneb-router/internal/config"
+	"github.com/pengcunfu/sigxor-router/internal/config"
 )
 
 // modelListCreated 是模型列表里 created 字段使用的固定时间戳（2025-01-01T00:00:00Z）。
@@ -46,7 +46,7 @@ func supportedModels(cfg *config.Config) []modelEntry {
 			return
 		}
 		seen[strings.ToLower(name)] = true
-		entries = append(entries, modelEntry{ID: name, Provider: "fireneb-router"})
+		entries = append(entries, modelEntry{ID: name, Provider: "sigxor-router"})
 	}
 	addAuto(config.DefaultAutoModel)
 	addAuto(cfg.AutoModel)
@@ -177,7 +177,7 @@ type openAIModelList struct {
 func openAIModelView(entry modelEntry) openAIModelItem {
 	owner := entry.Provider
 	if owner == "" {
-		owner = "fireneb-router"
+		owner = "sigxor-router"
 	}
 	return openAIModelItem{
 		ID:            entry.ID,

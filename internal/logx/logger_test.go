@@ -13,7 +13,7 @@ func TestDailyLogPath(t *testing.T) {
 		base string
 		want string
 	}{
-		{"fireneb-router.log", "fireneb-router.2026-11-05.log"},
+		{"sigxor-router.log", "sigxor-router.2026-11-05.log"},
 		{filepath.Join("logs", "app.log"), filepath.Join("logs", "app.2026-11-05.log")},
 		{"noext", "noext.2026-11-05.log"},
 	}

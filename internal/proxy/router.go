@@ -12,11 +12,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/fireneb/fireneb-router/internal/config"
-	"github.com/fireneb/fireneb-router/internal/keys"
-	"github.com/fireneb/fireneb-router/internal/logx"
-	"github.com/fireneb/fireneb-router/internal/stats"
-	"github.com/fireneb/fireneb-router/internal/web"
+	"github.com/pengcunfu/sigxor-router/internal/config"
+	"github.com/pengcunfu/sigxor-router/internal/keys"
+	"github.com/pengcunfu/sigxor-router/internal/logx"
+	"github.com/pengcunfu/sigxor-router/internal/stats"
+	"github.com/pengcunfu/sigxor-router/internal/web"
 )
 
 type routeKey struct{}
